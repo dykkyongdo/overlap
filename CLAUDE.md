@@ -37,7 +37,9 @@ When documents disagree: a decision file wins, then `docs/architecture.md`, then
 - **Before building a slice,** write `docs/design/NNNN-slug.md` (status "Proposed build plan").
 - **Incidents:** start `docs/incidents/YYYY-MM-DD-slug.md` as soon as something goes wrong in production.
 - **Research:** add notes to `research/` and a row in its index, saying which decision each fed into. Park ideas in `research/backlog.md`.
-- **Changelog = git history.** Keep commits small, each prefixed by area: `app:`, `workers:`, `infra:`, `ci:`, `docs:`, `decisions:`, `design:`, `incidents:`, `research:`.
+- **Changelog = git history plus Releases.** Keep commits small, each prefixed by area: `app:`, `workers:`, `infra:`, `ci:`, `docs:`, `decisions:`, `design:`, `incidents:`, `research:`.
+- **Tags:** semver, annotated, with a GitHub Release. Tag when a design doc's slice is merged and works end to end (minor bump: `v0.1.0`, `v0.2.0`); a fix to a shipped slice is a patch. `v1.0.0` = the first real member. Don't tag docs-only merges or work in progress. Each design doc ends with "Ships as v0.N.0".
+- **Labels:** every PR gets an area label (same names as the commit prefixes) and a type (`feature`, `bug`, `chore`, `incident`). `needs-decision` means it builds on a decision that isn't Accepted yet, so it can't merge.
 - Update `docs/architecture.md` (and its date) when an Accepted decision changes the system.
 
 ## Commands
