@@ -8,7 +8,7 @@ overlap is a texting agent. You sign up once and say what you're into in your ow
 
 ## 1. Purpose
 
-**Why it exists.** Meeting new people as an adult is hard. The tools for it are either feeds to scroll (events apps, Meetup) or profiles to swipe (dating and friend apps). overlap does the searching for you: you say once, in your own words, what you're into, and it reaches out only when something really fits. Saying yes takes one reply.
+**Why it exists.** Meeting new people is hard. The tools for it are either feeds to scroll (events apps, Meetup) or profiles to swipe (dating and friend apps). overlap does the searching for you: you say once, in your own words, what you're into, and it reaches out only when something really fits. Saying yes takes one reply.
 
 **Who it's for** ([0002](decisions/0002-audience-and-v1-scope.md)). Anyone 18+ who wants new people and new experiences. People new to a city are the clearest case, but not the only one. "Something that fits" can be any of these:
 
