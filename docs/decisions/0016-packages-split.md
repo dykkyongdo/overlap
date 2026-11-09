@@ -31,4 +31,5 @@ Each package deploys to a different place on its own schedule. The rules and the
 - `shared` is source-only (no build step) and must never import from the other packages.
 - Anything that crosses a boundary (tool inputs and outputs, pass states, workflow signals) is typed once in `shared`.
 - The move from npm to pnpm happens when the workspace is created. CI changes to match.
+- `packages/web` has no `proxy.ts`, because OpenNext doesn't run Next.js 16's Node-only Proxy. The admin check moves into the admin layout and pages through `requireAdmin()`. A spike checks `cacheComponents`, PPR and Server Actions on OpenNext before the port ([research 04](../../research/04-opennext-next16.md)).
 - `packages/app` is deleted once `web`, `agent` and `workers` serve production.

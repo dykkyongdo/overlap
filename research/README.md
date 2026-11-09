@@ -7,6 +7,9 @@ Name notes `NN-slug.md`, or group them in a folder per topic. Evidence labels: *
 | # | Note | Date | Question | Fed into |
 | --- | --- | --- | --- | --- |
 | 01 | [Deploy pipeline for Cloudflare, Temporal and Fargate](01-deploy-pipeline.md) | 2026-11-09 | How to run CI, previews and deploys on this stack, and the rules around them | [0013](../docs/decisions/0013-ci-cd-workflows.md) |
+| 02 | [What the v1 stack costs each month](02-costs.md) | 2026-11-09 | Fixed and usage costs: Cloudflare, Temporal Cloud, Fargate, RDS, Twilio | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0015](../docs/decisions/0015-environments.md) |
+| 03 | [Where data can live](03-data-residency.md) | 2026-11-09 | Can each piece stay in Canada; PIPEDA and BC PIPA on storing data outside Canada | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0010](../docs/decisions/0010-storage-hybrid.md) |
+| 04 | [Next.js 16 on Cloudflare through OpenNext](04-opennext-next16.md) | 2026-11-09 | Does OpenNext run Next.js 16 and the MVP's features | [0008](../docs/decisions/0008-platform-cloudflare-and-temporal.md), [0016](../docs/decisions/0016-packages-split.md) |
 
 ## To research
 
@@ -14,10 +17,9 @@ Open questions whose answers would firm up Accepted decisions that currently res
 
 | Question | For |
 | --- | --- |
-| PIPEDA and BC PIPA: can members' agent state be stored outside Canada? | [0010](../docs/decisions/0010-storage-hybrid.md) |
-| Temporal Cloud: pricing, minimum spend, and whether there's a Canadian region | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) |
-| Fargate costs in `ca-central-1` | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) |
-| Next.js 16 on Cloudflare Workers through OpenNext: what works, what doesn't | [0008](../docs/decisions/0008-platform-cloudflare-and-temporal.md) |
-| Durable Object jurisdictions, location hints and storage limits | [0010](../docs/decisions/0010-storage-hybrid.md) |
-| Canadian SMS: local versus toll-free delivery, and current costs | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
+| BC PIPA: storing private-sector personal information outside Canada (read the statute, or ask a lawyer). PIPEDA is covered in note 03 | [0010](../docs/decisions/0010-storage-hybrid.md) |
+| Exact `ca-central-1` prices for Fargate ARM and RDS (AWS Pricing Calculator) | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) |
+| A spike: the MVP's `cacheComponents`, PPR and Server Actions on OpenNext | [0016](../docs/decisions/0016-packages-split.md) |
+| Durable Object storage limit per object | [0010](../docs/decisions/0010-storage-hybrid.md) |
+| Canadian SMS: delivery on a local versus a toll-free number (prices are in note 02) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | How friend-matching apps (Bumble BFF, Timeleft, 222, Meetup) handle safety for 1:1 introductions | [0002](../docs/decisions/0002-audience-and-v1-scope.md) |

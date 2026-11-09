@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-09
-- **Decision:** Use hosted **Temporal Cloud**. Run our Temporal workers as always-on containers on **AWS ECS Fargate** in `ca-central-1` (Montreal), next to the database ([0010](0010-storage-hybrid.md)).
+- **Decision:** Use hosted **Temporal Cloud** (Pay-As-You-Go, namespace in `ca-central-1`). Run our Temporal workers as always-on containers on **AWS ECS Fargate** in `ca-central-1` (Montreal), next to the database ([0010](0010-storage-hybrid.md)).
 
 ## Why it matters
 
@@ -17,10 +17,10 @@ Temporal Cloud only keeps workflow history, queues, timers and signals. It never
 
 ## Evidence
 
-- One small ARM Fargate task (0.25 vCPU, 1 GB) with a public IPv4 address and no NAT gateway costs roughly $12 a month in `us-east-1`; `ca-central-1` prices differ. [S]
+- One small ARM Fargate task (0.25 vCPU, 1 GB) with a public IPv4 address and no NAT gateway costs roughly $12 a month in `us-east-1`; `ca-central-1` is likely a little higher ([research 02](../../research/02-costs.md)). [S]
 - Temporal's guide to deploying workers on Amazon ECS recommends two tasks as the floor for availability. [S]
-- Temporal Cloud's pricing and minimum spend haven't been checked yet. [?]
-- Which region the Temporal Cloud namespace should be in (a Canadian region, if offered) hasn't been checked yet. [?]
+- Temporal Cloud Pay-As-You-Go has **no base fee**: from $50 per million actions, plus storage, with $150 in credits for 90 days. The earlier worry about a $100+ monthly minimum was wrong ([research 02](../../research/02-costs.md), [Temporal pricing](https://temporal.io/pricing)). [V]
+- `ca-central-1` is a supported Temporal Cloud region, so workflow history stays in Canada too ([research 03](../../research/03-data-residency.md), [Temporal Cloud regions](https://docs.temporal.io/cloud/regions)). [V]
 
 ## Consequences
 

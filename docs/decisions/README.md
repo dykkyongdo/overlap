@@ -46,7 +46,7 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 
 ## Open
 
-- Is storing member Durable Object data outside Canada acceptable under PIPEDA and BC PIPA ([0010](0010-storage-hybrid.md))?
+- BC PIPA: is storing member Durable Object data in the US acceptable? PIPEDA appears to allow it with transparency ([0010](0010-storage-hybrid.md), [research 03](../../research/03-data-residency.md)).
 - Which safety pieces ship before the first member: an 18+ check, REPORT and BLOCK by text, host checks? REPORT and BLOCK are effectively required now that 1:1 introductions are in v1 ([0002](0002-audience-and-v1-scope.md)).
 - The agent's model, cost limits per member, and evals and traces ([0007](0007-agent-claude-with-tools.md)).
 - During the pilot, are free-text replies applied automatically, or always reviewed?
