@@ -93,6 +93,25 @@ What Claude or ChatGPT does when you give it your details and ask it to book: it
 
 **What this means:** connectors don't unlock booking on their own. In v1 they can find events (search APIs) and help with free time (calendar). Booking at the big sites needs partner access, which comes with users. Each connector is one more tool behind the same server checks, so adding one later doesn't change the design.
 
+## Event sources for Vancouver (follow-up, same day)
+
+| Source | What's open | Evidence |
+| --- | --- | --- |
+| Ticketmaster Discovery API | Search with `countryCode=CA`; 5,000 calls a day; 5 or 2 requests a second (the sources disagree); higher limits case by case after a terms review | [S] ([docs](https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2), [FAQ](https://developer.ticketmaster.com/support/faq/)) |
+| Meetup | The API is **only for Meetup Pro subscribers**, and having Pro doesn't guarantee approval. Useful only through organisers who have Pro | [S] (Meetup help centre, through search; the page returned 403 to us) |
+| Luma | The official API covers **only calendars you manage**, needs Luma Plus and has no public discovery. Useful only through organisers | [S] ([Luma docs](https://docs.lu.ma)) |
+| City of Vancouver | An open data portal with an API (a key for large datasets), under the Open Government Licence. The city's events calendar is a web page with no documented feed | [S] ([data and maps](https://vancouver.ca/your-government/data-and-maps.aspx), [calendar](https://vancouver.ca/news-calendar/50236.aspx)) |
+| Venue pages | **2 of 24** Vancouver venues publish schema.org `Event` markup (the Commodore, Granville Island); 1 has iCal (Granville Island). Most link out to Ticketmaster, TicketWeb or Eventbrite. The City and Park Board pages refused a plain request | [V] survey on 2026-11-09, details in [design 0002 §6](../docs/design/0002-find-coordinate-book.md#6-checks-run-on-2026-11-09) |
+| Ticketmaster terms | Caching "for reasonable periods" is allowed; Ticketmaster may block apps whose calls aren't "primarily in response to direct user actions"; no deriving revenue from the API, with the exception missing from the page | [V] ([terms](https://developer.ticketmaster.com/support/terms-of-use/)) |
+
+**Organisers connecting their own calendars** is the legitimate way to get Meetup and Luma events. A community that wants members gives overlap access to its own calendar. [I]
+
+**Browser:** Cloudflare Browser Run (the docs' new name for Browser Rendering). Workers Paid includes 10 browser hours a month, then $0.09 an hour, with 10 browsers at once. [V] ([pricing](https://developers.cloudflare.com/browser-run/pricing/))
+
+**Calendar:** Google's `calendar.freebusy` scope ("View your availability in your calendars") [V] ([Calendar auth](https://developers.google.com/workspace/calendar/api/auth)). Whether Google classes it as sensitive isn't stated on that page. [?] Sensitive scopes need verification, typically 3 to 5 business days. [S] ([Google](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification))
+
+The working plan built on this is [design 0002](../docs/design/0002-find-coordinate-book.md).
+
 ## What it means for overlap [I]
 
 1. **Three ways to get in, tried in order:** a partner connection where we have one, a browser agent for simple forms, and the link as the fallback that always works. All three wait for the member's yes first.
