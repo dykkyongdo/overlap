@@ -7,7 +7,7 @@
   2. **It finds someone to go with.** When it finds a plan, overlap also looks for another member who is free then, or who already plans to go, and offers both of them an introduction. This is the "friend to go with" kind from [0002](0002-audience-and-v1-scope.md), started by a member's question instead of by matching.
   3. **overlap stays in the chat.** After the introduction, overlap keeps a small thread going for that plan with the people in it. It helps them decide (time, place, which of two options), reminds them, and sends booking or ticket links. It stays until the day after, then asks how it went.
 
-  **Recommendation:** accept 1 and 2 for v1. Accept 3 for v1 only in its *relayed* form (below). A real group chat and booking on members' behalf wait for later decisions.
+  **Recommendation:** accept 1 and 2 for v1. Accept 3 for v1 in its *relayed* form, with overlap booking free RSVPs and simple forms itself (below). A real group chat and paying on members' behalf wait for later decisions.
 
 ## Why it matters
 
@@ -32,8 +32,23 @@ It also touches three rules that hold today, so it needs a decision before anyon
 
 **For booking:**
 
-- **Links only** (recommended for v1). overlap sends the ticket or RSVP link and checks that people got in ("did you get tickets?"). Nothing is paid for through overlap.
+- **overlap books free things, and links for the rest** (recommended for v1). Once a member says yes, overlap's agent fills in free RSVPs and simple booking forms itself, using that member's name and email, the way Claude or Meta's Muse does in a browser. Anything that costs money, or any site that blocks it, gets the link instead, and overlap checks that people got in ("did you get tickets?"). Nothing is paid for through overlap.
+- **Links only.** Simplest and never blocked, but the member does the last step themselves.
 - **overlap books and pays.** This is the "does everything" version. It needs payments, a card on file, refunds and the venues' rules. It waits for the pricing decision ([backlog](../../research/backlog.md#pricing)).
+
+  Today paying is mostly blocked outside overlap anyway ([research 05](../../research/05-agents-booking-and-payments.md)). Ticket sellers don't let agents buy. Big booking sites detect browser agents (Resy has banned accounts), so they need partner deals. Agent payments in Canada are still a bank test, and Stripe's agent wallet asks the person to approve every purchase. The one thing possible now is taking payment for plans hosted on overlap, where overlap is the seller.
+
+  **What to build now so booking can come later without a rebuild:**
+  - Each plan records how you get in: a link, a form the agent can fill in, a partner booking, or a payment through overlap. If the agent's attempt fails, it falls back to sending the link.
+  - The agent fills in a form with a member's details only after that member says yes to that plan. Sharing their name and email with the venue is said up front, at sign-up and in the yes.
+  - Anything that commits a member (an RSVP, a booking, later a payment) is a pending action. It waits for that member's own yes in the thread, the way a pass does.
+  - overlap never stores card numbers.
+
+  **Connectors** ([research 05](../../research/05-agents-booking-and-payments.md#connectors)). There are two kinds:
+  - **Partner connectors**, where overlap connects to a business (OpenTable, Meetup, Ticketmaster). Those that can book need a partner deal; the open ones only search. v1 uses the search ones, and applies for partner access once there are members, Meetup first.
+  - **Member connectors**, where a member links their own account. v1 can offer Google Calendar, so overlap knows when a member is free and adds plans they said yes to.
+
+  Each connector is another tool behind the same server checks ([0007](0007-agent-claude-with-tools.md)), so adding one doesn't change the design.
 
 **For step 1 (where events come from):** not decided here. It needs research first (below).
 
@@ -43,6 +58,8 @@ It also touches three rules that hold today, so it needs a decision before anyon
 - Plans fall apart in the back-and-forth: [I], not measured. The pilot's day-after answers can test it.
 - Group MMS shows every number and is limited to US/Canada: [S], not re-checked against Twilio's docs.
 - Event sources: which APIs exist for Vancouver (for example Ticketmaster Discovery, Meetup, venue and city calendars), what their terms allow (storing and showing listings, scraping) and what they cost: [?]. Needs a research note before step 1 has a design.
+- What agents can book and pay for in Canada today: [research 05](../../research/05-agents-booking-and-payments.md) (mostly [S]; Visa Canada, Stripe's agent wallet and Zest are [V]).
+- Zest already does group chat, in-thread voting and table booking over text, for restaurants in New York: [V] ([TechCrunch](https://techcrunch.com/2026/10/30/zests-new-ai-agent-finds-restaurants-and-books-reservations-over-text/)).
 - The owner's idea on 2026-11-09.
 
 ## Consequences
@@ -51,5 +68,6 @@ It also touches three rules that hold today, so it needs a decision before anyon
 - **Answers to a question don't count as unasked passes.** When a member asks "anything this weekend?", the options overlap sends back are an answer, not a pass pushed at them, so they shouldn't use up the 2-in-7-days limit. Only the one they say yes to becomes a pass. This needs to be written into [0004](0004-two-way-agent.md) or here before it's built.
 - **The relayed thread** is a new workflow for each plan's group: it opens with the introduction and closes the day after. Each member's agent gets tools to post to the thread and read it. The server checks every relayed message: no phone numbers, addresses, links outside the allowed list or contact handles pass through, and BLOCK or REPORT takes the person out of the thread at once ([0018](0018-safety-before-launch.md)).
 - **Texting hours and cost.** Relayed texts still follow 9 am to 9 pm. One message in a three-person thread is two outgoing texts, so the thread needs a cap per plan, part of the cost cap already open in [0019](0019-agent-model.md).
+- **Calendar access is opt-in and narrow.** A member chooses to connect their calendar, can disconnect it at any time, and overlap reads only when they're busy or free. It never reads event titles or who else is invited. Free and busy times stay in that member's Durable Object, are never shown to another member, and are deleted with the member ([0021](0021-member-deletion.md)).
 - **Review during the pilot.** A person approves introductions and passes, as now. Relayed messages between members can't wait for approval, so they rely on the server's checks and on REPORT. That's a change to the pilot rule and has to be accepted explicitly.
 - **Next:** a research note on event sources for Vancouver, then a design doc per step. `docs/architecture.md` changes only once this is Accepted.
