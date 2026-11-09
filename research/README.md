@@ -10,6 +10,7 @@ Name notes `NN-slug.md`, or group them in a folder per topic. Evidence labels: *
 | 02 | [What the v1 stack costs each month](02-costs.md) | 2026-11-09 | Fixed and usage costs: Cloudflare, Temporal Cloud, Fargate, RDS, Twilio | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0015](../docs/decisions/0015-environments.md) |
 | 03 | [Where data can live](03-data-residency.md) | 2026-11-09 | Can each piece stay in Canada; PIPEDA and BC PIPA on storing data outside Canada | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0010](../docs/decisions/0010-storage-hybrid.md) |
 | 04 | [Next.js 16 on Cloudflare through OpenNext](04-opennext-next16.md) | 2026-11-09 | Does OpenNext run Next.js 16 and the MVP's features | [0008](../docs/decisions/0008-platform-cloudflare-and-temporal.md), [0016](../docs/decisions/0016-packages-split.md) |
+| 05 | [What agents can book and pay for](05-agents-booking-and-payments.md) | 2026-11-09 | Can the agent find, book and pay for plans in Canada today; what to build now so payments fit in later | [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md) |
 
 ## To research
 
