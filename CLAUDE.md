@@ -2,17 +2,17 @@
 
 overlap is a texting agent that finds people plans and groups in their city that fit them. A member signs up once and says what they're into in their own words. When a plan genuinely fits, they get a text with a pass that says why, they reply IN or tap I'm in, and newcomers can walk in with someone else who's new. The day after, it asks how it went.
 
-Status: MVP built and deployed on Vercel (`overlap-ebon.vercel.app`). Not yet connected to a production database or a texting number, and no users yet. Next step is a Vancouver pilot.
+Status: designing v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 
 ## Repo layout
 
 ```
-packages/app/   the Next.js app (all code, package.json, configs, vercel.json, .env.example)
-docs/           DECISIONS.md, DESIGN.md, INCIDENTS.md
-infra/          SETUP.md: database, Claude, Twilio and Vercel in production, the end-to-end test
-research/       interviews, pilot notes, market research
+packages/app/   the Next.js MVP (all code, package.json, configs, vercel.json, .env.example)
+docs/           architecture.md, decisions/, design/, incidents/
+infra/          SETUP.md (MVP on Vercel); infrastructure as code later
+research/       research log (README.md) and backlog.md
 .github/        CI
 ```
 
@@ -20,12 +20,25 @@ research/       interviews, pilot notes, market research
 
 | File | What it is |
 | --- | --- |
-| `docs/DESIGN.md` | Technical design: architecture, data model, matching, texting, security, decisions, scaling, what's next. |
-| `docs/DECISIONS.md` | Decisions made and still open. Add a row whenever a product or technical decision is made. |
-| `docs/INCIDENTS.md` | Log of anything that went wrong in production. Add a row as soon as something is noticed. |
-| `infra/SETUP.md` | Connecting the database, Claude and Twilio in production, the end-to-end test, and pilot metrics. |
+| `docs/architecture.md` | The system at a glance: purpose, product, target architecture. Links to decisions. |
+| `docs/decisions/README.md` | Index of numbered decisions, earlier MVP decisions, and open questions. |
+| `docs/decisions/NNNN-*.md` | One decision each: status, options, evidence, consequences. |
+| `docs/design/NNNN-*.md` | Build plans. `0000-mvp.md` describes the MVP as built. |
+| `docs/incidents/` | Post-mortems, one dated file each. |
+| `research/README.md` | Research log ("Fed into" which decision) and what still needs researching. |
+| `infra/SETUP.md` | Connecting the MVP's database, Claude and Twilio, the end-to-end test, and pilot metrics. |
 
-When documents disagree: `docs/DECISIONS.md` wins, then `docs/DESIGN.md`.
+When documents disagree: a decision file wins, then `docs/architecture.md`, then design docs. Research is background, never the source of truth.
+
+## Tracking work (decision 0012)
+
+- **Decisions:** a non-trivial product or technical choice gets a new `docs/decisions/NNNN-slug.md` (Status, Date, Decision, Why it matters, Options considered, Evidence, Consequences) and a row in the index. It stays **Proposed** until the owner accepts it. **Build only what an Accepted decision covers.** A replaced decision is marked "Superseded by NNNN" and keeps its history.
+- **Evidence labels:** [V] verified at the source, [S] secondhand, [I] inferred, [?] unverified. Don't present [S] or [?] as fact.
+- **Before building a slice,** write `docs/design/NNNN-slug.md` (status "Proposed build plan").
+- **Incidents:** start `docs/incidents/YYYY-MM-DD-slug.md` as soon as something goes wrong in production.
+- **Research:** add notes to `research/` and a row in its index, saying which decision each fed into. Park ideas in `research/backlog.md`.
+- **Changelog = git history.** Keep commits small, each prefixed by area: `app:`, `workers:`, `infra:`, `ci:`, `docs:`, `decisions:`, `design:`, `incidents:`, `research:`.
+- Update `docs/architecture.md` (and its date) when an Accepted decision changes the system.
 
 ## Commands
 
@@ -60,11 +73,11 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 ## Rules
 
 1. **Fit, not facts.** Never show a member's number, profile or words to another member or a host. Pairing shares a first name and a meeting point only. A pass reason uses only that member's own words and facts about the plan.
-2. **A person approves every pass during the pilot.** Don't add automatic sending without a decision recorded in `docs/DECISIONS.md`.
+2. **A person approves every pass during the pilot.** Don't add automatic sending without an Accepted decision in `docs/decisions/`.
 3. **One place for behaviour.** Pages, the text webhook and the daily job all call `src/lib/flows.ts`, so a pass accepted by text and on the web go through the same code.
 4. **One place for words.** Every text a member receives is in `src/lib/copy.ts`. Keep SMS to plain characters; `smsSafe()` cleans curly quotes and dashes, which would otherwise triple the cost of a text.
 5. **Admin actions check the login themselves.** Every admin server action starts with `requireAdmin()`, because server actions can be called directly.
-6. **Database changes are additive** until there are migrations: `create table if not exists` and `alter table ... add column if not exists` in `src/lib/db.ts`. Plan versioned migrations before the first change that renames or removes anything.
+6. **Database changes.** In the new stack every change is a numbered dbmate migration that works with the running code (decision 0017). In `packages/app` (the MVP) they stay additive: `create table if not exists` and `alter table ... add column if not exists` in `src/lib/db.ts`. Plan versioned migrations before the first change that renames or removes anything.
 7. **Calm, not compulsive.** At most `MAX_PASSES_PER_WEEK` passes (2) per person per 7 days. No feeds, likes, streaks or badges. Texts only between 9 am and 9 pm in the plan's time zone.
 8. **Motion** lives behind `prefers-reduced-motion: no-preference`, and every element's resting state is its finished state.
 9. **No secrets in code.** `.env*` is git-ignored; `.env.example` lists names only. Keys live in Vercel's environment variables.
@@ -72,7 +85,17 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 
 ## Workflow
 
+CI/CD follows decision 0013 (the new stack's workflows are built in the infra round; until then `ci.yml` checks `packages/app` and Vercel deploys the MVP):
+
+- Only `deploy.yml` (Cloudflare) and `workers-deploy.yml` (Temporal workers on Fargate) deploy production. Never deploy from a laptop or a branch.
+- Pushing `main` deploys production, so ask first. Pushing `preview/*` is fine; delete a preview branch after it merges.
+- AWS access only through GitHub OIDC, with a role scoped to this repo on `main`. No AWS keys in GitHub.
+- Terraform is never applied from CI: `infra-plan.yml` posts a plan on PRs, and a person applies.
+- Secrets live in AWS Secrets Manager or Cloudflare secrets and are masked in logs. Never echo, log or commit one. If a key shows up anywhere it shouldn't, stop and report "KEY EXPOSED: <which key>, <where>" so it gets rotated.
+- Every workflow opens with a comment saying what it deploys and why, and writes a run summary.
+- Manual steps (bootstrap, Terraform apply, first secrets) live in `infra/deploy-runbook.md`, each saying who does it.
+
+
 - One change per branch, opened as a pull request into `main`. The CI checks (lint, build, type check) must pass.
 - Once Vercel is connected to this repository, every push to `main` deploys to production and every pull request gets a preview link.
-- Record decisions in `docs/DECISIONS.md` and keep `docs/DESIGN.md` in step with the code.
 - Ask before product decisions: give the options and a recommendation.

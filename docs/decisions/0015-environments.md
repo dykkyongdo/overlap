@@ -1,0 +1,30 @@
+# 0015 Environments: local, previews and prod
+
+- **Status:** Accepted
+- **Date:** 2026-11-09
+- **Decision:** Three places code runs:
+  - **Local:** Wrangler for the Workers and Durable Objects, the Temporal dev server, and local Postgres.
+  - **Previews:** the web Worker only, per `preview/<name>` branch, behind Cloudflare Access ([0013](0013-ci-cd-workflows.md)).
+  - **Prod:** one per platform (Cloudflare account, AWS `ca-central-1`, one Temporal Cloud namespace).
+
+  A staging environment comes when there are users to protect.
+
+## Why it matters
+
+Every full environment doubles the fixed costs (RDS, Temporal Cloud, Fargate) and the setup to maintain. Before there are users, prod itself carries little risk.
+
+## Options considered
+
+- **Local, previews and prod** (chosen).
+- **Local, staging and prod.** Safest, but it doubles fixed costs before anyone uses the product.
+
+## Evidence
+
+- Cost reasoning only; Temporal Cloud and RDS prices haven't been checked yet. [I]
+
+## Consequences
+
+- Local dev needs no cloud keys. Texts run as dry run and Claude falls back to keywords, as in the MVP.
+- Secrets: AWS Secrets Manager (`overlap/<name>`) is the source of truth for the workers. Cloudflare secrets are set from it with `wrangler secret put` through a pipe, never typed into a chat ([0013](0013-ci-cd-workflows.md)).
+- Terraform has no workspace per environment yet. Adding staging later means a second state and a variable for the environment name.
+- Prod data must never be copied to local.
