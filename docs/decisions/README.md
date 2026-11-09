@@ -27,6 +27,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0019](0019-agent-model.md) | The agent's model: Claude Opus 5.5 at low effort | Accepted | 2026-11-09 |
 | [0020](0020-reply-handling.md) | Replies: apply the clear ones, review the rest | Accepted | 2026-11-09 |
 | [0021](0021-member-deletion.md) | Deleting a member: delete the profile, keep texts unlinked | Accepted | 2026-11-09 |
+| [0022](0022-find-events-and-stay-in-the-chat.md) | overlap finds events, and stays in the chat after it connects people | Proposed | 2026-11-09 |
 
 ## Earlier decisions (MVP)
 
