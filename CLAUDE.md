@@ -85,6 +85,17 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 
 ## Workflow
 
+CI/CD follows decision 0013 (the new stack's workflows are built in the infra round; until then `ci.yml` checks `packages/app` and Vercel deploys the MVP):
+
+- Only `deploy.yml` (Cloudflare) and `workers-deploy.yml` (Temporal workers on Fargate) deploy production. Never deploy from a laptop or a branch.
+- Pushing `main` deploys production, so ask first. Pushing `preview/*` is fine; delete a preview branch after it merges.
+- AWS access only through GitHub OIDC, with a role scoped to this repo on `main`. No AWS keys in GitHub.
+- Terraform is never applied from CI: `infra-plan.yml` posts a plan on PRs, and a person applies.
+- Secrets live in AWS Secrets Manager or Cloudflare secrets and are masked in logs. Never echo, log or commit one. If a key shows up anywhere it shouldn't, stop and report "KEY EXPOSED: <which key>, <where>" so it gets rotated.
+- Every workflow opens with a comment saying what it deploys and why, and writes a run summary.
+- Manual steps (bootstrap, Terraform apply, first secrets) live in `infra/deploy-runbook.md`, each saying who does it.
+
+
 - One change per branch, opened as a pull request into `main`. The CI checks (lint, build, type check) must pass.
 - Once Vercel is connected to this repository, every push to `main` deploys to production and every pull request gets a preview link.
 - Ask before product decisions: give the options and a recommendation.

@@ -1,6 +1,6 @@
 # 0013 CI/CD: GitHub Actions workflows
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-09
 - **Decision:** Five GitHub Actions workflows, following the patterns in [research 01](../../research/01-deploy-pipeline.md):
 
@@ -30,7 +30,7 @@ Three platforms (Cloudflare, AWS, Temporal) means three ways to deploy something
 
 ## Consequences
 
-Rules (added to `CLAUDE.md` once this is accepted):
+Rules (in `CLAUDE.md`):
 
 - Only `deploy.yml` and `workers-deploy.yml` deploy production. Never deploy from a laptop.
 - Pushing `main` deploys, so ask first. `preview/*` pushes are fine. Delete a preview branch after merge.

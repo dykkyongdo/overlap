@@ -18,7 +18,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0010](0010-storage-hybrid.md) | Storage: Durable Object SQLite per member, plus Postgres on RDS | Accepted | 2026-11-09 |
 | [0011](0011-repo-layout.md) | Repo layout | Accepted | 2026-11-09 |
 | [0012](0012-how-we-track-work.md) | How decisions, designs, incidents, research and changes are tracked | Accepted | 2026-11-09 |
-| [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Proposed | 2026-11-09 |
+| [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Accepted | 2026-11-09 |
 
 ## Earlier decisions (MVP)
 

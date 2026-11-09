@@ -44,4 +44,4 @@
 
 ## Fed into
 
-[0013](../docs/decisions/0013-ci-cd-workflows.md) (Proposed).
+[0013](../docs/decisions/0013-ci-cd-workflows.md) (Accepted 2026-11-09).
