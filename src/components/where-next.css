@@ -1,0 +1,23 @@
+/* "Where this is going" (WhereNext.tsx). Builds on the motion in globals.css. */
+
+/* People drift in from where they are and gather into a group. Each dot sits at
+   its place in the group (the `translate` set inline); the animation only adds
+   the journey there, so at rest (and with reduced motion) the group is formed. */
+@keyframes gather {
+  from {
+    opacity: 0;
+    transform: translate(var(--sx, 0), var(--sy, 0)) scale(0.7);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-observe="once"] .rv-gather {
+    animation: gather 1.3s var(--ease-spring) var(--d, 0ms) both;
+  }
+  [data-motion="ready"] [data-observe="once"]:not([data-inview]) .rv-gather {
+    animation-play-state: paused;
+  }
+}

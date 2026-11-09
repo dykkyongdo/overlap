@@ -1,0 +1,36 @@
+/* The sign-up conversation (JoinForm, AgentNotes). Builds on the motion in globals.css. */
+
+/* A question from your agent: the typing dots only show while it "types". */
+.ask-dots {
+  opacity: 0;
+}
+
+@keyframes ask-dots {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-observe="once"] .ask-dots {
+    animation: ask-dots 1s ease var(--d, 0ms) both;
+  }
+  [data-observe="once"] .ask-text {
+    animation: fade-in 0.35s ease calc(var(--d, 0ms) + 0.75s) both;
+  }
+  [data-motion="ready"] [data-observe="once"]:not([data-inview]) :is(.ask-dots, .ask-text) {
+    animation-play-state: paused;
+  }
+
+  /* Your agent's notes: the circles close in as it learns more. */
+  .meter-c {
+    transition: transform 0.9s var(--ease-spring);
+  }
+}

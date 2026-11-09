@@ -1,0 +1,691 @@
+@import "tailwindcss";
+
+/* overlap brand: quiet chrome, vivid moments. */
+@theme {
+  --color-fog: #f6f5f1;
+  --color-ink: #1f1e1c;
+  --color-stone: #5e5c58;
+  --color-line: #e4e1da;
+  --color-soft: #eceae4;
+  --color-harbour: #2f6b8a;
+  --color-ochre: #c4852b;
+  --color-plum: #76598a;
+  --color-cedar: #4f7a5a;
+  --color-cedar-deep: #2f5238;
+  --color-alert: #b4452f;
+
+  /* Motion. Springs are written as linear() curves (a damped spring sampled 32 times). */
+  --ease-spring: linear(0, 0.051 3.1%, 0.175 6.2%, 0.334 9.4%, 0.502 12.5%, 0.659 15.6%, 0.793 18.8%, 0.901 21.9%, 0.981 25%, 1.035 28.1%, 1.067 31.2%, 1.081 34.4%, 1.083 37.5%, 1.076 40.6%, 1.064 43.8%, 1.051 46.9%, 1.037 50%, 1.024 53.1%, 1.014 56.2%, 1.006 59.4%, 1 62.5%, 0.996 65.6%, 0.994 68.8%, 0.993 71.9%, 0.993 75%, 0.994 78.1%, 0.995 81.2%, 0.996 84.4%, 0.997 87.5%, 0.998 90.6%, 0.999 93.8%, 1);
+  --ease-snappy: linear(0, 0.067 3.1%, 0.217 6.2%, 0.394 9.4%, 0.565 12.5%, 0.71 15.6%, 0.825 18.8%, 0.908 21.9%, 0.965 25%, 1 28.1%, 1.019 31.2%, 1.027 34.4%, 1.028 37.5%, 1.025 40.6%, 1.021 43.8%, 1.016 46.9%, 1.011 50%, 1.007 53.1%, 1.004 56.2%, 1.002 59.4%, 1.001 62.5%, 1);
+  --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-soft: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@theme inline {
+  --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  interpolate-size: allow-keywords;
+}
+
+body {
+  background: var(--color-fog);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  .display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+    font-variation-settings: "opsz" 96;
+  }
+  .eyebrow {
+    @apply text-[12px] font-semibold tracking-[0.14em] text-stone uppercase;
+  }
+  .field-label {
+    @apply mb-2 block text-[14px] font-semibold text-ink;
+  }
+  .field-hint {
+    @apply mt-1.5 text-[13px] text-stone;
+  }
+  .input {
+    @apply block w-full rounded-2xl border border-line bg-white px-4 py-3 text-[16px] text-ink placeholder:text-stone/60 transition outline-none focus:border-harbour focus:ring-4 focus:ring-harbour/15;
+  }
+  .chip {
+    @apply inline-flex cursor-pointer items-center rounded-full border border-line bg-white px-4 py-2 text-[15px] text-ink transition select-none hover:border-stone/40 active:scale-[0.96] peer-checked:border-ink peer-checked:bg-ink peer-checked:text-fog peer-focus-visible:ring-4 peer-focus-visible:ring-harbour/20;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[15px] font-semibold transition duration-200 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply bg-ink text-fog hover:bg-black;
+  }
+  .btn-secondary {
+    @apply border border-line bg-white text-ink hover:border-stone/40;
+  }
+  .btn-danger {
+    @apply border border-alert/30 bg-white text-alert hover:border-alert;
+  }
+  .btn-sm {
+    @apply h-9 px-4 text-[13px];
+  }
+  .btn-quiet {
+    @apply inline-flex items-center gap-1 text-[15px] font-medium text-stone underline-offset-4 transition hover:text-ink hover:underline disabled:opacity-50;
+  }
+  .card {
+    @apply rounded-[24px] border border-line bg-white;
+  }
+}
+
+/* ------------------------------------------------------------------------
+   Layout pieces that also hold still (the resting state is the final state)
+   ------------------------------------------------------------------------ */
+
+/* The header stays put; once the page scrolls it gets a hairline. */
+/* (The frosted blur comes from backdrop-blur-lg on the element, which Tailwind prefixes for every browser.) */
+.site-header {
+  background: color-mix(in srgb, var(--color-fog) 90%, transparent);
+}
+@supports (animation-timeline: scroll()) {
+  .site-header {
+    animation: header-line linear both;
+    animation-timeline: scroll(root);
+    animation-range: 0 64px;
+  }
+}
+@keyframes header-line {
+  from {
+    box-shadow: 0 1px 0 transparent;
+  }
+  to {
+    box-shadow: 0 1px 0 var(--color-line);
+  }
+}
+
+/* The pass deck: every card sits in the same grid cell, offset by depth. */
+.deck {
+  display: grid;
+}
+.deck > .deck-card {
+  grid-area: 1 / 1;
+  transform-origin: 50% 80%;
+}
+.deck-card[data-depth="0"] {
+  z-index: 4;
+  transform: rotate(var(--top-rot, 0deg));
+}
+.deck-card[data-depth="1"] {
+  z-index: 3;
+  transform: translate(-12px, 14px) rotate(-3.5deg) scale(0.955);
+}
+.deck-card[data-depth="2"] {
+  z-index: 2;
+  transform: translate(12px, 26px) rotate(3deg) scale(0.915);
+}
+.deck-card[data-depth="3"] {
+  z-index: 1;
+  opacity: 0;
+  transform: translate(0, 36px) scale(0.88);
+}
+.deck-card:not([data-depth="0"]) {
+  pointer-events: none;
+}
+/* Cards waiting in the stack show their artwork but not their words. */
+.deck-card:not([data-depth="0"]) article > :not(:first-child) {
+  opacity: 0;
+}
+/* No swiping: a pass you skip tucks in behind the stack, one you take lifts off it. */
+.deck-card[data-leaving="skip"] {
+  z-index: 5;
+  opacity: 0;
+  transform: translate(-16px, 52px) rotate(-6deg) scale(0.9);
+}
+.deck-card[data-leaving="accept"] {
+  z-index: 5;
+  opacity: 0;
+  transform: translate(14px, -44px) rotate(4deg) scale(1.03);
+}
+.deck-card[data-leaving="next"] {
+  z-index: 5;
+  opacity: 0;
+  transform: translate(0, -36px) rotate(-3deg) scale(1.03);
+}
+
+/* The plans strip. */
+.marquee {
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.marquee-track {
+  display: flex;
+  width: max-content;
+}
+
+/* The activity feed on the hosts band: rows stack in fixed slots. */
+.feed-row {
+  transform: translateY(calc(var(--slot) * 64px));
+}
+.feed-row[data-gone] {
+  opacity: 0;
+  transform: translateY(-48px) scale(0.96);
+}
+
+/* Smooth FAQ open/close where the browser supports it. */
+details.faq::details-content {
+  block-size: 0;
+  overflow: clip;
+}
+details.faq[open]::details-content {
+  block-size: auto;
+}
+
+/* ------------------------------------------------------------------------
+   Motion. Everything below only runs for people who haven't asked their
+   device to reduce motion. Animations use `both` fill, so before they start
+   an element sits at its first frame and afterwards at its resting state.
+   ------------------------------------------------------------------------ */
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+    filter: blur(6px);
+  }
+}
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+}
+@keyframes deck-in {
+  from {
+    opacity: 0;
+    transform: translateY(56px) rotate(7deg) scale(0.94);
+  }
+}
+@keyframes from-left {
+  from {
+    transform: translateX(-48px);
+  }
+}
+@keyframes from-right {
+  from {
+    transform: translateX(48px);
+  }
+}
+@keyframes mark-l {
+  from {
+    transform: translateX(-9px);
+  }
+}
+@keyframes mark-r {
+  from {
+    transform: translateX(9px);
+  }
+}
+@keyframes sun-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+@keyframes notif-in {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.94);
+  }
+}
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes typing {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 26;
+  }
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-4deg) scale(1.7);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 28px;
+    scale: 0.96;
+  }
+}
+@keyframes count-pop {
+  40% {
+    transform: scale(1.25);
+  }
+}
+@keyframes ping {
+  75%,
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* In-page links glide (Next turns this off for route changes, see layout). */
+  html {
+    scroll-behavior: smooth;
+  }
+
+  /* --- the logo: three circles slide into their overlap ---------------- */
+  .mark .mark-a {
+    animation: mark-l 1s var(--ease-spring) 0.15s both;
+  }
+  .mark .mark-c {
+    animation: mark-r 1s var(--ease-spring) 0.15s both;
+  }
+  .mark circle {
+    transition: translate 0.45s var(--ease-spring);
+  }
+  a:hover .mark .mark-a {
+    translate: -3px 0;
+  }
+  a:hover .mark .mark-c {
+    translate: 3px 0;
+  }
+
+  /* --- page-load sequence on the home hero ---------------------------- */
+  .rise-word {
+    display: inline-block;
+    animation: rise 0.9s var(--ease-soft) both;
+    animation-delay: calc(var(--i) * 45ms + 60ms);
+  }
+  .hero-in {
+    animation: fade-up 0.9s var(--ease-soft) both;
+    animation-delay: var(--d, 0ms);
+  }
+  .deck-arrive {
+    animation: deck-in 1.1s var(--ease-spring) 0.45s both;
+  }
+
+  /* --- the pass artwork: circles slide together, the sun comes up ------ */
+  .anim-pass .pass-c1 {
+    animation: from-left 1s var(--ease-spring) var(--art-delay, 0.15s) both;
+  }
+  .anim-pass .pass-c3 {
+    animation: from-right 1s var(--ease-spring) var(--art-delay, 0.15s) both;
+  }
+  .anim-pass .pass-sun {
+    animation: sun-up 1.2s var(--ease-soft) var(--art-delay, 0.15s) both;
+  }
+  .deck[data-first] .anim-pass {
+    --art-delay: 0.95s;
+  }
+  .pass-arrive {
+    animation: deck-in 1s var(--ease-spring) 0.1s both;
+  }
+
+  /* --- the deck moving between cards ----------------------------------- */
+  .deck > .deck-card {
+    transition:
+      transform 0.75s var(--ease-spring),
+      opacity 0.35s ease;
+  }
+  .deck > .deck-card[data-leaving] {
+    transition:
+      transform 0.45s cubic-bezier(0.45, 0, 0.55, 1),
+      opacity 0.3s ease 0.12s;
+  }
+  .deck-card article > :not(:first-child) {
+    transition: opacity 0.35s ease 0.05s;
+  }
+  .notif {
+    animation: notif-in 0.6s var(--ease-spring) both;
+    animation-delay: var(--d, 0.15s);
+  }
+  .stamp {
+    animation: stamp 0.45s var(--ease-snappy) both;
+  }
+  .deck-dot {
+    transition:
+      width 0.4s var(--ease-spring),
+      background-color 0.3s;
+  }
+
+  /* --- things that check, tick and count -------------------------------- */
+  .peer:checked + .chip {
+    animation: chip-pop 0.35s var(--ease-back);
+  }
+  .draw-check path {
+    stroke-dasharray: 26;
+    animation: draw 0.5s var(--ease-soft) 0.25s both;
+  }
+  .pop-in {
+    animation: pop 0.6s var(--ease-back) var(--d, 0ms) both;
+  }
+  .rise-in {
+    animation: fade-up 0.8s var(--ease-soft) var(--d, 0ms) both;
+  }
+  .count-pop {
+    display: inline-block;
+    animation: count-pop 0.4s var(--ease-back);
+  }
+  .ping::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background: inherit;
+    animation: ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  /* --- slow strip of plans --------------------------------------------- */
+  .marquee-track {
+    animation: marquee var(--marquee-duration, 70s) linear infinite;
+  }
+  .marquee:hover .marquee-track {
+    animation-play-state: paused;
+  }
+
+  /* --- feed rows ------------------------------------------------------- */
+  .feed-row {
+    transition:
+      transform 0.7s var(--ease-spring),
+      opacity 0.4s ease;
+    animation: toast-in 0.7s var(--ease-spring) both;
+  }
+
+  /* --- typing dots ----------------------------------------------------- */
+  .typing span {
+    animation: typing 1.2s ease-in-out infinite;
+  }
+  .typing span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .typing span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+
+  /* --- FAQ ------------------------------------------------------------- */
+  details.faq::details-content {
+    transition:
+      block-size 0.4s var(--ease-soft),
+      content-visibility 0.4s allow-discrete;
+  }
+
+  /* --- reveal once, when scrolled into view ------------------------------
+     A tiny script in <head> sets data-motion="ready" before first paint, so
+     these wait at frame 0 until <Observe> marks them data-inview. If the
+     page never hydrates, the script drops data-motion and they just play. */
+  [data-observe="once"] .rv {
+    animation: fade-up 0.8s var(--ease-soft) var(--d, 0ms) both;
+  }
+  [data-observe="once"] .rv-pop {
+    animation: pop 0.6s var(--ease-back) var(--d, 0ms) both;
+  }
+  [data-observe="once"] .rv-left {
+    animation: from-left 1.1s var(--ease-spring) var(--d, 0ms) both;
+  }
+  [data-observe="once"] .rv-right {
+    animation: from-right 1.1s var(--ease-spring) var(--d, 0ms) both;
+  }
+  [data-observe="once"] .anim-pass-io {
+    animation: deck-in 1s var(--ease-spring) var(--d, 0ms) both;
+  }
+  [data-observe="once"] .anim-pass-io .pass-c1 {
+    animation: from-left 1s var(--ease-spring) calc(var(--d, 0ms) + 0.35s) both;
+  }
+  [data-observe="once"] .anim-pass-io .pass-c3 {
+    animation: from-right 1s var(--ease-spring) calc(var(--d, 0ms) + 0.35s) both;
+  }
+  [data-observe="once"] .anim-pass-io .pass-sun {
+    animation: sun-up 1.2s var(--ease-soft) calc(var(--d, 0ms) + 0.35s) both;
+  }
+  [data-motion="ready"] [data-observe="once"]:not([data-inview]) :is(.rv, .rv-pop, .rv-left, .rv-right, .anim-pass-io, .pass-c1, .pass-c3, .pass-sun) {
+    animation-play-state: paused;
+  }
+
+  /* --- loops only play while they're on screen ------------------------- */
+  [data-motion="ready"] [data-observe="loop"]:not([data-inview="true"]) * {
+    animation-play-state: paused !important;
+  }
+}
+
+@keyframes chip-pop {
+  0% {
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* ------------------------------------------------------------------------
+   The three little loops on the home steps (6.5s each, CSS only).
+   At rest (reduced motion) each shows its finished frame.
+   ------------------------------------------------------------------------ */
+.loop {
+  position: relative;
+  height: 128px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--color-soft);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Tell it once: words type out, then chips pop in. */
+  .loop-type {
+    animation: loop-type 6.5s steps(24, end) infinite;
+  }
+  .loop-caret {
+    animation: loop-caret 6.5s linear infinite;
+  }
+  .loop-chip {
+    animation: loop-chip 6.5s var(--ease-back) var(--d, 0ms) infinite both;
+  }
+
+  /* 2. Get a pass: typing dots, then the text, then the pass, then "I'm in". */
+  .loop-dots {
+    animation: loop-dots 6.5s ease infinite;
+  }
+  .loop-msg {
+    animation: loop-msg 6.5s var(--ease-spring) infinite;
+  }
+  .loop-pass {
+    animation: loop-pass 6.5s var(--ease-spring) infinite;
+  }
+  .loop-btn {
+    animation: loop-btn 6.5s ease infinite;
+  }
+
+  /* 3. Walk in together: two people meet in the middle. */
+  .loop-you {
+    animation: loop-you 6.5s var(--ease-spring) infinite;
+  }
+  .loop-sam {
+    animation: loop-sam 6.5s var(--ease-spring) infinite;
+  }
+  .loop-pin {
+    animation: loop-pin 6.5s var(--ease-back) infinite;
+  }
+}
+
+@keyframes loop-type {
+  0%,
+  6% {
+    clip-path: inset(0 100% 0 0);
+  }
+  36%,
+  92% {
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+    opacity: 0;
+  }
+}
+@keyframes loop-caret {
+  0%,
+  6% {
+    left: 0%;
+  }
+  36%,
+  100% {
+    left: 100%;
+  }
+}
+@keyframes loop-chip {
+  0%,
+  42% {
+    opacity: 0;
+    transform: scale(0.5) translateY(8px);
+  }
+  52%,
+  90% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes loop-dots {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  10%,
+  24% {
+    opacity: 1;
+    transform: none;
+  }
+  28%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes loop-msg {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  34%,
+  92% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes loop-pass {
+  0%,
+  42% {
+    opacity: 0;
+    transform: translateY(40px) rotate(6deg);
+  }
+  54%,
+  92% {
+    opacity: 1;
+    transform: rotate(-2deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(-2deg);
+  }
+}
+@keyframes loop-btn {
+  0%,
+  68% {
+    background: var(--color-ink);
+    transform: none;
+  }
+  71% {
+    transform: scale(0.9);
+  }
+  74%,
+  100% {
+    background: var(--color-cedar);
+    transform: none;
+  }
+}
+@keyframes loop-you {
+  0%,
+  8% {
+    transform: translateX(-70px);
+  }
+  50%,
+  86% {
+    transform: none;
+  }
+  100% {
+    transform: translateX(-70px);
+  }
+}
+@keyframes loop-sam {
+  0%,
+  8% {
+    transform: translateX(70px);
+  }
+  50%,
+  86% {
+    transform: none;
+  }
+  100% {
+    transform: translateX(70px);
+  }
+}
+@keyframes loop-pin {
+  0%,
+  44% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.6);
+  }
+  54%,
+  86% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  96%,
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
