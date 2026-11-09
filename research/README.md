@@ -21,5 +21,6 @@ Open questions whose answers would firm up Accepted decisions that currently res
 | Exact `ca-central-1` prices for Fargate ARM and RDS (AWS Pricing Calculator) | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) |
 | A spike: the MVP's `cacheComponents`, PPR and Server Actions on OpenNext | [0016](../docs/decisions/0016-packages-split.md) |
 | Durable Object storage limit per object | [0010](../docs/decisions/0010-storage-hybrid.md) |
+| CASL: what an automated text service must include to unsubscribe (is once in the welcome text enough?) | [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
 | Canadian SMS: delivery on a local versus a toll-free number (prices are in note 02) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | How friend-matching apps (Bumble BFF, Timeleft, 222, Meetup) handle safety for 1:1 introductions | [0002](../docs/decisions/0002-audience-and-v1-scope.md) |
