@@ -18,6 +18,31 @@ next-env.d.ts
 # vercel
 .vercel
 
+# cloudflare wrangler: local state (Durable Object SQLite, caches) and local secrets
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+
+# temporal dev server database, if started with --db-filename
+*.temporal.db
+
+# build output of the new stack's packages (bundles, Docker contexts)
+dist/
+
+# terraform: providers, plans and local state (state lives in S3, decision 0014;
+# .terraform.lock.hcl IS committed)
+.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfvars
+!*.tfvars.example
+
 # testing
 coverage/
 

@@ -24,3 +24,21 @@ jobs:
       # The build type-checks too; it needs no keys (texts run as dry run, the database is local PGlite).
       - run: npm run build
       - run: npm run typecheck
+
+  # The new stack's pnpm workspace (shared, agent, workers; decision 0016). packages/app stays on
+  # npm in the job above until the new stack replaces it.
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # No version here: it reads "packageManager" from the root package.json.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
