@@ -48,7 +48,10 @@ The agent answers, works on it and comes back with a pass.
 - **Fit, not facts:** no browsable profiles, and no member's number or words are ever shown to anyone else.
 - **Calm:** at most 2 passes in any 7 days, and texts only between 9 am and 9 pm local time.
 - **Review:** a person approves every pass during the pilot.
-- **Safety:** 1:1 introductions put strangers in touch, so REPORT and BLOCK have to exist before v1 launches (open question).
+- **Safety** ([0018](decisions/0018-safety-before-launch.md)): 18+ at sign-up; REPORT and BLOCK by text; first meetings only in public places.
+- **Replies** ([0020](decisions/0020-reply-handling.md)): clear replies about yourself apply at once; anything unclear, sensitive or about someone else waits for a person.
+- **The agent** runs on Claude Opus 5.5 at low effort ([0019](decisions/0019-agent-model.md)).
+- **Deletion** ([0021](decisions/0021-member-deletion.md)): the profile, conversation and passes are deleted; texts are kept, unlinked.
 
 **Goals.**
 

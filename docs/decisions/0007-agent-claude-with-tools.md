@@ -22,4 +22,4 @@ Free-text messages can ask for anything. A fixed intent list means new code for 
 - Tool inputs and outputs have typed schemas, and the server validates them.
 - `queue_pass` only queues for approval during the pilot ([earlier decision](README.md#earlier-decisions-mvp): a person approves every pass).
 - The tool loop runs inside the member's Durable Object, and anything slow is handed to a workflow ([0008](0008-platform-cloudflare-and-temporal.md)).
-- Still to decide: which model, cost limits per member, and evals and traces for agent replies.
+- The model is Claude Opus 5.5 at low effort ([0019](0019-agent-model.md)). Still open: cost limits per member, and evals and traces for agent replies.
