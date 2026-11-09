@@ -1,0 +1,122 @@
+# Architecture
+
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-09.
+
+overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
+
+**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)), with no production database, no texting number and no users. Everything below is the target for v1. Nothing in the target is built yet.
+
+## 1. Purpose
+
+**Why it exists.** Meeting new people as an adult is hard. The tools for it are either feeds to scroll (events apps, Meetup) or profiles to swipe (dating and friend apps). overlap does the searching for you: you say once, in your own words, what you're into, and it reaches out only when something really fits. Saying yes takes one reply.
+
+**Who it's for** ([0002](decisions/0002-audience-and-v1-scope.md)). Anyone 18+ who wants new people and new experiences. People new to a city are the clearest case, but not the only one. "Something that fits" can be any of these:
+
+| Kind | What it is | In v1 |
+| --- | --- | --- |
+| Events | One-off plans: a run, a games night, a talk | Yes |
+| A friend to go with | Someone new to walk into an event with, so nobody arrives alone | Yes |
+| Communities | Ongoing groups that meet again and again: a run club, a book club | Yes |
+| Hosting | Members start their own plans, and the right people find them | Yes |
+| Friend groups | Small groups the agent puts together from people who'd click | Yes |
+| Friends | One-to-one introductions to people with real overlap | Yes |
+| Dating | Possible later, and opt-in only. Not the main goal | No |
+
+**The bar.** It has to be easy: no app to install, no profile to keep up, nothing to scroll. You hear from overlap only when it's worth it.
+
+**Where it's going** ([0003](decisions/0003-canada-first.md)). v1 is Canada only, starting in Vancouver. After that come more cities, then the US and the rest of North America. Every person and plan has a city and a time zone, and nothing is tied to one city. The code switches on only what v1 needs.
+
+**How it's being built** ([0001](decisions/0001-build-it-right.md)). Do it right, ship later: design, architecture and infrastructure come before features. Build only what an Accepted decision covers.
+
+## 2. Product (v1)
+
+**A two-way agent** ([0004](decisions/0004-two-way-agent.md)). overlap doesn't only send passes. Members can text it at any time, in their own words:
+
+- "anyone up for tennis Saturday morning?" starts a search;
+- "I'm free this weekend" offers free time;
+- "I want to host a hike" starts a plan;
+- "less running stuff please" changes what they hear about.
+
+The agent answers, works on it and comes back with a pass.
+
+**One pass for everything** ([0006](decisions/0006-one-pass-for-everything.md)). Every offer is a pass that points at a plan, a community or an introduction. Sending, answering, the weekly limit, reminders and the day-after question are written once for every kind. A community's sessions are plans that belong to it.
+
+**Channel** ([0005](decisions/0005-channel-sms-and-web.md)). SMS plus web pages (the pass page, sign-up, hosting) in v1, with nothing to install. Channels sit behind one messaging layer, so iMessage, WhatsApp or a native app can be added later without changing product logic.
+
+**Rules that hold everywhere.**
+
+- **Fit, not facts:** no browsable profiles, and no member's number or words are ever shown to anyone else.
+- **Calm:** at most 2 passes in any 7 days, and texts only between 9 am and 9 pm local time.
+- **Review:** a person approves every pass during the pilot.
+- **Safety:** 1:1 introductions put strangers in touch, so REPORT and BLOCK have to exist before v1 launches (open question).
+
+**Goals.**
+
+- A member describes themselves once, then hears from overlap only when something really fits.
+- Every pass says in one sentence why it fits, using only the member's own words and facts about the plan.
+- Saying yes takes one reply or one tap.
+- One number decides whether it works: the share of people who go to a second plan after their first.
+
+**Non-goals for v1:** a feed, likes, followers or open chat between members; a native app; payments; fully automatic sending; the US and more than one city.
+
+## 3. System
+
+```mermaid
+flowchart LR
+  member["Member<br/>SMS and web"]
+  twilio["Twilio"]
+  subgraph cf["Cloudflare"]
+    web["Workers: Next.js via OpenNext<br/>pages, admin, API"]
+    hook["Twilio webhook"]
+    mdo["Member Durable Object<br/>one per person: agent,<br/>ordered texts, SQLite"]
+    hyper["Hyperdrive"]
+  end
+  subgraph aws["AWS ca-central-1"]
+    workers["Temporal workers<br/>ECS Fargate"]
+    rds[("RDS Postgres<br/>shared records")]
+  end
+  temporal["Temporal Cloud"]
+  claude["Claude API"]
+  member --> web
+  member <--> twilio
+  twilio --> hook --> mdo
+  mdo --> claude
+  web --> hyper --> rds
+  mdo --> hyper
+  mdo -->|start / signal workflows| temporal
+  temporal <--> workers
+  workers --> rds
+  workers --> claude
+  workers -->|send texts| twilio
+  workers -->|notify| mdo
+```
+
+| Part | Runs on | Does | Decision |
+| --- | --- | --- | --- |
+| Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Member agent | A Durable Object per person | Handles that person's texts one at a time, keeps their conversation and memory in its own SQLite, runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Workflows | Temporal Cloud, with workers on ECS Fargate (`ca-central-1`) | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
+| Shared database | RDS Postgres (`ca-central-1`), reached from Cloudflare through Hyperdrive | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
+
+**How a text travels.**
+
+1. Twilio sends the text to the webhook, which passes it to the member's Durable Object.
+2. The Durable Object runs Claude with tools and answers quick questions directly.
+3. Anything that waits (a search, a new plan, a pass) starts or signals a Temporal workflow.
+4. The workflow writes to Postgres, queues passes for approval, and sends texts through Twilio when it's time.
+5. The server checks every tool call against the rules before anything is written or sent.
+
+**Where data lives** ([0010](decisions/0010-storage-hybrid.md)).
+
+- **A member's Durable Object SQLite** holds only what their agent needs: their conversation, the agent's memory and their own words in full. Deleting a member deletes their object.
+- **Postgres** holds anything shared or queried across members. Matching reads a searchable summary of each member, never their conversation.
+- **Data residency:** Postgres and the workers are in Canada. Durable Objects can't be pinned to Canada, so whether that's acceptable is an open question.
+
+## 4. Repo and docs
+
+The repo layout is in [0011](decisions/0011-repo-layout.md), and how decisions, designs, incidents, research and changes are tracked is in [0012](decisions/0012-how-we-track-work.md).
+
+## 5. Open
+
+The open questions are listed in [`decisions/README.md`](decisions/README.md#open). The next to settle is infra: infrastructure as code, environments and secrets, splitting `packages/`, and migrations.

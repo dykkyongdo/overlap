@@ -1,0 +1,29 @@
+# 0009 Temporal Cloud, with workers on ECS Fargate in Canada
+
+- **Status:** Accepted
+- **Date:** 2026-11-09
+- **Decision:** Use hosted **Temporal Cloud**. Run our Temporal workers as always-on containers on **AWS ECS Fargate** in `ca-central-1` (Montreal), next to the database ([0010](0010-storage-hybrid.md)).
+
+## Why it matters
+
+Temporal Cloud only keeps workflow history, queues, timers and signals. It never runs our code. Our workflow and activity code runs on workers we host, and a worker holds an outbound gRPC connection open, so it has to stay up. Cloudflare Workers can't host it.
+
+## Options considered
+
+- **Temporal Cloud and Fargate** (chosen). No cluster to run, and AWS keeps the container up. Close to the database and in Canada.
+- **Temporal Cloud and Fly.io workers.** The simplest always-on containers. Fly's Toronto region was the suggestion; the user chose AWS.
+- **Self-hosted Temporal on one VM.** The cheapest per month, but you run upgrades and backups, and it's a single point of failure.
+- **Temporal Cloud with Railway or Render workers.** Simpler dashboards, fewer regions near Canada.
+
+## Evidence
+
+- One small ARM Fargate task (0.25 vCPU, 1 GB) with a public IPv4 address and no NAT gateway costs roughly $12 a month in `us-east-1`; `ca-central-1` prices differ. [S]
+- Temporal's guide to deploying workers on Amazon ECS recommends two tasks as the floor for availability. [S]
+- Temporal Cloud's pricing and minimum spend haven't been checked yet. [?]
+- Which region the Temporal Cloud namespace should be in (a Canadian region, if offered) hasn't been checked yet. [?]
+
+## Consequences
+
+- AWS setup: a VPC, an ECR repository, an ECS cluster and service (Fargate, ARM), IAM roles, CloudWatch logs and Secrets Manager. Deploys come from GitHub through OIDC, with no long-lived keys.
+- Start with one task; add a second when availability matters. A restart pauses work and loses nothing, because Temporal replays.
+- Use Worker Versioning from the start, so deploys don't change code under running workflows. Make promotion of a new build automatic: if it's a manual step and someone forgets it, new runs go to a version with no worker. [I]

@@ -1,0 +1,61 @@
+# Decision log
+
+One file per decision. The owner decides one at a time. A decision is **Proposed** until they accept it; then its status becomes **Accepted** with the date. If a later decision replaces it, it's marked **Superseded by NNNN**, and its history stays in the file. Build only what an Accepted decision covers. [`../architecture.md`](../architecture.md) summarises what's decided.
+
+Each file has: Status, Date, Decision, Why it matters, Options considered, Evidence and Consequences. Evidence labels: **[V]** verified at the source, **[S]** secondhand or not re-checked, **[I]** our inference, **[?]** unverified. How all of this works is decided in [0012](0012-how-we-track-work.md).
+
+| # | Title | Status | Date |
+| --- | --- | --- | --- |
+| [0001](0001-build-it-right.md) | Build it right, ship later | Accepted | 2026-11-09 |
+| [0002](0002-audience-and-v1-scope.md) | Audience and what v1 matches people to | Accepted | 2026-11-09 |
+| [0003](0003-canada-first.md) | Canada first, one city, built for many | Accepted | 2026-11-09 |
+| [0004](0004-two-way-agent.md) | A two-way agent | Accepted | 2026-11-09 |
+| [0005](0005-channel-sms-and-web.md) | Channel: SMS and web, behind one messaging layer | Accepted | 2026-11-09 |
+| [0006](0006-one-pass-for-everything.md) | One pass for everything | Accepted | 2026-11-09 |
+| [0007](0007-agent-claude-with-tools.md) | The agent: Claude with tools, the server checks every call | Accepted | 2026-11-09 |
+| [0008](0008-platform-cloudflare-and-temporal.md) | Platform: Cloudflare and Temporal | Accepted | 2026-11-09 |
+| [0009](0009-temporal-cloud-and-fargate.md) | Temporal Cloud, with workers on ECS Fargate in Canada | Accepted | 2026-11-09 |
+| [0010](0010-storage-hybrid.md) | Storage: Durable Object SQLite per member, plus Postgres on RDS | Accepted | 2026-11-09 |
+| [0011](0011-repo-layout.md) | Repo layout | Accepted | 2026-11-09 |
+| [0012](0012-how-we-track-work.md) | How decisions, designs, incidents, research and changes are tracked | Accepted | 2026-11-09 |
+| [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Proposed | 2026-11-09 |
+
+## Earlier decisions (MVP)
+
+Made for the Vercel MVP before decisions had their own files. The reasoning is in [design 0000](../design/0000-mvp.md), "Decisions and trade-offs". The rules marked **(holds)** carry into v1. The rest describe the MVP, and v1 replaces them where a numbered decision says so.
+
+| Date | Decision | Why |
+| --- | --- | --- |
+| 2026-11-09 | The code lives in a private GitHub repository, with docs and `CLAUDE.md` in the repo | One place to work from, with history and CI |
+| 2026-10-14 | "Where this is going" section on How it works, labelled as coming next | Shows the vision without claiming it's built |
+| 2026-10-14 | Sign-up is a short conversation ("Meet your agent") with the agent's notes filling in beside it | The old form felt like a form |
+| 2026-10-14 | Keep the original visual design and add motion behind reduced-motion settings | The redesigns were less liked |
+| 2026-10-13 | Texts and a web pass page, no app **(holds, see 0005)** | Nothing to install, and people read texts |
+| 2026-10-13 | A person approves every pass during the pilot **(holds)** | Quality and safety while the product is learning |
+| 2026-10-13 | One Claude call per plan with every candidate, a fixed output schema and a keyword fallback | Better reasons, no passes to people the model made up |
+| 2026-10-13 | Answer Twilio first, then do the work (replaced by 0008) | Twilio wants a fast answer |
+| 2026-10-13 | One daily job at 17:00 UTC, texting only 9 am to 9 pm in the plan's time zone (the job is replaced by 0008; the 9-to-9 rule **holds**) | Simple and free on Vercel's plan |
+| 2026-10-13 | Schema in code, created at startup, no migrations yet | Enough for the MVP |
+| 2026-10-13 | One admin password with a signed cookie | Only one operator for now |
+| 2026-10-13 | Fit, not facts: no browsable profiles, numbers never shared **(holds)** | Members trust it with what they wrote |
+| 2026-10-13 | At most 2 passes per person per 7 days **(holds)** | Calm, not compulsive |
+
+## Open
+
+Next up, the infra round:
+
+- Infrastructure as code (Terraform, Pulumi or SST) for Cloudflare, AWS and Temporal.
+- Environments (dev, staging, prod), and where secrets live now that Vercel is gone.
+- How `packages/` splits: web app, Temporal workers, shared types and rules.
+- Migrations: a versioned tool, needed before the [0006](0006-one-pass-for-everything.md) renames.
+
+Then:
+
+- Is storing member Durable Object data outside Canada acceptable under PIPEDA and BC PIPA ([0010](0010-storage-hybrid.md))?
+- Which safety pieces ship before the first member: an 18+ check, REPORT and BLOCK by text, host checks? REPORT and BLOCK are effectively required now that 1:1 introductions are in v1 ([0002](0002-audience-and-v1-scope.md)).
+- The agent's model, cost limits per member, and evals and traces ([0007](0007-agent-claude-with-tools.md)).
+- During the pilot, are free-text replies applied automatically, or always reviewed?
+- A local Canadian number or a verified toll-free number?
+- Should a forwarded pass link be accepted, or should answering ask for a confirming text?
+- Should deleting a member also delete their texts?
+- Which price to test first (a fee per yes or a membership), and when do payments come in?
