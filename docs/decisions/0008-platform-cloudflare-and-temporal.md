@@ -23,11 +23,11 @@ The MVP did its background work as "answer Twilio, then work, no retry" plus one
 ## Evidence
 
 - A Cloudflare Worker can start, signal and cancel Temporal Cloud workflows over Temporal's HTTP API, because `@temporalio/client` doesn't run on Workers. See [sdk-typescript #1915](https://github.com/temporalio/sdk-typescript/issues/1915). [S]
-- Next.js on Workers through OpenNext hasn't been tested with this app yet. [?]
+- OpenNext supports every Next.js 16 release, including App Router, PPR and `'use cache'`, but **not Node middleware**. Next.js 16's Proxy always runs on Node, so `packages/web` can't have a `proxy.ts` ([research 04](../../research/04-opennext-next16.md)). [V]
 
 ## Consequences
 
 - Vercel-specific pieces (`vercel.json` crons, the Neon integration) go away. The Vercel MVP stays up as a reference until the new stack serves traffic.
-- Durable Objects need Cloudflare's Workers Paid plan. [S]
+- Durable Objects (SQLite) also run on the Free plan; Workers Paid ($5 a month minimum) is for production limits and usage ([research 02](../../research/02-costs.md)). [V]
 - The Durable Object signals Temporal through the HTTP API, and workers call back into the Durable Object over HTTP, with a shared secret.
 - Infrastructure as code has to cover Cloudflare, AWS and Temporal (open).

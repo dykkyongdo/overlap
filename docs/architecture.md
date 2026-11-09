@@ -111,7 +111,7 @@ flowchart LR
 
 - **A member's Durable Object SQLite** holds only what their agent needs: their conversation, the agent's memory and their own words in full. Deleting a member deletes their object.
 - **Postgres** holds anything shared or queried across members. Matching reads a searchable summary of each member, never their conversation.
-- **Data residency:** Postgres and the workers are in Canada. Durable Objects can't be pinned to Canada, so whether that's acceptable is an open question.
+- **Data residency:** Postgres, the workers and Temporal's workflow history are in Canada (`ca-central-1`). Member Durable Objects can't be pinned to Canada, so they use the `us` jurisdiction, and the privacy policy says so. BC PIPA is still open ([research 03](../research/03-data-residency.md)).
 
 ## 4. Repo and docs
 

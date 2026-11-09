@@ -20,12 +20,14 @@ Matching, the admin, the inbox and the came-back number all ask questions across
 
 ## Evidence
 
-- Durable Objects offer EU and FedRAMP jurisdictions and location hints, but no Canadian jurisdiction. [S] Re-check.
-- Each SQLite-backed Durable Object can store up to 10 GB. [S] Re-check.
+- Durable Object jurisdictions are `eu`, `us` and `fedramp`; the North American location hints are `wnam` and `enam`. There's no Canadian option ([research 03](../../research/03-data-residency.md), [Cloudflare docs](https://developers.cloudflare.com/durable-objects/reference/data-location/)). [V]
+- PIPEDA doesn't prohibit storing personal information with a service provider outside Canada, and doesn't require separate consent. overlap stays accountable and must say so in its privacy policy ([research 03](../../research/03-data-residency.md)). [S]
+- BC PIPA's position hasn't been found. [?]
+- The storage limit per SQLite-backed Durable Object isn't on the pricing page; 10 GB is from memory. [S]
 
 ## Consequences
 
 - Two stores to keep in step. The people index in Postgres is written from the member's Durable Object when their preferences change. The conversation never goes to Postgres.
 - Deleting a member means deleting their Durable Object and their Postgres rows.
-- Open: whether storing Durable Object data outside Canada is acceptable under PIPEDA and BC PIPA. If not, private state moves into RDS.
+- Member Durable Objects are the only part of the stack outside Canada. Use the `us` jurisdiction, so the location is known and can be stated in the privacy policy, and add that to the privacy page. Open: BC PIPA. If it rules this out, private state moves into RDS ([research 03](../../research/03-data-residency.md) lists the options).
 - RDS needs backups, a maintenance window and a connection limit sized for Hyperdrive and the workers.
