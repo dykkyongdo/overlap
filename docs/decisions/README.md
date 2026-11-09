@@ -19,6 +19,10 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0011](0011-repo-layout.md) | Repo layout | Accepted | 2026-11-09 |
 | [0012](0012-how-we-track-work.md) | How decisions, designs, incidents, research and changes are tracked | Accepted | 2026-11-09 |
 | [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Accepted | 2026-11-09 |
+| [0014](0014-terraform.md) | Infrastructure as code: Terraform | Accepted | 2026-11-09 |
+| [0015](0015-environments.md) | Environments: local, previews and prod | Accepted | 2026-11-09 |
+| [0016](0016-packages-split.md) | Packages: web, agent, workers, shared | Accepted | 2026-11-09 |
+| [0017](0017-migrations-dbmate.md) | Migrations: plain SQL with dbmate, run as a one-off ECS task | Accepted | 2026-11-09 |
 
 ## Earlier decisions (MVP)
 
@@ -41,15 +45,6 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 | 2026-10-13 | At most 2 passes per person per 7 days **(holds)** | Calm, not compulsive |
 
 ## Open
-
-Next up, the infra round:
-
-- Infrastructure as code (Terraform, Pulumi or SST) for Cloudflare, AWS and Temporal.
-- Environments (dev, staging, prod), and where secrets live now that Vercel is gone.
-- How `packages/` splits: web app, Temporal workers, shared types and rules.
-- Migrations: a versioned tool, needed before the [0006](0006-one-pass-for-everything.md) renames.
-
-Then:
 
 - Is storing member Durable Object data outside Canada acceptable under PIPEDA and BC PIPA ([0010](0010-storage-hybrid.md))?
 - Which safety pieces ship before the first member: an 18+ check, REPORT and BLOCK by text, host checks? REPORT and BLOCK are effectively required now that 1:1 introductions are in v1 ([0002](0002-audience-and-v1-scope.md)).

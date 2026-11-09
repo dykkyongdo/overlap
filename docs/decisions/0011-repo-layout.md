@@ -29,4 +29,4 @@ Code, writing and research change at different speeds and for different reasons.
 ## Consequences
 
 - CI runs from `packages/app`. On Vercel, the Root Directory has to be `packages/app`.
-- How `packages/` splits into web, workers and shared code is open (the infra round).
+- How `packages/` splits is decided in [0016](0016-packages-split.md).

@@ -77,7 +77,7 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 3. **One place for behaviour.** Pages, the text webhook and the daily job all call `src/lib/flows.ts`, so a pass accepted by text and on the web go through the same code.
 4. **One place for words.** Every text a member receives is in `src/lib/copy.ts`. Keep SMS to plain characters; `smsSafe()` cleans curly quotes and dashes, which would otherwise triple the cost of a text.
 5. **Admin actions check the login themselves.** Every admin server action starts with `requireAdmin()`, because server actions can be called directly.
-6. **Database changes are additive** until there are migrations: `create table if not exists` and `alter table ... add column if not exists` in `src/lib/db.ts`. Plan versioned migrations before the first change that renames or removes anything.
+6. **Database changes.** In the new stack every change is a numbered dbmate migration that works with the running code (decision 0017). In `packages/app` (the MVP) they stay additive: `create table if not exists` and `alter table ... add column if not exists` in `src/lib/db.ts`. Plan versioned migrations before the first change that renames or removes anything.
 7. **Calm, not compulsive.** At most `MAX_PASSES_PER_WEEK` passes (2) per person per 7 days. No feeds, likes, streaks or badges. Texts only between 9 am and 9 pm in the plan's time zone.
 8. **Motion** lives behind `prefers-reduced-motion: no-preference`, and every element's resting state is its finished state.
 9. **No secrets in code.** `.env*` is git-ignored; `.env.example` lists names only. Keys live in Vercel's environment variables.

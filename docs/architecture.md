@@ -115,8 +115,22 @@ flowchart LR
 
 ## 4. Repo and docs
 
-The repo layout is in [0011](decisions/0011-repo-layout.md), and how decisions, designs, incidents, research and changes are tracked is in [0012](decisions/0012-how-we-track-work.md).
+| Topic | How | Decision |
+| --- | --- | --- |
+| Repo | `packages/` (code), `docs/`, `infra/`, `research/` | [0011](decisions/0011-repo-layout.md) |
+| Packages | `web` (Next.js on Workers), `agent` (webhook + member Durable Objects), `workers` (Temporal on Fargate), `shared` (types, rules, words, schema); `app` is the MVP until it's replaced | [0016](decisions/0016-packages-split.md) |
+| Docs and changes | Numbered decisions, design docs, dated incidents, research log; git history is the changelog | [0012](decisions/0012-how-we-track-work.md) |
 
-## 5. Open
+## 5. Delivery and infrastructure
 
-The open questions are listed in [`decisions/README.md`](decisions/README.md#open). The next to settle is infra: infrastructure as code, environments and secrets, splitting `packages/`, and migrations.
+| Topic | How | Decision |
+| --- | --- | --- |
+| CI/CD | Checks on every PR; `deploy.yml` (migrations, then Cloudflare), `preview.yml` (web only), `workers-deploy.yml` (Fargate + Temporal promotion), `infra-plan.yml` | [0013](decisions/0013-ci-cd-workflows.md) |
+| Infrastructure as code | Terraform for AWS, Cloudflare and Temporal Cloud; state in S3 (`ca-central-1`); applied by a person | [0014](decisions/0014-terraform.md) |
+| Environments | Local, web previews, prod. Staging when there are users | [0015](decisions/0015-environments.md) |
+| Secrets | AWS Secrets Manager is the source of truth; Cloudflare secrets are set from it | [0015](decisions/0015-environments.md) |
+| Migrations | Numbered plain SQL with dbmate, run as a one-off ECS task before each rollout | [0017](decisions/0017-migrations-dbmate.md) |
+
+## 6. Open
+
+The open questions are listed in [`decisions/README.md`](decisions/README.md#open).

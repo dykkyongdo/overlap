@@ -39,11 +39,10 @@ Rules (in `CLAUDE.md`):
 - Every workflow opens with a header comment saying what it deploys and why, and writes a run summary.
 - `infra/deploy-runbook.md` lists the manual steps (bootstrap, Terraform apply, first secrets), saying who does each one.
 
-Still open, depending on the infra round:
+Settled in the infra round:
 
-- **How migrations reach a private RDS.** Options: run migrations as a one-off ECS task before the rollout, run them inside the worker at startup, or give the runner a bastion. A one-off ECS task is the likely pick.
-- **The infrastructure-as-code tool** (`infra-plan.yml` assumes Terraform).
-- **The `packages/` split** (the paths in the triggers above).
-- **Previews and member Durable Objects.** Keep Durable Objects in their own Worker, so the web Worker stays stateless and can have previews.
+- Migrations run as a one-off ECS task with dbmate ([0017](0017-migrations-dbmate.md)).
+- The infrastructure-as-code tool is Terraform ([0014](0014-terraform.md)).
+- Packages: `web`, `agent`, `workers` and `shared` ([0016](0016-packages-split.md)). The member Durable Objects live in `agent`, so the web Worker can have previews.
 
 Until the new stack exists, `ci.yml` keeps checking `packages/app`, and the Vercel MVP keeps Vercel's own deploys.
