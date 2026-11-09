@@ -23,6 +23,10 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0015](0015-environments.md) | Environments: local, previews and prod | Accepted | 2026-11-09 |
 | [0016](0016-packages-split.md) | Packages: web, agent, workers, shared | Accepted | 2026-11-09 |
 | [0017](0017-migrations-dbmate.md) | Migrations: plain SQL with dbmate, run as a one-off ECS task | Accepted | 2026-11-09 |
+| [0018](0018-safety-before-launch.md) | Safety before the first member | Accepted | 2026-11-09 |
+| [0019](0019-agent-model.md) | The agent's model: Claude Opus 5.5 at low effort | Accepted | 2026-11-09 |
+| [0020](0020-reply-handling.md) | Replies: apply the clear ones, review the rest | Accepted | 2026-11-09 |
+| [0021](0021-member-deletion.md) | Deleting a member: delete the profile, keep texts unlinked | Accepted | 2026-11-09 |
 
 ## Earlier decisions (MVP)
 
@@ -46,11 +50,10 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 
 ## Open
 
+- Evals and traces for agent turns, and a monthly cost cap per member ([0019](0019-agent-model.md)).
+- On deletion, should the phone number in kept texts be blanked, and how long are texts kept ([0021](0021-member-deletion.md))?
+- Host checks for outside hosts' plans ([0018](0018-safety-before-launch.md) covers members).
 - BC PIPA: is storing member Durable Object data in the US acceptable? PIPEDA appears to allow it with transparency ([0010](0010-storage-hybrid.md), [research 03](../../research/03-data-residency.md)).
-- Which safety pieces ship before the first member: an 18+ check, REPORT and BLOCK by text, host checks? REPORT and BLOCK are effectively required now that 1:1 introductions are in v1 ([0002](0002-audience-and-v1-scope.md)).
-- The agent's model, cost limits per member, and evals and traces ([0007](0007-agent-claude-with-tools.md)).
-- During the pilot, are free-text replies applied automatically, or always reviewed?
 - A local Canadian number or a verified toll-free number?
 - Should a forwarded pass link be accepted, or should answering ask for a confirming text?
-- Should deleting a member also delete their texts?
 - Which price to test first (a fee per yes or a membership), and when do payments come in?
