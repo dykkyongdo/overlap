@@ -18,6 +18,8 @@ You need three accounts besides Vercel. Only the database is required to test; t
 
 The three keys you'll create are secret. Paste them only into Vercel, never into a chat or a document.
 
+The app lives in `packages/app/`, so in Vercel → Settings → Build and Deployment, set **Root Directory** to `packages/app`.
+
 ## Step 1: Connect the database (10 minutes)
 
 1. Open [Neon on the Vercel Marketplace](https://vercel.com/marketplace/neon) and click **Install**. (Or, in your project, open the **Storage** tab and create a Neon database there.)
@@ -72,6 +74,7 @@ Before you text strangers:
 - A Canadian local number needs no registration under [Twilio's Canada SMS guidelines](https://www.twilio.com/en-us/guidelines/ca/sms). Canadian carriers do filter app-sent texts strictly, so Twilio recommends a verified toll-free number for the best delivery. That takes longer to set up, so start with a local number for the Vancouver pilot.
 - Texting US numbers is different: US carriers block texts from unregistered numbers. Before adding US members, you'd need a registered US number (A2P 10DLC) or a verified toll-free number.
 - STOP and HELP replies are handled for you. Twilio answers them, and overlap stops texting anyone who replies STOP.
+- In Twilio's **Advanced Opt-Out** settings, remove **YES** from the opt-in keywords (people reply YES to passes) and write your HELP reply.
 
 ## Step 5: Redeploy and check (5 minutes)
 
@@ -117,6 +120,12 @@ To test walking in together, you need a second member, such as a friend who's OK
 5. Text `STOP`, then `START`. Your status on the People page should go to stopped, then back to active.
 
 On a Twilio trial, this works only for numbers you've verified in Twilio.
+
+## What to measure in the pilot
+
+- **Came back** (went to a second plan): aim for 40%+ of people who went once.
+- **Said yes** to passes, **showed up** after saying yes, **loved it**.
+- Read every "Not this one" reason and every free-text reply: that's where the next version comes from.
 
 ## Running it without hosts
 

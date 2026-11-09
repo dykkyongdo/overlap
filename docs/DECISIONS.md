@@ -6,6 +6,7 @@ The newest are at the top of each list. Add a row when a decision is made; move 
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-11-09 | Repo layout: `packages/app` (the Next.js app), `docs` (decisions, design, incidents), `infra` (setup and deploy), `research` | Keeps code, writing and research apart; room for more packages later |
 | 2026-11-09 | The code lives in a private GitHub repository, with docs and `CLAUDE.md` in the repo | One place to work from in Claude Code, with history and CI |
 | 2026-10-14 | "Where this is going" section on How it works, clearly labelled as coming next | Shows the vision (agent-started groups, agent-to-agent) without claiming it's built |
 | 2026-10-14 | Sign-up is a short conversation ("Meet your agent") with the agent's notes filling in beside it | The old "Tell your agent what you're into" form felt like a form |

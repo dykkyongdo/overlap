@@ -4,7 +4,17 @@ overlap is a texting agent that finds people plans and groups in their city that
 
 Status: MVP built and deployed on Vercel (`overlap-ebon.vercel.app`). Not yet connected to a production database or a texting number, and no users yet. Next step is a Vancouver pilot.
 
-@AGENTS.md
+@packages/app/AGENTS.md
+
+## Repo layout
+
+```
+packages/app/   the Next.js app (all code, package.json, configs, vercel.json, .env.example)
+docs/           DECISIONS.md, DESIGN.md, INCIDENTS.md
+infra/          SETUP.md: database, Claude, Twilio and Vercel in production, the end-to-end test
+research/       interviews, pilot notes, market research
+.github/        CI
+```
 
 ## Read before working
 
@@ -12,12 +22,14 @@ Status: MVP built and deployed on Vercel (`overlap-ebon.vercel.app`). Not yet co
 | --- | --- |
 | `docs/DESIGN.md` | Technical design: architecture, data model, matching, texting, security, decisions, scaling, what's next. |
 | `docs/DECISIONS.md` | Decisions made and still open. Add a row whenever a product or technical decision is made. |
-| `docs/SETUP.md` | Connecting the database, Claude and Twilio in production, and the end-to-end test. |
-| `README.md` | What's in the app, how a pass travels, running it locally, deploying. |
+| `docs/INCIDENTS.md` | Log of anything that went wrong in production. Add a row as soon as something is noticed. |
+| `infra/SETUP.md` | Connecting the database, Claude and Twilio in production, the end-to-end test, and pilot metrics. |
 
-When documents disagree: `docs/DECISIONS.md` wins, then `docs/DESIGN.md`, then `README.md`.
+When documents disagree: `docs/DECISIONS.md` wins, then `docs/DESIGN.md`.
 
 ## Commands
+
+Run from `packages/app/`.
 
 ```
 npm install          # install
@@ -32,6 +44,8 @@ Local testing needs no keys: texts are saved as "dry run" and shown on each pers
 
 ## Where things live
 
+Code paths here and in the rules are relative to `packages/app/`.
+
 ```
 src/lib/flows.ts    the product's behaviour: sign up, find people, send, answer, pair, follow up, read texts
 src/lib/ai.ts       the two Claude calls (matching, reading replies) and the keyword fallback
@@ -41,7 +55,6 @@ src/lib/db.ts       the schema, Postgres in production, PGlite locally
 src/lib/sms.ts      Twilio sending and the webhook signature check (no SDK)
 src/app/            pages: landing and sign-up, how it works, host form, pass, admin, API routes
 src/components/     the pass, the hero deck, illustrations, motion helpers
-docs/               design, decisions, setup
 ```
 
 ## Rules
