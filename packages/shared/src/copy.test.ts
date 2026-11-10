@@ -23,6 +23,11 @@ const allTexts = [
   copy.nothingYet("Thursday"),
   copy.requestExpired("Thursday"),
   copy.passOffer(plan, "You said you wanted an easy evening run crew."),
+  // A pass found for a long request still fits one text.
+  copy.passOffer(
+    plan,
+    copy.reasonFromRequest("anyone up for a run thursday evening? something easy, not too fast"),
+  ),
   copy.youreIn(plan),
   copy.noWorries(),
   copy.reminder(plan),

@@ -30,6 +30,9 @@ jobs:
   workspace:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The service below. Also turns on packages/workers/src/activities.test.ts.
+      DATABASE_URL: postgres://overlap:overlap@localhost:5433/overlap?sslmode=disable
     # Postgres 17, matching RDS and docker-compose.yml, for the migrations check below.
     services:
       postgres:
@@ -56,7 +59,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
-      # Every migration must apply, roll back and apply again (decision 0017).
+      # Every migration must apply, roll back and apply again (decision 0017). Before the
+      # tests, which run the activities' SQL against the migrated database.
       - name: Migrations up, down, up
         run: pnpm db:up && pnpm db:rollback && pnpm db:up
+      - run: pnpm test

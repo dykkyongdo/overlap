@@ -141,6 +141,16 @@ What this step teaches:
 - **Signals** carry outside events into a running workflow: the owner's approval, the member's yes or no, their feedback. Temporal also has **Updates**, which return a result to the caller (for example "too late, the plan started"). Worth comparing in M2. [S]
 - **Testing** with a time-skipping test environment, so "sleep until the day after" runs in milliseconds. [S]
 
+**Settled while building M2** (`packages/workers/src/workflows.ts`):
+
+- **Signals, not Updates,** for approve, reject, answer, feedback and newPlan. Each is stored and used by the step that needs it, and the first one wins. An Update would let the agent hear "too late, it started", but nothing in slice 1 needs that answer. Worth another look in M3, when the agent talks to Temporal over HTTP.
+- **A moved plan needs no signal.** After each sleep the workflow reads the plan again. If the start time moved, it works out the reminder or follow-up time again and goes back to sleep. A cancelled plan ends the workflow quietly. Telling the people who said yes belongs to a plan-cancel flow, which slice 1 doesn't have.
+- **A rejected pass is stored as `expired`.** There's no `rejected` status yet; add one by migration if the approval rate needs counting.
+- **A request's pass id is made in the workflow** (`uuid4()`, which replays the same), so a retried activity inserts the same pass, never a second one. The pass's workflow is a child started with `ABANDON`, so it outlives the request.
+- **STOP needs nothing in the workflow:** sending skips anyone who isn't `active`. Cancelling open workflows is M3's job.
+- **Matching for requests is a placeholder:** Postgres full-text search, any word of the request against the plan's text. Claude's search (M4) replaces it.
+- **Two quirks of the 1.24.0 test server** [V]: a waiting activity with no worker, or a child started with `ABANDON`, stops it skipping time for later tests, so that test gets its own server. And test workers use `maxCachedWorkflows: 0`, so every step replays from history: a free determinism check, and a stopped worker's cached work doesn't stall the next one.
+
 ## 6. The member's agent
 
 `MemberAgent` is a Durable Object with one instance per member, addressed by an id derived from their member id. It's created with the `us` jurisdiction ([0010](../decisions/0010-storage-hybrid.md)).

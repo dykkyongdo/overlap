@@ -55,9 +55,13 @@ pnpm format          # fix formatting
 docker compose up -d # local Postgres 17 on port 5433 (matches RDS)
 pnpm db:up           # apply migrations (dbmate; packages/shared/db/migrations)
 pnpm db:rollback     # undo the last migration
+temporal server start-dev  # local Temporal on :7233, UI on http://localhost:8233 (brew install temporal)
+pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres
 ```
 
-Rules, words and time maths live in `packages/shared/src` as pure functions with "now" passed in, so they also run inside Temporal workflows.
+`pnpm test` in `packages/workers` runs the workflows on Temporal's time-skipping test server (days pass in milliseconds) and, when `DATABASE_URL` is set, the activities' SQL against a migrated Postgres.
+
+Rules, words and time maths live in `packages/shared/src` as pure functions with "now" passed in, so they also run inside Temporal workflows. Workflow code (`packages/workers/src/workflows.ts`) must stay deterministic: no I/O, no `Math.random`; side effects go in activities, and every text carries an idempotency key.
 
 Tool versions live once in the `catalog:` of `pnpm-workspace.yaml`. `shared` imports nothing from the other packages; `agent` and `workers` import only `shared`.
 

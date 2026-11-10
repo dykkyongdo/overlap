@@ -1,0 +1,192 @@
+// Workflows only wait and decide; activities do the side effects (design 0001, section 5).
+// This code is replayed from history, so it must be deterministic: no network, no Math.random.
+// Date.now() and uuid4() are safe here: Temporal replaces them with replay-safe versions.
+
+import {
+  FEEDBACKS,
+  type Feedback,
+  followUpTime,
+  nextTextingTime,
+  reminderTime,
+} from "@overlap/shared";
+import {
+  ActivityFailure,
+  ApplicationFailure,
+  condition,
+  defineSignal,
+  ParentClosePolicy,
+  proxyActivities,
+  setHandler,
+  sleep,
+  startChild,
+  uuid4,
+} from "@temporalio/workflow";
+import type { Activities, PassPlan } from "./activities.ts";
+
+const act = proxyActivities<Activities>({
+  startToCloseTimeout: "30 seconds",
+  retry: { maximumInterval: "5 minutes" },
+});
+
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+
+export const approve = defineSignal("approve");
+export const reject = defineSignal("reject");
+export const answer = defineSignal<[yes: boolean]>("answer");
+export const feedback = defineSignal<[feedback: Feedback, note?: string]>("feedback");
+export const newPlan = defineSignal("newPlan");
+
+export const passWorkflowId = (passId: string) => `pass-${passId}`;
+export const requestWorkflowId = (requestId: string) => `request-${requestId}`;
+
+/** Sleeps until an instant (ms). A past instant returns at once. */
+const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
+
+/** Waits for `done()` until `deadline` (ms). True if it happened in time. */
+const waitUntil = (done: () => boolean, deadline: number) =>
+  condition(done, Math.max(0, deadline - Date.now()));
+
+/**
+ * Sleeps until a time worked out from the plan, then reads the plan again: if its start moved
+ * meanwhile, works the time out again and sleeps again. So a moved plan needs no signal.
+ * `due` is false when there's nothing to wait for (no time, or the plan was cancelled).
+ */
+async function sleepUntilPlanTime(
+  passId: string,
+  plan: PassPlan,
+  at: (plan: PassPlan) => Date | null,
+): Promise<{ plan: PassPlan; due: boolean }> {
+  for (;;) {
+    const time = at(plan);
+    if (!time) return { plan, due: false };
+    await sleepUntil(time.getTime());
+    const fresh = await act.getPassPlan(passId);
+    if (fresh.status === "cancelled") return { plan: fresh, due: false };
+    if (fresh.startsAt === plan.startsAt) return { plan: fresh, due: true };
+    plan = fresh;
+  }
+}
+
+/** Runs a workflow body; if an activity finds its pass or request deleted, ends with "gone". */
+async function endIfGone(body: () => Promise<string>): Promise<string> {
+  try {
+    return await body();
+  } catch (e) {
+    const gone =
+      e instanceof ActivityFailure &&
+      e.cause instanceof ApplicationFailure &&
+      e.cause.type === "Gone";
+    if (gone) return "gone";
+    throw e;
+  }
+}
+
+/** One pass, from the owner's approval to the member's feedback. Id: pass-<passId>. */
+export const PassWorkflow = (passId: string) => endIfGone(() => pass(passId));
+
+async function pass(passId: string): Promise<string> {
+  // Signals can arrive at any point; each is kept until the step that needs it, first one wins.
+  let approved: boolean | undefined;
+  let yes: boolean | undefined;
+  let heard: { feedback: Feedback; note?: string } | undefined;
+  setHandler(approve, () => {
+    approved ??= true;
+  });
+  setHandler(reject, () => {
+    approved ??= false;
+  });
+  setHandler(answer, (y) => {
+    yes ??= y;
+  });
+  setHandler(feedback, (f, note) => {
+    if (FEEDBACKS.includes(f)) heard ??= { feedback: f, note };
+  });
+
+  let plan = await act.getPassPlan(passId);
+
+  // 1. The owner approves it before the plan starts.
+  if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
+    await act.setPassStatus(passId, "expired");
+    return "not approved";
+  }
+  await act.setPassStatus(passId, "approved");
+
+  // 2. Offer it within texting hours, if the plan and the rules still allow it by then.
+  await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+  plan = await act.getPassPlan(passId);
+  const can = await act.canSend(passId);
+  if (!can.ok || plan.status !== "live" || Date.now() >= plan.startsAt) {
+    await act.setPassStatus(passId, "expired");
+    return can.ok ? "too late" : can.reason;
+  }
+  await act.sendPassText(passId, "offer");
+  await act.setPassStatus(passId, "sent");
+
+  // 3. Their answer, before the plan starts.
+  if (!(await waitUntil(() => yes !== undefined, plan.startsAt))) {
+    await act.setPassStatus(passId, "expired");
+    return "no answer";
+  }
+  await act.setPassStatus(passId, yes ? "accepted" : "declined");
+  await act.sendPassText(passId, yes ? "youre_in" : "no_worries");
+  if (!yes) return "declined";
+
+  // 4. A reminder the day before. ponytail: a cancelled plan ends quietly; telling people who
+  // said yes belongs to the plan-cancel flow, which slice 1 doesn't have.
+  const reminder = await sleepUntilPlanTime(passId, plan, (p) =>
+    reminderTime(new Date(p.startsAt), p.timezone, new Date()),
+  );
+  if (reminder.plan.status === "cancelled") return "plan cancelled";
+  if (reminder.due) await act.sendPassText(passId, "reminder");
+
+  // 5. The day after, ask how it was.
+  const after = await sleepUntilPlanTime(passId, reminder.plan, (p) =>
+    followUpTime(new Date(p.startsAt), p.timezone),
+  );
+  if (!after.due) return "plan cancelled";
+  await act.sendPassText(passId, "follow_up");
+
+  // 6. Listen for four days.
+  if (!(await waitUntil(() => heard !== undefined, Date.now() + 4 * DAY)) || !heard) {
+    return "no feedback";
+  }
+  await act.recordFeedback(passId, heard.feedback, heard.note ?? null);
+  await act.sendPassText(passId, "thanks");
+  return "done";
+}
+
+/**
+ * Keeps looking for a plan that fits an open request until it expires. Id: request-<id>.
+ * Looks every 6 hours, or at once on a newPlan signal (sent when a plan is published).
+ */
+export const RequestWorkflow = (requestId: string) => endIfGone(() => request(requestId));
+
+async function request(requestId: string): Promise<string> {
+  let woken = false;
+  setHandler(newPlan, () => {
+    woken = true;
+  });
+
+  // Made here, not in the activity, so a retried activity inserts the same pass, not a second.
+  const passId = uuid4();
+  const { expiresAt } = await act.getRequest(requestId);
+  while (Date.now() < expiresAt) {
+    // Reset before looking, so a plan published while we look still wakes the wait below.
+    woken = false;
+    if (await act.queuePassForRequest(requestId, passId)) {
+      // The pass outlives this workflow, which ends now.
+      await startChild(PassWorkflow, {
+        args: [passId],
+        workflowId: passWorkflowId(passId),
+        parentClosePolicy: ParentClosePolicy.ABANDON,
+      });
+      await act.setRequestStatus(requestId, "found");
+      return "found";
+    }
+    await waitUntil(() => woken, Math.min(expiresAt, Date.now() + 6 * HOUR));
+  }
+  await act.setRequestStatus(requestId, "expired");
+  await act.sendRequestExpired(requestId);
+  return "expired";
+}
