@@ -72,6 +72,7 @@ The commands that prove it, from CLAUDE.md (`pnpm test`, `pnpm db:up`, ...).
 Questions that need the owner's call. Leave the section out when there are none.
 ```
 
+- No attribution footer: never end the body with a "Generated with Claude Code" line or any other credit.
 - Say tests pass only if you saw them pass in this session or in CI output. Otherwise list the commands under "How to check" without claiming a result.
 - Labels: every area the branch touches (same names as the commit prefixes), plus exactly one type from `feature`, `bug`, `chore`, `incident`. Add `needs-decision` when the work builds on a decision whose Status is not Accepted, and say in the body which decision.
 - If the branch already has a PR, give `gh pr edit <number>`; otherwise `gh pr create --base main`. One change per branch, always into `main`.
