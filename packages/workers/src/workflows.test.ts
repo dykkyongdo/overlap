@@ -150,25 +150,25 @@ test("a no ends it kindly; no approval expires at the plan's start", async () =>
   const unapproved = fakes(await planIn(2));
   const q1 = `q${n++}`;
   const q2 = `q${n++}`;
-  const [declined, expired] = await Promise.all([
-    (await worker(no.activities, q1)).runUntil(async () => {
-      const h = await env.client.workflow.start(PassWorkflow, {
-        args: ["p1"],
-        workflowId: `pass-${q1}`,
-        taskQueue: q1,
-      });
-      await h.signal(approve);
-      await h.signal(answer, false);
-      return h.result();
+  // One after the other: the test server's clock is shared, so one workflow's wait would skip
+  // time under the other's running step and time it out.
+  const declined = await (await worker(no.activities, q1)).runUntil(async () => {
+    const h = await env.client.workflow.start(PassWorkflow, {
+      args: ["p1"],
+      workflowId: `pass-${q1}`,
+      taskQueue: q1,
+    });
+    await h.signal(approve);
+    await h.signal(answer, false);
+    return h.result();
+  });
+  const expired = await (await worker(unapproved.activities, q2)).runUntil(
+    env.client.workflow.execute(PassWorkflow, {
+      args: ["p2"],
+      workflowId: `pass-${q2}`,
+      taskQueue: q2,
     }),
-    (await worker(unapproved.activities, q2)).runUntil(
-      env.client.workflow.execute(PassWorkflow, {
-        args: ["p2"],
-        workflowId: `pass-${q2}`,
-        taskQueue: q2,
-      }),
-    ),
-  ]);
+  );
 
   expect(declined).toBe("declined");
   expect(kinds(no.log)).toEqual(["offer", "no_worries"]);
