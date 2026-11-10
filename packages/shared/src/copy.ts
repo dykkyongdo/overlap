@@ -1,0 +1,79 @@
+// Every text a member gets in slice 1, in one place ("one place for words").
+// The voice is a friend's, never SMS marketing: no reply codes, no "Reply STOP" in every text,
+// any reply works (design 0001, section 8). How to stop is said once, when someone stops.
+
+import type { Plan } from "./types.ts";
+
+/**
+ * Plain characters only. One curly quote or long dash switches a text to UCS-2 encoding, which
+ * cuts a segment from 160 characters to 70 and roughly triples the cost.
+ */
+export function smsSafe(text: string): string {
+  return (
+    text
+      .replace(/[‘’ʼ]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[–—]/g, "-")
+      .replace(/…/g, "...")
+      .replace(/ /g, " ")
+      // Keep only the GSM-7 basic set's printable characters (ASCII plus a few accented letters).
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: the range is deliberate
+      .replace(/[^\x00-\x7F£¥èéùìòÇØøÅåÄÖÑÜäöñüàß¿¡]/g, "")
+      .replace(/[ \t]+/g, " ")
+      .trim()
+  );
+}
+
+/** "Thu 6pm", "Sat 10:30am": short, in the plan's time zone. */
+export function when(instant: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    weekday: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(instant);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  const minute = get("minute");
+  const ampm = get("dayPeriod")
+    .toLowerCase()
+    .replace(/[^apm]/g, "");
+  return `${get("weekday")} ${get("hour")}${minute === "00" ? "" : `:${minute}`}${ampm}`;
+}
+
+/** The time only ("6pm"), for "tomorrow 6pm". */
+function timeOnly(instant: Date, timeZone: string): string {
+  return when(instant, timeZone).split(" ")[1] ?? "";
+}
+
+export const onIt = () => smsSafe("On it. I'll text you when I find something that fits.");
+
+export const nothingYet = (forWhen: string) =>
+  smsSafe(`Nothing for ${forWhen} yet. I'll keep an eye out.`);
+
+export const requestExpired = (forWhen: string) =>
+  smsSafe(`Nothing came up for ${forWhen}. Want me to keep an eye out next week?`);
+
+/** The pass itself. `reason` is written to them, in their own words, and ends with a period. */
+export const passOffer = (plan: Plan, reason: string) =>
+  smsSafe(
+    `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?`,
+  );
+
+export const youreIn = (plan: Plan) =>
+  smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${plan.meetPoint}.`);
+
+export const noWorries = () => smsSafe("No worries. I'll keep looking.");
+
+export const reminder = (plan: Plan) =>
+  smsSafe(
+    `Tomorrow ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}. Meet at ${plan.meetPoint}.`,
+  );
+
+export const followUp = (plan: Plan) => smsSafe(`How was ${plan.title}?`);
+
+export const thanksForTelling = () =>
+  smsSafe("Thanks for telling me. It helps me find the next one.");
+
+export const stopped = () =>
+  smsSafe("Okay, I'll stop texting you. Text START if you ever want me back.");

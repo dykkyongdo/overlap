@@ -1,0 +1,68 @@
+import { describe, expect, test } from "vitest";
+import * as copy from "./copy.ts";
+import { fromLocal } from "./time.ts";
+import type { Plan } from "./types.ts";
+
+const plan: Plan = {
+  id: "p1",
+  title: "5k + coffee",
+  description: "",
+  tags: ["running"],
+  city: "Vancouver",
+  timezone: "America/Vancouver",
+  venue: "Kits Beach",
+  meetPoint: "the Kits pool steps",
+  startsAt: fromLocal({ year: 2026, month: 11, day: 12, hour: 18, minute: 0 }, "America/Vancouver"),
+  endsAt: null,
+  capacity: 12,
+  status: "live",
+};
+
+const allTexts = [
+  copy.onIt(),
+  copy.nothingYet("Thursday"),
+  copy.requestExpired("Thursday"),
+  copy.passOffer(plan, "You said you wanted an easy evening run crew."),
+  copy.youreIn(plan),
+  copy.noWorries(),
+  copy.reminder(plan),
+  copy.followUp(plan),
+  copy.thanksForTelling(),
+  copy.stopped(),
+];
+
+describe("the words", () => {
+  test("the pass reads like a friend, matching design 0001", () => {
+    expect(copy.passOffer(plan, "You said you wanted an easy evening run crew.")).toBe(
+      "Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?",
+    );
+    expect(copy.reminder(plan)).toBe("Tomorrow 6pm, 5k + coffee. Meet at the Kits pool steps.");
+  });
+
+  test("times with minutes", () => {
+    const t = fromLocal(
+      { year: 2026, month: 11, day: 14, hour: 10, minute: 30 },
+      "America/Vancouver",
+    );
+    expect(copy.when(t, "America/Vancouver")).toBe("Sat 10:30am");
+  });
+
+  test("no reply codes or marketing phrasing in any text", () => {
+    for (const text of allTexts) {
+      expect(text).not.toMatch(/\breply\b/i);
+      expect(text).not.toMatch(/\b(IN|PASS|YES|NO)\b/);
+      expect(text).not.toMatch(/\b[1-3]\b.*\bfor\b/);
+    }
+  });
+
+  test("every text uses plain characters and fits one segment", () => {
+    for (const text of allTexts) {
+      expect(text).toBe(copy.smsSafe(text));
+      expect(text.length).toBeLessThanOrEqual(160);
+    }
+  });
+
+  test("smsSafe swaps curly quotes, dashes and ellipses, and drops emoji", () => {
+    expect(copy.smsSafe("It’s “great” — see you… \u{1F3C3}")).toBe('It\'s "great" - see you...');
+  });
+});
