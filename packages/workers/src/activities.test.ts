@@ -1,0 +1,131 @@
+// The activities' SQL against a real Postgres, migrated by `pnpm db:up`. Runs when
+// DATABASE_URL is set (CI sets it); skipped otherwise.
+
+import { copy, fromLocal } from "@overlap/shared";
+import postgres from "postgres";
+import { afterAll, describe, expect, test } from "vitest";
+import { createActivities } from "./activities.ts";
+
+const url = process.env.DATABASE_URL;
+
+describe.skipIf(!url)("activities against Postgres", () => {
+  const sql = postgres(url ?? "", { transform: postgres.camel, onnotice: () => {} });
+  const act = createActivities(sql);
+  const phone = `+1604555${String(Date.now()).slice(-4)}`;
+  const startsAt = new Date(Date.now() + 3 * 86_400_000);
+
+  async function clear() {
+    await sql`delete from people where phone = ${phone}`; // passes and requests cascade
+    await sql`delete from plans where venue = 'Test Beach'`;
+  }
+
+  afterAll(async () => {
+    await clear();
+    await sql.end();
+  });
+
+  async function seed() {
+    await clear();
+    const [person] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone)
+      values (${phone}, 'Sam', 'Vancouver', 'America/Vancouver') returning id`;
+    const [plan] = await sql<{ id: string }[]>`
+      insert into plans (title, tags, city, timezone, venue, meet_point, starts_at)
+      values ('5k run + coffee', '{running}', 'Vancouver', 'America/Vancouver', 'Test Beach',
+              'the pool steps', ${startsAt}) returning id`;
+    if (!person || !plan) throw new Error("seed failed");
+    return { personId: person.id, planId: plan.id };
+  }
+
+  test("a pass: plan, rules, status times, texts sent once, feedback", async () => {
+    const { personId, planId } = await seed();
+    const [pass] = await sql<{ id: string }[]>`
+      insert into passes (person_id, plan_id, reason, fit)
+      values (${personId}, ${planId}, 'You said easy evening runs.', 'good') returning id`;
+    const id = pass?.id ?? "";
+
+    expect(await act.getPassPlan(id)).toEqual({
+      startsAt: startsAt.getTime(),
+      timezone: "America/Vancouver",
+      status: "live",
+    });
+    expect(await act.canSend(id)).toEqual({ ok: true });
+
+    await act.sendPassText(id, "offer");
+    await act.sendPassText(id, "offer"); // a retry
+    await act.setPassStatus(id, "sent");
+    const texts = await sql<{ body: string; status: string }[]>`
+      select body, status from messages where pass_id = ${id}`;
+    expect(texts).toHaveLength(1);
+    expect(texts[0]?.status).toBe("dry_run");
+    expect(texts[0]?.body).toMatch(
+      /^\w{3} \d.*5k run \+ coffee at Test Beach\. You said easy evening runs\. Want in\?$/,
+    );
+
+    await act.setPassStatus(id, "accepted");
+    await act.recordFeedback(id, "loved", "a bit fast though");
+    const [row] =
+      await sql`select status, sent_at, answered_at, feedback, feedback_note from passes where id = ${id}`;
+    expect(row).toMatchObject({
+      status: "accepted",
+      feedback: "loved",
+      feedbackNote: "a bit fast though",
+    });
+    expect(row?.sentAt).toBeInstanceOf(Date);
+    expect(row?.answeredAt).toBeInstanceOf(Date);
+
+    // A stopped member gets nothing more, whatever a workflow asks for.
+    await sql`update people set status = 'stopped' where id = ${personId}`;
+    await act.sendPassText(id, "reminder");
+    expect(
+      await sql`select 1 from messages where pass_id = ${id} and kind = 'reminder'`,
+    ).toHaveLength(0);
+    expect(await act.canSend(id)).toEqual({ ok: false, reason: "not_active" });
+
+    // A deleted pass is "Gone", which Temporal won't retry.
+    await expect(act.getPassPlan(crypto.randomUUID())).rejects.toMatchObject({
+      type: "Gone",
+      nonRetryable: true,
+    });
+  });
+
+  test("a request queues one pass for a plan whose words match, safely retried", async () => {
+    const { personId } = await seed();
+    const [request] = await sql<{ id: string }[]>`
+      insert into requests (person_id, text, expires_at)
+      values (${personId}, 'anyone up for a run thursday evening?', ${new Date(startsAt.getTime() + 86_400_000)})
+      returning id`;
+    const requestId = request?.id ?? "";
+    const passId = crypto.randomUUID();
+
+    expect(await act.getRequest(requestId)).toEqual({ expiresAt: startsAt.getTime() + 86_400_000 });
+    expect(await act.queuePassForRequest(requestId, passId)).toBe(true);
+    expect(await act.queuePassForRequest(requestId, passId)).toBe(true); // a retry
+    expect(await act.queuePassForRequest(requestId, crypto.randomUUID())).toBe(false); // offered already
+    const passes = await sql<{ reason: string; workflowId: string }[]>`
+      select reason, workflow_id from passes where person_id = ${personId}`;
+    expect(passes).toEqual([
+      {
+        reason: copy.reasonFromRequest("anyone up for a run thursday evening?"),
+        workflowId: `pass-${passId}`,
+      },
+    ]);
+
+    await act.setRequestStatus(requestId, "expired");
+    await act.sendRequestExpired(requestId);
+    await act.sendRequestExpired(requestId);
+    expect(
+      await sql`select 1 from messages where idempotency_key = ${`request:${requestId}:expired`}`,
+    ).toHaveLength(1);
+  });
+
+  test("the time maths and Postgres agree on a local time", async () => {
+    const t = fromLocal(
+      { year: 2026, month: 11, day: 12, hour: 18, minute: 0 },
+      "America/Vancouver",
+    );
+    const [row] = await sql<{ t: Date }[]>`
+      select timestamp '2026-11-12 18:00' at time zone 'America/Vancouver' as t`;
+    expect(row?.t.getTime()).toBe(t.getTime());
+  });
+});
