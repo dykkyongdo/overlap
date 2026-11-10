@@ -9,12 +9,12 @@
 | Question | Answer | Label |
 | --- | --- | --- |
 | Can a Worker start and signal workflows on Temporal Cloud over HTTP? | **Not documented by Temporal.** The routes exist in Temporal's API spec, but Temporal's Cloud docs name only gRPC, the SDKs and the CLI. Plan on the fallback until a spike proves otherwise | [V] docs, [?] Cloud |
-| Does every pass need an unsubscribe? | Yes, but the regulations let the sender's details **and** the unsubscribe sit on a linked web page when the message has no room. A mailing address is required | [V] |
+| Does every pass need an unsubscribe? | Yes, but the regulations let the sender's details **and** the unsubscribe sit on a linked web page when the message has no room. A mailing address is required | [V] statute text, [I] that a pass qualifies ([note 06](06-sms-in-canada.md)) |
 | Does Ticketmaster's revenue clause have an exception? | The clause says "except as set forth below" and nothing below permits revenue. Still needs asking | [V] |
 | Does Twilio's send call take an idempotency key? | No such parameter in the Messages reference | [V] |
 | Does Twilio handle ARRET? | Not by default. It can be added as a custom keyword | [V] |
 | Does BC PIPA restrict storage outside Canada? | The words "outside Canada" aren't in the Act | [V] |
-| Prices | Fargate about US$8 a month, RDS about US$16, a text about 1.5–1.7¢ | [V] |
+| Prices | Fargate about US$8 a month, RDS about US$16 ($13.14 instance + $2.54 storage), a text about 1.5–1.7¢ | [V] AWS, [S] Twilio until re-read (section 6) |
 
 ## 1. Temporal Cloud over HTTP
 

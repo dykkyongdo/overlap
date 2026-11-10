@@ -28,7 +28,7 @@
 
 **What this means for the copy** [I]:
 
-- End each pass with something short like `overlap. STOP to stop texts` and keep the pass link, whose page has an unsubscribe button. That gives both the STOP reply and the web page the CRTC describes, for about 25 characters.
+- End each pass with something short like `overlap. STOP to stop texts` and keep the pass link, whose page has an unsubscribe button. That gives both the STOP reply and the web page the CRTC describes, for about 25 characters. The page must also show overlap's mailing address ([note 13](13-open-questions-checked.md) §2).
 - Replies inside a conversation the member started ("anything this weekend?" → answer) are closer to a requested message. Treat them the same anyway; it's cheaper than arguing case by case.
 - STOP, ARRET and UNSUBSCRIBE should all work, and START or UNSTOP should resubscribe. Twilio handles the English keywords on long codes and toll-free by default [?, check in the console]; ARRET may need our own handling.
 - Record when and how each member consented (the sign-up page, its wording, the time). CASL puts the burden of proving consent on the sender [S].
@@ -52,7 +52,12 @@ Vendors claim filtering starts at 100–250 messages a day per unregistered numb
 - Twilio: RCS is supported on "all major Canadian carriers", with Rogers added on 2026-10-08. Senders already approved by the other carriers were submitted to Rogers automatically [V] ([changelog](https://www.twilio.com/en-us/changelog/rcs-messaging-now-supports-rogers-canada)).
 - TELUS launched RCS for Business in May 2025 [S]. Sinch reached all Tier 1 Canadian carriers on 2026-09-24 [S].
 - iOS 26.5 (May 2026) brought end-to-end encrypted RCS on Bell, Rogers and Telus [S]. RCS business messages reach iPhones too.
-- RCS gives a verified brand name, logo and buttons ("I'm in" as a tap in the thread), with SMS as the fallback [I]. That fits [0006](../docs/decisions/0006-one-pass-for-everything.md) well. Pricing and fallback behaviour weren't checked [?].
+- RCS gives a verified brand name, logo and buttons ("I'm in" as a tap in the thread), with SMS as the fallback [I]. That fits [0006](../docs/decisions/0006-one-pass-for-everything.md) well. Prices are in [note 13](13-open-questions-checked.md) §6 [V]; how a fallback SMS is billed isn't stated [?].
+
+## Disagrees with
+
+- [0003](../docs/decisions/0003-canada-first.md) line 19, "Canadian local numbers can text Canadian numbers without registration": true, but unregistered long-code traffic is still filtered (the 10DLC row above).
+- [design 0001](../docs/design/0001-ask-get-a-pass-go.md) §6, "How to stop is said once, in the welcome text" and "The CASL requirements haven't been checked yet. [?]": this note and [note 13](13-open-questions-checked.md) §2 check them, and point to an unsubscribe in every pass.
 
 ## Fed into
 

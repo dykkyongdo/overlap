@@ -103,7 +103,7 @@ All from August and September 2026 [S] ([Startup Fortune](https://startupfortune
 - Both are US companies under US rules (the TCPA and carrier guidelines), which ask for opt-out instructions at opt-in and on request, not in every message [S, from memory, not re-checked]. CASL asks for an unsubscribe in each commercial message ([note 13](13-open-questions-checked.md)).
 - Both lean on iMessage and WhatsApp, where a text isn't carrier SMS and isn't filtered the way Canadian carriers filter app-sent SMS ([note 06](06-sms-in-canada.md)). Their number choice says little about overlap's.
 
-**For overlap** [I]: neither is a model here. Their practice (say it once, in the terms) is the option [0023](../docs/decisions/0023-texting-in-canada.md) rejects, because overlap texts Canadians over SMS.
+**For overlap** [I]: neither is a model here. Their practice (say it once, in the terms) is what [design 0001](../docs/design/0001-ask-get-a-pass-go.md) §6 does today ("said once, in the welcome text"), and notes [06](06-sms-in-canada.md) and [13](13-open-questions-checked.md) argue against it, because overlap texts Canadians over SMS.
 
 ## What this means for overlap [I]
 

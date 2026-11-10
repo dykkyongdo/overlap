@@ -6,7 +6,7 @@
 
 ## Short answer
 
-No single source covers Vancouver. The free, permissive ones are the city's feeds and community calendars; the big commercial APIs have limits that matter for a business. Ticketmaster's terms forbid deriving revenue from the API, which conflicts with charging members later.
+No single source covers Vancouver. The free, permissive ones are the city's feeds and community calendars; the big commercial APIs have limits that matter for a business. Ticketmaster's terms forbid deriving revenue from the API, which may conflict with charging members later; [note 13](13-open-questions-checked.md) §3 says it still needs asking.
 
 | Source | Access | What it gives | Catch | Label |
 | --- | --- | --- | --- | --- |

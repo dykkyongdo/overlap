@@ -6,6 +6,8 @@
 
 ## Short answer: six things to settle before M3
 
+**Superseded in part by [note 13](13-open-questions-checked.md) §1:** Temporal doesn't document HTTP for Cloud, so plan on the fallback until a spike proves otherwise.
+
 | # | Finding | Changes | Label |
 | --- | --- | --- | --- |
 | 1 | **The Temporal TypeScript client doesn't run in Workers.** The Durable Object has to reach Temporal over its HTTP API, which is thinly documented for Temporal Cloud | M3's riskiest step; spike it first | [S] |
