@@ -61,7 +61,7 @@ Biome (`biome.json`) and `tsc` are tooling. Nobody reports what they already enf
 
 ## 4. Start the reviewers
 
-Send all the Agent calls in **one message**, in the foreground, `subagent_type: general-purpose`. Each prompt is self-contained: the sub-agent has seen none of this. Every prompt gets the **common block**, then its own brief.
+Send all the Agent calls in **one message**, each with `run_in_background: false` and `subagent_type: general-purpose`. Wait for every report before step 5: never write the report, post a review or end the turn while a reviewer is still running. Each prompt is self-contained: the sub-agent has seen none of this. Every prompt gets the **common block**, then its own brief.
 
 **Common block**
 

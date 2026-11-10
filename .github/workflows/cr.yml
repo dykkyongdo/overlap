@@ -41,9 +41,18 @@ jobs:
           # A manual run starts from main, so check out the PR's head instead.
           ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
 
+      # Counted again at the end: a run that posts no review must fail, not pass quietly.
+      - name: Count reviews before
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "BEFORE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" --jq length)" >> "$GITHUB_ENV"
+
       - uses: anthropics/claude-code-action@v1
         id: claude
         with:
+          # Prints Claude's messages and tool results in the log, so a bad run can be diagnosed.
+          # Fine while the repo is private; turn it off before the repo goes public.
+          show_full_output: true
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The workflow's own token, so the review comes from github-actions and no app is needed.
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -53,6 +62,10 @@ jobs:
             This is CI in ${{ github.repository }}. The pull request's code is checked out in the
             working directory. Nobody can answer questions, so never ask one. Post the review
             with `gh api` as the skill's step 6 describes; don't use any other commenting tool.
+
+            Start the reviewers with run_in_background: false and wait for every report. This
+            session ends when you stop, so nothing started in the background will finish. You
+            are done only when `gh api` has returned the posted review's URL.
           claude_args: |
             --allowedTools "Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
 
@@ -77,3 +90,9 @@ jobs:
             echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR"
           } >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "CR run: $cost" || true
+          after=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" --jq length)
+          if [ "$after" -le "${BEFORE:-0}" ]; then
+            echo "::error::The run finished without posting a review on #$PR."
+            echo "**No review was posted.**" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
