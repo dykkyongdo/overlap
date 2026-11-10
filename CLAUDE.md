@@ -52,7 +52,12 @@ pnpm lint            # Biome (code and JSON only; docs aren't formatted)
 pnpm typecheck       # tsc in every package
 pnpm test            # Vitest in every package
 pnpm format          # fix formatting
+docker compose up -d # local Postgres 17 on port 5433 (matches RDS)
+pnpm db:up           # apply migrations (dbmate; packages/shared/db/migrations)
+pnpm db:rollback     # undo the last migration
 ```
+
+Rules, words and time maths live in `packages/shared/src` as pure functions with "now" passed in, so they also run inside Temporal workflows.
 
 Tool versions live once in the `catalog:` of `pnpm-workspace.yaml`. `shared` imports nothing from the other packages; `agent` and `workers` import only `shared`.
 
