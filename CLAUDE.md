@@ -121,5 +121,6 @@ CI/CD follows decision 0013 (the new stack's workflows are built in the infra ro
 
 
 - One change per branch, opened as a pull request into `main`. The CI checks (lint, build, type check) must pass.
-- Code review: `/cr` (`.claude/skills/cr/SKILL.md`) reviews a branch or a pull request for standards, spec and correctness. `/cr 12 --comment` posts it on the PR; without the flag nothing is written to GitHub.- Once Vercel is connected to this repository, every push to `main` deploys to production and every pull request gets a preview link.
+- Code review: `/cr` (`.claude/skills/cr/SKILL.md`) reviews a branch or a pull request for standards, spec and correctness. `/cr 12 --comment` posts it on the PR; without the flag nothing is written to GitHub.
+- Once Vercel is connected to this repository, every push to `main` deploys to production and every pull request gets a preview link.
 - Ask before product decisions: give the options and a recommendation.
