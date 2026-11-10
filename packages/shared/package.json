@@ -8,10 +8,14 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:up": "dbmate --url \"${DATABASE_URL:-postgres://overlap:overlap@localhost:5433/overlap?sslmode=disable}\" --migrations-dir db/migrations --no-dump-schema up",
+    "db:rollback": "dbmate --url \"${DATABASE_URL:-postgres://overlap:overlap@localhost:5433/overlap?sslmode=disable}\" --migrations-dir db/migrations --no-dump-schema rollback",
+    "db:new": "dbmate --migrations-dir db/migrations new"
   },
   "devDependencies": {
     "typescript": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "dbmate": "2.37.0"
   }
 }
