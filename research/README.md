@@ -11,6 +11,11 @@ Name notes `NN-slug.md`, or group them in a folder per topic. Evidence labels: *
 | 03 | [Where data can live](03-data-residency.md) | 2026-11-09 | Can each piece stay in Canada; PIPEDA and BC PIPA on storing data outside Canada | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0010](../docs/decisions/0010-storage-hybrid.md) |
 | 04 | [Next.js 16 on Cloudflare through OpenNext](04-opennext-next16.md) | 2026-11-09 | Does OpenNext run Next.js 16 and the MVP's features | [0008](../docs/decisions/0008-platform-cloudflare-and-temporal.md), [0016](../docs/decisions/0016-packages-split.md) |
 | 05 | [What agents can book and pay for](05-agents-booking-and-payments.md) | 2026-11-09 | Can the agent find, book and pay for plans in Canada today; what to build now so payments fit in later | [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md) |
+| 06 | [Texting members in Canada: CASL, number types, RCS](06-sms-in-canada.md) | 2026-11-10 | What CASL requires in each text; local, toll-free or short code; is RCS ready | [0005](../docs/decisions/0005-channel-sms-and-web.md), [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
+| 07 | [BC PIPA on storing data outside Canada, and the Durable Object size limit](07-bc-pipa-and-storage-limits.md) | 2026-11-10 | Can member data live in the US under BC PIPA; how big can a Durable Object get | [0010](../docs/decisions/0010-storage-hybrid.md) |
+| 08 | [How friend-meeting products handle safety](08-friend-apps-and-safety.md) | 2026-11-10 | What Bumble BFF, Timeleft and 222 do to keep strangers safe, and what to copy | [0018](../docs/decisions/0018-safety-before-launch.md), [0002](../docs/decisions/0002-audience-and-v1-scope.md) |
+| 09 | [Where Vancouver events can come from](09-event-sources-vancouver.md) | 2026-11-10 | Event APIs and feeds for Vancouver, and what their terms allow | [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md) |
+| 10 | [How friendships form, who is lonely, and who else is building this](10-friendship-loneliness-and-landscape.md) | 2026-11-10 | What turns strangers into friends; loneliness in Vancouver and Canada; similar products | [0002](../docs/decisions/0002-audience-and-v1-scope.md), [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
 
 ## To research
 
@@ -18,10 +23,9 @@ Open questions whose answers would firm up Accepted decisions that currently res
 
 | Question | For |
 | --- | --- |
-| BC PIPA: storing private-sector personal information outside Canada (read the statute, or ask a lawyer). PIPEDA is covered in note 03 | [0010](../docs/decisions/0010-storage-hybrid.md) |
 | Exact `ca-central-1` prices for Fargate ARM and RDS (AWS Pricing Calculator) | [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) |
+| BC PIPA: read the statute or ask a lawyer (note 07 rests on a 2018 OIPC post) | [0010](../docs/decisions/0010-storage-hybrid.md) |
+| CRTC bulletin 2012-548 and the CASL FAQ, read at the source (blocked to our fetcher; note 06 has them [S]) | [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
+| Ticketmaster: does the "no revenue" clause stop a paid overlap from using Discovery (ask them) | [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md) |
+| RCS through Twilio in Canada: price per message and SMS fallback | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | A spike: the MVP's `cacheComponents`, PPR and Server Actions on OpenNext | [0016](../docs/decisions/0016-packages-split.md) |
-| Durable Object storage limit per object | [0010](../docs/decisions/0010-storage-hybrid.md) |
-| CASL: what an automated text service must include to unsubscribe (is once in the welcome text enough?) | [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
-| Canadian SMS: delivery on a local versus a toll-free number (prices are in note 02) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
-| How friend-matching apps (Bumble BFF, Timeleft, 222, Meetup) handle safety for 1:1 introductions | [0002](../docs/decisions/0002-audience-and-v1-scope.md) |
