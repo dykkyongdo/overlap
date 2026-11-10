@@ -41,7 +41,7 @@ When documents disagree: a decision file wins, then `docs/architecture.md`, then
 - **Tags:** semver, annotated, with a GitHub Release. Tag when a design doc's slice is merged and works end to end (minor bump: `v0.1.0`, `v0.2.0`); a fix to a shipped slice is a patch. `v1.0.0` = the first real member. Don't tag docs-only merges or work in progress. Each design doc ends with "Ships as v0.N.0".
 - **Labels:** every PR gets an area label (same names as the commit prefixes) and a type (`feature`, `bug`, `chore`, `incident`). `needs-decision` means it builds on a decision that isn't Accepted yet, so it can't merge.
 - Update `docs/architecture.md` (and its date) when an Accepted decision changes the system.
-- **scribe** (`.claude/agents/scribe.md`) drafts commit and PR text in these conventions and never runs a write. `git config core.hooksPath .githooks` (once per clone) makes a plain `git commit` and a `git push` call it; each hook prints the tokens and cost of its run. When scribe runs inside a session, end the hand-over with the token count from its usage block; the session doesn't report a price, so don't estimate one.
+- **scribe** (`.claude/agents/scribe.md`) drafts commit and PR text in these conventions and never runs a write. `git config core.hooksPath .githooks` (once per clone) makes a plain `git commit` and a `git push` call it; each hook prints the tokens and cost of its run. When scribe runs inside a session, end the hand-over with the token count from its usage block; the session doesn't report a price, so don't estimate one. Asked to check first, scribe runs `/drift-check` and `/cr` (never `--comment`) and puts their findings in the PR text; the hooks never do.
 
 ## Commands
 
@@ -121,6 +121,6 @@ CI/CD follows decision 0013 (the new stack's workflows are built in the infra ro
 
 
 - One change per branch, opened as a pull request into `main`. The CI checks (lint, build, type check) must pass.
-- Code review: `/cr` (`.claude/skills/cr/SKILL.md`) reviews a branch or a pull request for standards, spec and correctness. `/cr 12 --comment` posts it on the PR; without the flag nothing is written to GitHub.
+- Code review: `/cr` (`.claude/skills/cr/SKILL.md`) reviews a branch or a pull request for standards, spec and correctness. `/cr 12 --comment` posts it on the PR; without the flag nothing is written to GitHub. `/drift-check` (`.claude/skills/drift-check/SKILL.md`) lists where docs, decisions and code disagree; run it before opening a pull request.
 - Once Vercel is connected to this repository, every push to `main` deploys to production and every pull request gets a preview link.
 - Ask before product decisions: give the options and a recommendation.
