@@ -60,6 +60,14 @@ export const passOffer = (plan: Plan, reason: string) =>
     `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?`,
   );
 
+/** The reason on a pass found for an open request: their own words, cut to fit one text. */
+export const reasonFromRequest = (request: string) => {
+  const words = smsSafe(request);
+  return smsSafe(
+    `You asked: "${words.length > 60 ? `${words.slice(0, 57).trimEnd()}...` : words}"`,
+  );
+};
+
 export const youreIn = (plan: Plan) =>
   smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${plan.meetPoint}.`);
 
