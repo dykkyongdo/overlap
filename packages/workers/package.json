@@ -4,15 +4,22 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "worker": "node src/worker.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
   "dependencies": {
-    "@overlap/shared": "workspace:*"
+    "@overlap/shared": "workspace:*",
+    "@temporalio/activity": "1.24.0",
+    "@temporalio/client": "1.24.0",
+    "@temporalio/worker": "1.24.0",
+    "@temporalio/workflow": "1.24.0",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
+    "@temporalio/testing": "1.24.0",
+    "@types/node": "catalog:",
     "typescript": "catalog:",
-    "vitest": "catalog:",
-    "@types/node": "catalog:"
+    "vitest": "catalog:"
   }
 }
