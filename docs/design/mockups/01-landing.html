@@ -1,0 +1,345 @@
+<title>overlap landing page</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=Overpass+Mono:wght@400..600&display=swap">
+<style>
+/* Round 1 of docs/design/0003-member-journey.md: the landing page, in the mix look
+   (the ticket, with City signal's structure; decision 0027, Proposed).
+   Layout: one column on a phone. From 900px the hero, the conversation, the rules and the
+   host band go two-up and the four stops run along a horizontal line (second <style>, below).
+   One look only, on purpose: the brand has no dark version yet, so every colour is set here. */
+:root {
+  --fog: #f6f5f1; --ink: #1f1e1c; --stone: #5e5c58; --line: #e4e1da; --soft: #eceae4; --white: #ffffff;
+  --harbour: #2f6b8a; --ochre: #c4852b; --plum: #76598a;
+  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+html { scroll-behavior: smooth }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+body { margin: 0; background: var(--fog); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink) }
+.in { max-width: 1120px; margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)) }
+section { padding-block: 52px }
+h1, h2, h3, p, ol, ul, dl, dd { margin: 0 }
+ol, ul { padding: 0; list-style: none }
+a { color: inherit; text-underline-offset: 4px }
+:focus-visible { outline: 3px solid var(--harbour); outline-offset: 3px }
+
+.label { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone) }
+h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; text-wrap: balance }
+h1 { font-size: clamp(42px, 10.5vw, 76px); line-height: 0.96 }
+h2 { font-size: clamp(30px, 6.4vw, 46px); line-height: 1 }
+h3 { font-family: var(--display); font-weight: 700; font-size: 21px; line-height: 1.15; letter-spacing: -0.015em }
+.lede { font-size: 18px; color: var(--stone); max-width: 34em }
+.stack { display: grid; gap: 18px; align-content: start; min-width: 0 }
+.head { display: grid; gap: 12px; margin-bottom: 32px }
+
+.btn { min-height: 52px; display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; border-radius: 14px; border: 0; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; background: var(--ink); color: var(--fog); transition: transform 0.15s }
+.btn:active { transform: scale(0.97) }
+.btn.light { background: var(--fog); color: var(--ink) }
+.btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line) }
+.quiet { color: var(--stone); font-weight: 500 }
+.row { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none } }
+
+/* draft strip and header */
+.draft { background: var(--ink); color: var(--fog); font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; padding-block: 8px }
+.site { padding-block: 18px }
+.site .in { display: flex; justify-content: space-between; align-items: center; gap: 16px }
+.logo { font-family: var(--display); font-weight: 700; font-size: 22px; text-decoration: none; letter-spacing: -0.02em }
+.site nav { display: flex; gap: 20px; align-items: center; font-size: 15px }
+.site nav a { text-decoration: none; color: var(--stone) }
+.site nav a.btn { color: var(--fog); min-height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14px }
+.site nav a.hide-s { display: none }
+
+/* hero */
+.hero { padding-top: 28px }
+.hero .in { display: grid; gap: 40px }
+.small { font-size: 14px; color: var(--stone) }
+
+/* the pass */
+.pass { background: var(--white); border-radius: 28px; overflow: hidden; width: 100%; max-width: 380px; justify-self: center; box-shadow: 0 1px 0 rgba(31,30,28,0.04), 0 24px 60px -28px rgba(31,30,28,0.35) }
+.art { position: relative; height: 150px; background: linear-gradient(180deg, #8f78a3 0%, #d9a7a0 55%, #f2d2b8 100%) }
+.art svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.art .bar { position: absolute; inset: 16px 22px auto; display: flex; justify-content: space-between; align-items: center }
+.art .bar .logo { font-size: 18px }
+.art .bar .label { color: var(--ink) }
+.pbody { padding: 20px 22px 22px; display: grid; gap: 12px }
+.pbody h3 { font-weight: 800; font-size: 27px; line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px; padding-top: 14px; border-top: 2px solid var(--ink) }
+.facts dd { font-weight: 600; line-height: 1.25 }
+.perf { position: relative; height: 22px }
+.perf::before, .perf::after { content: ""; position: absolute; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--fog) }
+.perf::before { left: -11px } .perf::after { right: -11px }
+.perf i { position: absolute; inset: 50% 22px auto; border-top: 2px dashed var(--line) }
+.stub { display: flex; justify-content: space-between; align-items: flex-end; padding: 10px 22px 18px }
+.stub .date { display: flex; gap: 10px; align-items: flex-end }
+.stub .day { font-family: var(--display); font-size: 46px; line-height: 1; font-weight: 700 }
+.stub .mon { font-size: 13px; color: var(--stone); line-height: 1.3 }
+.stub .mon b { color: var(--ink); text-transform: uppercase }
+.stub .time { font-family: var(--display); font-size: 23px; font-weight: 700; text-align: right; line-height: 1.1 }
+.stub .time .label { display: block }
+.pfoot { border-top: 1px solid var(--line); padding: 18px 22px 22px }
+.acts { display: flex; gap: 8px; flex-wrap: wrap }
+.acts .btn { flex: 1 1 130px; min-height: 48px }
+.res { font-weight: 600 }
+.undo { font: inherit; font-weight: 400; background: none; border: 0; padding: 0; color: var(--stone); text-decoration: underline; text-underline-offset: 3px; cursor: pointer }
+.cap { text-align: center; margin-top: 14px }
+
+/* how it works: a line with four stops */
+.stops { position: relative; display: grid; gap: 28px }
+.stops::before { content: ""; position: absolute; left: 9px; top: 10px; bottom: 10px; width: 2px; background: var(--ink) }
+.stops li { position: relative; padding-left: 40px; display: grid; gap: 6px }
+.stops li::before { content: ""; position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--harbour) }
+.stops li:nth-child(2)::before { background: var(--ochre) }
+.stops li:nth-child(3)::before { background: var(--plum) }
+.stops li:nth-child(4)::before { background: var(--ink) }
+.stops p { color: var(--stone) }
+
+/* a conversation */
+.talk .in { display: grid; gap: 36px }
+.asks { display: grid; gap: 14px }
+.asks li { display: grid; gap: 4px; justify-items: start }
+.bubble { max-width: 100%; padding: 10px 15px; border-radius: 14px; overflow-wrap: anywhere }
+.bubble.me { background: var(--harbour); color: var(--white); border-bottom-right-radius: 4px }
+.bubble.ov { background: var(--white); box-shadow: inset 0 0 0 1px var(--line); border-bottom-left-radius: 4px }
+.chat { background: var(--soft); border-radius: 28px; padding: 22px; display: grid; gap: 9px; align-content: start; width: 100%; max-width: 420px; justify-self: center }
+.chat .bar { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line) }
+.chat .bar .logo { font-size: 18px }
+.chat .bubble { max-width: 86% }
+.chat .me { justify-self: end } .chat .ov { justify-self: start }
+.chat .label { text-align: center; margin-top: 4px }
+
+/* what it finds */
+.kinds { display: grid; gap: 26px 28px }
+.kinds div { border-top: 2px solid var(--ink); padding-top: 14px; display: grid; gap: 6px; align-content: start }
+.kinds dd { color: var(--stone) }
+
+/* what it won't do */
+.rules { background: var(--soft) }
+.rules .in { display: grid; gap: 32px }
+.rules ul { display: grid }
+.rules li { display: grid; gap: 4px; padding-block: 16px; border-top: 1px solid var(--line) }
+.rules li:first-child { border-top: 2px solid var(--ink) }
+.rules li p { font-size: 17px }
+
+/* hosts */
+.host .card { background: var(--ink); color: var(--fog); border-radius: 28px; padding: 32px 24px; display: grid; gap: 28px }
+.host .label, .host .lede { color: color-mix(in srgb, var(--fog) 68%, transparent) }
+.host ul { display: grid; gap: 0 }
+.host li { padding-block: 14px; border-top: 1px solid color-mix(in srgb, var(--fog) 22%, transparent); display: grid; gap: 2px }
+.host li b { font-weight: 600 }
+.host li span { color: color-mix(in srgb, var(--fog) 68%, transparent); font-size: 15px }
+
+/* start */
+.start .in { display: grid; gap: 20px; justify-items: start }
+.yours { width: 100%; max-width: 620px; background: var(--white); border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); padding: 18px 20px; font-family: var(--display); font-weight: 600; font-size: 22px; line-height: 1.25; letter-spacing: -0.01em; color: var(--stone) }
+.note { font-family: var(--mono); font-size: 12px; color: var(--stone) }
+
+footer { border-top: 1px solid var(--line); padding-block: 28px 40px; font-size: 14px; color: var(--stone) }
+footer .in { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px }
+</style>
+<!--wide-->
+<style media="(min-width: 900px)">
+body { font-size: 17px }
+section { padding-block: 84px }
+.site nav a.hide-s { display: inline }
+.hero { padding-top: 40px }
+.hero .in { grid-template-columns: 1.15fr 0.85fr; align-items: center; gap: 56px }
+.lede { font-size: 20px }
+.head { margin-bottom: 48px }
+.stops { grid-template-columns: repeat(4, 1fr); gap: 28px }
+.stops::before { left: 10px; right: 25%; top: 9px; bottom: auto; width: auto; height: 2px }
+.stops li { padding-left: 0; padding-top: 40px; padding-right: 12px }
+.stops li::before { top: 0 }
+.talk .in { grid-template-columns: 1fr 1fr; align-items: center; gap: 64px }
+.kinds { grid-template-columns: repeat(3, 1fr); gap: 40px 36px }
+.rules .in { grid-template-columns: 0.8fr 1.2fr; gap: 64px }
+.host .card { grid-template-columns: 1.15fr 0.85fr; align-items: center; padding: 56px; gap: 56px }
+.yours { font-size: 26px; padding: 22px 26px }
+</style>
+<!--/wide-->
+
+<div class="draft"><div class="in">Design draft, round 1. Nothing here signs anyone up yet.</div></div>
+
+<header class="site">
+  <div class="in">
+    <a class="logo" href="#top">overlap</a>
+    <nav aria-label="Main">
+      <a class="hide-s" href="#how">How it works</a>
+      <a class="hide-s" href="#host">Host a plan</a>
+      <a class="btn" href="#start">Get started</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="in">
+      <div class="stack">
+        <p class="label">Opening in Vancouver · by text</p>
+        <h1>Say what you're into. Get a text when something fits.</h1>
+        <p class="lede">No app, no profile, nothing to scroll. overlap looks for plans, groups and people in your city that fit you, and texts only when it's worth it.</p>
+        <div class="row">
+          <a class="btn" href="#start">Tell it what you're into</a>
+          <a class="quiet" href="#host">Hosting something?</a>
+        </div>
+        <p class="small">Two texts a week at most. 18 and over.</p>
+      </div>
+      <div>
+        <article class="pass" aria-label="A sample pass">
+          <div class="art">
+            <svg viewBox="0 0 380 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="300" cy="86" r="32" fill="#f0b45e" opacity="0.85"/><g style="mix-blend-mode:multiply" opacity="0.92"><circle cx="64" cy="140" r="46" fill="#2f6b8a"/><circle cx="112" cy="140" r="46" fill="#c4852b"/><circle cx="160" cy="140" r="46" fill="#76598a"/></g></svg>
+            <div class="bar"><span class="logo">overlap</span><span class="label">Pass · Sam</span></div>
+          </div>
+          <div class="pbody">
+            <p class="label">Why you</p>
+            <h3>You said you wanted an easy evening run crew.</h3>
+            <dl class="facts">
+              <div style="grid-column:1/-1"><dt class="label">What</dt><dd>5k + coffee</dd></div>
+              <div><dt class="label">Where</dt><dd>Kits Beach</dd></div>
+              <div><dt class="label">Meet</dt><dd>Kits pool steps</dd></div>
+              <div><dt class="label">Cost</dt><dd>Free</dd></div>
+            </dl>
+          </div>
+          <div class="perf" aria-hidden="true"><i></i></div>
+          <div class="stub">
+            <div class="date"><span class="day">12</span><span class="mon"><b>Nov</b><br>Thursday</span></div>
+            <div class="time">6:00 pm<span class="label">Admit one</span></div>
+          </div>
+          <div class="pfoot">
+            <div class="acts"><button type="button" class="btn" data-a="in">I'm in</button><button type="button" class="btn ghost" data-a="no">Not this one</button></div>
+            <p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p>
+          </div>
+        </article>
+        <p class="label cap">A sample pass. Try the buttons.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="in">
+      <div class="head">
+        <p class="label">How it works</p>
+        <h2>Four stops. You're only needed at three.</h2>
+      </div>
+      <ol class="stops">
+        <li><p class="label">You</p><h3>Say what you're into</h3><p>Once, in your own words. What you like, when you're free, the kind of people you'd click with.</p></li>
+        <li><p class="label">overlap</p><h3>It looks</h3><p>Through plans, groups and people in your city. You don't browse anything, and nobody browses you.</p></li>
+        <li><p class="label">You</p><h3>A pass arrives</h3><p>A text with one sentence on why it fits. Reply yes, or let it go. Either is fine.</p></li>
+        <li><p class="label">You</p><h3>You go</h3><p>New to it? Walk in with someone else who's new. The day after, it asks how it went.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="talk">
+    <div class="in">
+      <div class="stack">
+        <p class="label">Or just ask</p>
+        <h2>It's a conversation. Text it any time.</h2>
+        <p class="lede">You don't have to wait for a pass. Say it the way you'd say it to a friend.</p>
+        <ul class="asks">
+          <li><p class="bubble me">anyone up for tennis Saturday morning?</p><p class="label">Starts a search</p></li>
+          <li><p class="bubble me">I'm free this weekend</p><p class="label">Offers your free time</p></li>
+          <li><p class="bubble me">I want to host a hike</p><p class="label">Starts a plan of your own</p></li>
+          <li><p class="bubble me">less running stuff please</p><p class="label">Changes what you hear about</p></li>
+        </ul>
+      </div>
+      <div class="chat" aria-label="A sample conversation">
+        <div class="bar"><span class="logo">overlap</span><span class="small">Tue 10 Nov</span></div>
+        <p class="bubble me">anyone up for a run thursday evening?</p>
+        <p class="bubble ov">On it. I'll text you when I find something that fits.</p>
+        <p class="label">2:14 pm</p>
+        <p class="bubble ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+        <p class="bubble me">yes!</p>
+        <p class="bubble ov">You're in. I'll text you the day before with where to meet.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="in">
+      <div class="head">
+        <p class="label">What it finds</p>
+        <h2>Plans, groups and people.</h2>
+      </div>
+      <dl class="kinds">
+        <div><dt><h3>Something to do</h3></dt><dd>A run, a games night, a talk. One-off plans that fit what you said.</dd></div>
+        <div><dt><h3>Someone to go with</h3></dt><dd>Another person who's new to it, so nobody walks in alone.</dd></div>
+        <div><dt><h3>A group that meets again</h3></dt><dd>A run club, a book club. The same faces next week.</dd></div>
+        <div><dt><h3>A few people who'd click</h3></dt><dd>A small group put together around something you share.</dd></div>
+        <div><dt><h3>One person worth meeting</h3></dt><dd>An introduction, only after you've both said yes.</dd></div>
+        <div><dt><h3>People for your own plan</h3></dt><dd>Host something, and the right people hear about it.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="rules">
+    <div class="in">
+      <div class="stack">
+        <p class="label">What it won't do</p>
+        <h2>It knows a few sentences about you, and does one thing.</h2>
+        <p class="lede">That's on purpose. The less it holds, the less there is to get wrong.</p>
+      </div>
+      <ul>
+        <li><p class="label">Fit, not facts</p><p>Nobody sees your profile, your words or your number. Not other members, not hosts.</p></li>
+        <li><p class="label">Both say yes</p><p>In an introduction, neither of you learns the other's first name until you've both agreed.</p></li>
+        <li><p class="label">Calm</p><p>Two passes a week at most, and only between 9 am and 9 pm.</p></li>
+        <li><p class="label">A person checks</p><p>While we're starting, a person reads every pass before it's sent.</p></li>
+        <li><p class="label">Public first</p><p>First meetings happen in public places. Text REPORT or BLOCK at any time.</p></li>
+        <li><p class="label">Out is easy</p><p>Text STOP and it stops. Ask, and your profile, conversation and passes are deleted. <a href="#start">The privacy page</a> has the details.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="host" id="host">
+    <div class="in">
+      <div class="card">
+        <div class="stack">
+          <p class="label">For hosts</p>
+          <h2>Run a club, a dinner, a games night? Get the right people at the door.</h2>
+          <p class="lede">Post your plan once. overlap finds people who'd love it and sends them a pass.</p>
+          <div><a class="btn light" href="#start">Post a plan</a></div>
+        </div>
+        <ul>
+          <li><b>You see first names</b><span>Never numbers or profiles.</span></li>
+          <li><b>Newcomers arrive in pairs</b><span>People who are new can walk in together.</span></li>
+          <li><b>You hear how it went</b><span>The day after, it asks everyone who came.</span></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="start" id="start">
+    <div class="in">
+      <p class="label">Start with a sentence</p>
+      <h2>What are you into?</h2>
+      <p class="yours">easy evening runs, board games, anything with a view</p>
+      <a class="btn" href="#start">Tell it what you're into</a>
+      <p class="note">Design draft: sign-up is round 2, hosting is round 6, and the privacy page comes with them.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="in">
+    <span>overlap · Vancouver, Canada</span>
+    <nav aria-label="Footer"><a href="#how">How it works</a><a href="#host">Host a plan</a><a href="#start">Privacy</a><a href="#start">Terms</a></nav>
+  </div>
+</footer>
+
+<script>
+// The sample pass's two answers and the way back. Nothing is sent anywhere.
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-a]");
+  if (!b) return;
+  var pass = b.closest(".pass"), a = b.dataset.a, res = pass.querySelector(".res");
+  pass.querySelector(".acts").hidden = a !== "undo";
+  res.hidden = a === "undo";
+  if (a !== "undo") res.querySelector("span").textContent = a === "in" ? "You're in. I'll text you the day before." : "No problem. I'll keep looking.";
+});
+</script>
