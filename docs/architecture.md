@@ -1,10 +1,10 @@
 # Architecture
 
-What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-09.
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-10.
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
-**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)), with no production database, no texting number and no users. Everything below is the target for v1. Nothing in the target is built yet.
+**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)), with no production database, no texting number and no users. Everything below is the target for v1. Of the target, the shared rules, the first migration and the pass and request workflows are built and run locally ([design 0001](design/0001-ask-get-a-pass-go.md), M0 to M2). Nothing in the target is deployed.
 
 ## 1. Purpose
 
@@ -41,16 +41,19 @@ The agent answers, works on it and comes back with a pass.
 
 **One pass for everything** ([0006](decisions/0006-one-pass-for-everything.md)). Every offer is a pass that points at a plan, a community or an introduction. Sending, answering, the weekly limit, reminders and the day-after question are written once for every kind. A community's sessions are plans that belong to it.
 
+**Finding plans, and staying in the chat** ([0022](decisions/0022-find-events-and-stay-in-the-chat.md)). overlap searches outside listings as well as its own plans, starting with city and community feeds and organisers' calendars. When it finds a plan it also looks for another member to go with. After an introduction it keeps a relayed thread for that plan: each person texts only overlap, which passes messages on, runs a vote on time or place, and books free RSVPs. The thread closes the day after. Options sent in answer to a member's question don't count against the weekly limit.
+
 **Channel** ([0005](decisions/0005-channel-sms-and-web.md)). SMS plus web pages (the pass page, sign-up, hosting) in v1, with nothing to install. Channels sit behind one messaging layer, so iMessage, WhatsApp or a native app can be added later without changing product logic.
 
 **Rules that hold everywhere.**
 
 - **Fit, not facts:** no browsable profiles, and no member's number or words are ever shown to anyone else.
 - **Calm:** at most 2 passes in any 7 days, and texts only between 9 am and 9 pm local time.
-- **Review:** a person approves every pass during the pilot.
-- **Safety** ([0018](decisions/0018-safety-before-launch.md)): 18+ at sign-up; REPORT and BLOCK by text; first meetings only in public places.
+- **Review:** a person approves every pass and introduction during the pilot. Texts between members in a relayed thread aren't approved one by one; the server checks each for numbers, addresses and outside links ([0022](decisions/0022-find-events-and-stay-in-the-chat.md)).
+- **Texting in Canada** ([0023](decisions/0023-texting-in-canada.md)): a verified toll-free number; every pass names overlap and says how to stop; STOP and ARRET both work; consent is recorded at sign-up.
+- **Safety** ([0018](decisions/0018-safety-before-launch.md)): 18+ at sign-up; REPORT and BLOCK by text; first meetings only in public places. In an introduction both people say yes before either learns the other's first name; a report separates the two at once, and any pause or removal is a person's decision ([0024](decisions/0024-introductions-both-say-yes.md)).
 - **Replies** ([0020](decisions/0020-reply-handling.md)): clear replies about yourself apply at once; anything unclear, sensitive or about someone else waits for a person.
-- **The agent** runs on Claude Opus 5.5 at low effort ([0019](decisions/0019-agent-model.md)).
+- **The agent** runs on Claude Opus 5.5 at low effort ([0019](decisions/0019-agent-model.md)). Rule tests and a golden set of texts check it, and each member has a cost cap of US$5 a month ([0026](decisions/0026-evals-and-cost-cap.md)).
 - **Deletion** ([0021](decisions/0021-member-deletion.md)): the profile, conversation and passes are deleted; texts are kept, unlinked.
 
 **Goals.**
@@ -58,9 +61,9 @@ The agent answers, works on it and comes back with a pass.
 - A member describes themselves once, then hears from overlap only when something really fits.
 - Every pass says in one sentence why it fits, using only the member's own words and facts about the plan.
 - Saying yes takes one reply or one tap.
-- One number decides whether it works: the share of people who go to a second plan after their first.
+- One number decides whether it works: the share of members whose second plan includes someone from their first ([0025](decisions/0025-the-number-that-matters.md)). A second plan after the first is the step before it.
 
-**Non-goals for v1:** a feed, likes, followers or open chat between members; a native app; payments; fully automatic sending; the US and more than one city.
+**Non-goals for v1:** a feed, likes, followers or open chat between members (a relayed thread is tied to one plan and ends with it); a native app; payments; fully automatic sending; the US and more than one city.
 
 ## 3. System
 
@@ -98,7 +101,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
-| Member agent | A Durable Object per person | Handles that person's texts one at a time, keeps their conversation and memory in its own SQLite, runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps their conversation and memory in its own SQLite, runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Workflows | Temporal Cloud, with workers on ECS Fargate (`ca-central-1`) | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
 | Shared database | RDS Postgres (`ca-central-1`), reached from Cloudflare through Hyperdrive | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
 
@@ -114,7 +117,7 @@ flowchart LR
 
 - **A member's Durable Object SQLite** holds only what their agent needs: their conversation, the agent's memory and their own words in full. Deleting a member deletes their object.
 - **Postgres** holds anything shared or queried across members. Matching reads a searchable summary of each member, never their conversation.
-- **Data residency:** Postgres, the workers and Temporal's workflow history are in Canada (`ca-central-1`). Member Durable Objects can't be pinned to Canada, so they use the `us` jurisdiction, and the privacy policy says so. BC PIPA is still open ([research 03](../research/03-data-residency.md)).
+- **Data residency:** Postgres, the workers and Temporal's workflow history are in Canada (`ca-central-1`). Member Durable Objects can't be pinned to Canada, so they use the `us` jurisdiction, and the privacy policy says so. BC PIPA has no rule against it and expects notice and reasonable security; only a lawyer's read before launch is open ([research 13](../research/13-open-questions-checked.md)).
 
 ## 4. Repo and docs
 

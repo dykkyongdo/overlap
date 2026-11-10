@@ -25,5 +25,5 @@ The agent writes to members about other people and decides what to act on. A mis
 - Set `output_config.effort: "low"` explicitly, and turn on server-side refusal fallbacks.
 - Tools use `strict: true` schemas, and the server still checks every call ([0007](0007-agent-claude-with-tools.md)).
 - Keep the system prompt and tool list stable and first in the request, so caching works. Member context goes after them.
-- Before launch: an eval set of real-style texts, and traces of every agent turn (open). Raise effort only where the eval shows it helps.
-- A monthly cost cap per member: open.
+- Before launch: an eval set of real-style texts, and traces of every agent turn ([0026](0026-evals-and-cost-cap.md)). Raise effort only where the eval shows it helps.
+- A monthly cost cap per member: US$5, decided in [0026](0026-evals-and-cost-cap.md).

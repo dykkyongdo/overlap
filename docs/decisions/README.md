@@ -27,7 +27,12 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0019](0019-agent-model.md) | The agent's model: Claude Opus 5.5 at low effort | Accepted | 2026-11-09 |
 | [0020](0020-reply-handling.md) | Replies: apply the clear ones, review the rest | Accepted | 2026-11-09 |
 | [0021](0021-member-deletion.md) | Deleting a member: delete the profile, keep texts unlinked | Accepted | 2026-11-09 |
-| [0022](0022-find-events-and-stay-in-the-chat.md) | overlap finds events, and stays in the chat after it connects people | Proposed | 2026-11-09 |
+| [0022](0022-find-events-and-stay-in-the-chat.md) | overlap finds events, and stays in the chat after it connects people | Accepted | 2026-11-10 |
+| [0023](0023-texting-in-canada.md) | Texting in Canada: a toll-free number, and CASL on every pass | Accepted | 2026-11-10 |
+| [0024](0024-introductions-both-say-yes.md) | Introductions: both say yes, and a report also blocks | Accepted | 2026-11-10 |
+| [0025](0025-the-number-that-matters.md) | The number that matters: a second plan with someone from the first | Accepted | 2026-11-10 |
+| [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
+| [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Proposed | 2026-11-10 |
 
 ## Earlier decisions (MVP)
 
@@ -51,10 +56,11 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 
 ## Open
 
-- Evals and traces for agent turns, and a monthly cost cap per member ([0019](0019-agent-model.md)).
+- How many relayed texts a plan's thread may send ([0022](0022-find-events-and-stay-in-the-chat.md)).
+- Do replies that offer plans need the stop line too? A lawyer's read before launch ([0023](0023-texting-in-canada.md)).
 - On deletion, should the phone number in kept texts be blanked, and how long are texts kept ([0021](0021-member-deletion.md))?
 - Host checks for outside hosts' plans ([0018](0018-safety-before-launch.md) covers members).
-- BC PIPA: is storing member Durable Object data in the US acceptable? PIPEDA appears to allow it with transparency ([0010](0010-storage-hybrid.md), [research 03](../../research/03-data-residency.md)).
-- A local Canadian number or a verified toll-free number?
+- BC PIPA: is storing member Durable Object data in the US acceptable? The Act has no rule against it and expects notice and reasonable security ([0010](0010-storage-hybrid.md), [research 13](../../research/13-open-questions-checked.md)). Open only for a lawyer's read before launch.
+- Which mailing address overlap gives in its texts' identification ([0023](0023-texting-in-canada.md)).
 - Should a forwarded pass link be accepted, or should answering ask for a confirming text?
 - Which price to test first (a fee per yes or a membership), and when do payments come in?

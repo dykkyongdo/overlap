@@ -16,7 +16,7 @@ The channel shapes cost, reach and what a message can look like. Designing the l
 
 ## Evidence
 
-- A Canadian SMS costs about 1.5¢ including carrier fees ([infra/SETUP.md](../../infra/SETUP.md), Before you start). [S] Re-check before building.
+- An outbound Canadian SMS costs about 1.5 to 1.7¢ a segment: $0.0083 plus a carrier fee of $0.0064 to $0.0087 ([research 13](../../research/13-open-questions-checked.md), from Twilio's pricing page). [V]
 
 ## Consequences
 

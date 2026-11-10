@@ -1,16 +1,16 @@
 # 0002 design: find it, bring someone, sort it out, get in
 
-- **Status:** Proposed build plan. Nothing here is built. **needs-decision:** it builds on [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), which is Proposed, so none of this can merge until 0022 is Accepted.
+- **Status:** Proposed build plan. Nothing here is built. It builds on [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), Accepted on 2026-11-10.
 - **Date:** 2026-11-09
-- **Builds on:** [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) (Proposed). The Accepted ones: [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) (tools, the server checks every call), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0018](../decisions/0018-safety-before-launch.md) (REPORT, BLOCK, public first meetings). Comes after [design 0001](0001-ask-get-a-pass-go.md).
+- **Builds on:** [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), and [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) (tools, the server checks every call), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0018](../decisions/0018-safety-before-launch.md) (REPORT, BLOCK, public first meetings), [0024](../decisions/0024-introductions-both-say-yes.md) (both say yes before a name is shared). Comes after [design 0001](0001-ask-get-a-pass-go.md).
 - **Evidence:** [research 05](../../research/05-agents-booking-and-payments.md). Labels: **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
 
 ## 1. The slice in one story
 
 > Sam texts: *"anything to do saturday?"*
-> overlap: *"Three that fit: (1) Kits run club 9am, free (2) board games at Storm Crow 2pm, free (3) Jazz at Frankie's 8pm, $25. Want any? Priya's also looking for something Saturday, if you'd like company."*
+> overlap: *"Three that fit: (1) Kits run club 9am, free (2) board games at Storm Crow 2pm, free (3) Jazz at Frankie's 8pm, $25. Want any? Someone else is looking for something Saturday too, if you'd like company."*
 > Sam: *"2, and yes to company"*
-> The owner approves the introduction. Priya gets the same offer and says yes.
+> The owner approves the introduction. Priya gets the same offer, with no name in it, and says yes. Only now does each learn the other's first name ([0024](../decisions/0024-introductions-both-say-yes.md)).
 > overlap, to both: *"You're both in for board games at Storm Crow, Sat 2pm. I'll keep this thread going until then. Anything you text me goes to the other person."*
 > Priya: *"2 or 2:30? I'm coming from Main"* → Sam sees *"Priya: 2 or 2:30? I'm coming from Main"*
 > overlap: *"Vote: 1 for 2pm, 2 for 2:30."* Both reply 2. *"2:30 it is."*
@@ -24,6 +24,7 @@
 | --- | --- | --- | --- |
 | Events from outside overlap | Ticketmaster Discovery API (`countryCode=CA`, Vancouver), **searched live when a member asks**, with results cached for a day | Its terms let Ticketmaster block apps whose calls aren't "primarily in response to direct user actions", so no bulk daily import | [V] [terms](https://developer.ticketmaster.com/support/terms-of-use/) |
 | | **The owner adds plans by hand during the pilot**, about 20 a week, through the hosting form | The survey found that venue sites rarely publish machine-readable events (below). For one city and a few dozen members, a person picking good plans beats a pipeline | [V] survey |
+| | iCal and RSS feeds from the city, the library and community calendars | Free and meant to be subscribed to; the first source in [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) | [S] [research 09](../../research/09-event-sources-vancouver.md) |
 | | iCal feeds from a short list of venues that publish one and allow it | Only 1 of 24 venues surveyed has a feed | [V] survey |
 | Community events | **Organisers connect their own calendars**: Luma, Meetup Pro and Eventbrite APIs, each covering only the organiser's own events | Official and allowed. A run club that wants members gives overlap access. It's also how communities join ([0002](../decisions/0002-audience-and-v1-scope.md)) | Luma [S]; Meetup Pro only [S]; Eventbrite's organisation endpoint [S] |
 | | overlap's own hosting form | Already planned | — |
@@ -40,7 +41,7 @@
 ```mermaid
 flowchart LR
   subgraph sources["Sources (daily)"]
-    feeds["Venue iCal<br/>(short list)"]
+    feeds["City, library, community<br/>and venue feeds"]
     org["Organiser calendars<br/>Luma / Meetup Pro / Eventbrite"]
   end
   ingest["ImportWorkflow<br/>Temporal, daily"]
@@ -70,7 +71,7 @@ New columns on `plans`:
 
 ### 3.2 `ImportWorkflow` (Temporal, scheduled daily)
 
-1. Fetch each source: the venue iCal feeds and organiser calendars, not Ticketmaster.
+1. Fetch each source: the city, library and community feeds, the venue iCal feeds and organiser calendars, not Ticketmaster.
 2. Turn each event into a plan.
 3. Upsert by source and `source_id`.
 4. Close plans that have passed.
@@ -82,7 +83,7 @@ Each source is one activity, so a broken feed doesn't stop the others. Imported 
 | Tool | Does | The server checks |
 | --- | --- | --- |
 | `search_plans(when, what)` | Up to 3 open plans that fit the member's words: overlap's plans first, then a live Ticketmaster search, cached for a day | Open, inside the time asked about, not with blocked people. A plan's Ticketmaster data is deleted within 24 hours if Ticketmaster asks |
-| `find_company(plan)` | Members with an open request or "I'm free" for that time who'd fit | No blocks; the person isn't paused by a REPORT; they're under the weekly limit. Results become `propose_intro`, which a person approves |
+| `find_company(plan)` | Members with an open request or "I'm free" for that time who'd fit | No block or report between the two ([0024](../decisions/0024-introductions-both-say-yes.md)); the person isn't paused (a person's decision, never automatic); they're under the weekly limit. Results become `propose_intro`, which a person approves |
 | `thread_post(text)` | overlap's own message in the thread (a suggestion, an answer) | The thread is open; quiet hours; the cap |
 | `thread_vote(options)` | Sends "1 for …, 2 for …" and counts the replies | 2 to 4 options |
 | `request_booking(plan)` | Asks each member "want me to sign you up?" | `access = form`; the plan is free; the domain is approved |
@@ -104,7 +105,7 @@ Each source is one activity, so a broken feed doesn't stop the others. Imported 
 - **Why:** first meetings in public ([0018](../decisions/0018-safety-before-launch.md)).
 
 **Limits.**
-- 40 relayed messages per thread in total.
+- 40 relayed messages per thread in total. This number is a proposal: [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) leaves the cap open for the owner to set.
 - Nothing between 9 pm and 9 am; those wait until morning.
 - At 2 people, each message is one outgoing text, about 1.6¢ ([research 02](../../research/02-costs.md): $0.0083 a segment plus a carrier fee of about $0.008, [V]). The cap holds a thread to about 65¢ at most. [I]
 
@@ -144,16 +145,16 @@ Each source is one activity, so a broken feed doesn't stop the others. Imported 
 
 **Ships as v0.3.0** once M1 to M5 work end to end (v0.1.0 is design 0001; v0.2.0 is the safety slice).
 
-## 5. Open, to settle when 0022 is accepted
+## 5. Decided with 0022, and still open
 
-The owner decides these. Each has a recommendation and the reason.
+Questions 1 and 2 were decided when [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) was accepted on 2026-11-10. Questions 3 and 4 are still the owner's to decide; each has a recommendation and the reason.
 
 1. **Do the options sent after a question count toward the 2-a-week limit?**
-   - **Recommended: no.** The member asked, so it's an answer, not overlap reaching out.
+   - **Decided: no.** The member asked, so it's an answer, not overlap reaching out.
    - Cap it at 3 options per question, and count only the plan they say yes to.
    - Passes overlap sends unasked keep the 2-in-7-days limit.
 2. **Can relayed messages go out without a person approving each one?**
-   - **Recommended: yes**, during the pilot too. A conversation that waits hours for approval stops being a conversation.
+   - **Decided: yes**, during the pilot too. A conversation that waits hours for approval stops being a conversation.
    - What keeps it safe: the server filter for contact details, the message cap, REPORT, BLOCK and LEAVE.
    - During the pilot the owner also reads every open thread once a day on the admin page. At pilot size that's a few minutes.
 3. **Does sharing a first name and email with a venue fit "fit, not facts"?**

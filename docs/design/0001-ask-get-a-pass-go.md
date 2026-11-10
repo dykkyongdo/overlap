@@ -1,8 +1,8 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. Nothing here is built.
+- **Status:** Proposed build plan. M0 to M2 are built and run locally (`packages/shared`, `packages/workers`); M3 to M6 are not, and nothing is deployed.
 - **Date:** 2026-11-09
-- **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling).
+- **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.
 - **Labels:** **[V]** verified at the source, **[S]** secondhand or from memory and not re-checked, **[I]** our inference, **[?]** unverified.
 
@@ -14,8 +14,8 @@
 > The owner approves it.
 > Sam gets: *"Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?"*
 > Sam replies *"yes!"*
-> Wednesday at 10am: *"Tomorrow 6pm, 5k + coffee, meet at the Kits pool steps."*
-> Friday at 10am: *"How was the run?"* Sam replies *"loved it, a bit fast though"*, and overlap notes both.
+> Wednesday at 10am: *"Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps."*
+> Friday at 10am: *"How was the run? Want to see any of them again?"* Sam replies *"loved it, a bit fast though"*, and overlap notes both.
 
 That's the whole slice: overlap's core promise end to end, crossing the two seams that carry the most risk:
 
@@ -92,10 +92,10 @@ passes    id, person_id, plan_id (nullable: later group_id, intro_id), reason, f
           workflow_id, answered_at, feedback (loved | fine | not_for_me), feedback_note
           (their words), created_at
           check: exactly one of plan_id / group_id / intro_id (once they exist)
-requests  id, person_id, text (their words), status (open | found | expired),
+requests  id, person_id, text (their words), status (open | found | expired | cancelled),
           expires_at, workflow_id, created_at
 messages  id, person_id (nullable), phone, direction (in | out), body, kind,
-          pass_id, provider_sid, status (dry_run | queued | sent | failed),
+          pass_id, provider_sid, status (received | dry_run | queued | sent | failed),
           idempotency_key (unique), created_at
 ```
 
@@ -119,6 +119,12 @@ PassWorkflow(passId)
      record, end
 ```
 
+**Decided since M2 and not yet in the code:**
+
+- The offer ends with a short line naming overlap and saying how to stop, such as `overlap. STOP to stop texts` ([0023](../decisions/0023-texting-in-canada.md)).
+- The reminder is a question: "Still on for tomorrow?" ([0025](../decisions/0025-the-number-that-matters.md)).
+- The day-after text also asks "want to see any of them again?", and the feedback signal gains a "didn't make it" value and the see-again answer ([0025](../decisions/0025-the-number-that-matters.md)). The new feedback value needs a migration.
+
 **Why one workflow per pass, not per member.** A per-member workflow would run forever: its history grows, it needs continue-as-new, and changing its code means changing every member's running workflow. It would also duplicate the Durable Object, which is already the long-lived per-member entity. So the split is: **the Durable Object is who the member is and what they've said; workflows are things that wait.**
 
 **"Keep looking": one workflow per request.** When nothing fits now, the agent says so and starts a `RequestWorkflow`:
@@ -137,7 +143,7 @@ A new plan being published can signal open requests in its city, so the wait is 
 What this step teaches:
 
 - **Workflow code must be deterministic.** No `Date.now()`, no network calls and no random numbers in workflow code; Temporal replays it from history. Time comes from `workflow.now`-style APIs and waiting from durable timers (`sleep`, `condition` with a timeout). [S]
-- **Activities do the side effects** (database, Twilio) and are retried on failure. Every send carries an idempotency key, which the `messages` table enforces as unique, so a retry never texts twice ([research 01](../../research/01-deploy-pipeline.md)).
+- **Activities do the side effects** (database, Twilio) and are retried on failure. Every send carries an idempotency key, which the `messages` table enforces as unique ([research 01](../../research/01-deploy-pipeline.md)). That is enough while texts are dry runs. Twilio's send call takes no idempotency key [V], so with real sending a retry after "row inserted, Twilio failed" would skip the text [I]. M6's send is therefore claim-then-send: insert the row as `queued`, send if it isn't `sent`, then mark it `sent` with Twilio's SID; on an uncertain retry, look up recent messages to that number on Twilio before resending ([research 11](../../research/11-building-the-agent.md), [13](../../research/13-open-questions-checked.md)).
 - **Signals** carry outside events into a running workflow: the owner's approval, the member's yes or no, their feedback. Temporal also has **Updates**, which return a result to the caller (for example "too late, the plan started"). Worth comparing in M2. [S]
 - **Testing** with a time-skipping test environment, so "sleep until the day after" runs in milliseconds. [S]
 
@@ -155,10 +161,10 @@ What this step teaches:
 
 `MemberAgent` is a Durable Object with one instance per member, addressed by an id derived from their member id. It's created with the `us` jurisdiction ([0010](../decisions/0010-storage-hybrid.md)).
 
-- **Ordering:** a Durable Object handles one event at a time, so two texts arriving together are processed in order. [S] Check how the input and output gates behave across `await fetch()` to Claude.
+- **Ordering:** a Durable Object does not handle one text at a time by itself: awaiting `fetch()` to Claude opens the input gate and lets other texts in [V] ([research 11](../../research/11-building-the-agent.md)). So the webhook only appends the text to an `inbox` table in the object's SQLite and sets an alarm. The alarm handler returns if a turn is already running; otherwise it takes all unread texts as one turn, runs the loop, marks them read and checks the inbox again. Alarms can fire more than once, so a turn is keyed by the inbox ids it consumed. [I]
 - **No codes in texts.** Texts ask the way a friend would ("Want in?", "How was it?") and never list reply codes. Any reply works.
 - **Fast path first:** obvious replies ("yes", "yep", "I'm in", "sounds good", a thumbs up; "no", "can't", "pass") are matched without Claude, but only when the member has exactly one open question (a pass offer or a follow-up), so "yes" is never ambiguous. They signal the right workflow directly: free, instant, and working even if Claude is down.
-- **Stopping:** STOP and its carrier variants are always honoured (Twilio also acts on them). "Stop texting me" in any wording goes through the agent to the same action: `people.status = stopped` and open workflows cancelled. How to stop is said once, in the welcome text, not in every text. The CASL requirements haven't been checked yet. [?]
+- **Stopping:** STOP and its carrier variants are always honoured (Twilio also acts on them). "Stop texting me" in any wording goes through the agent to the same action: `people.status = stopped` and open workflows cancelled. Every pass ends with a short line naming overlap and saying how to stop, and replies in a conversation the member started don't ([0023](../decisions/0023-texting-in-canada.md)).
 - **Everything else goes to Claude** (Opus 5.5, `effort: low`, prompt caching on the system prompt and tools, `strict: true` tools, `tool_choice: auto`). That includes "maybe, who else is going?", "it was ok but too fast", and reading a follow-up answer into loved, fine or not for me plus the why. [S]
 - **Memory:** two layers in the Durable Object's SQLite.
   1. A short **profile summary** the agent rewrites as it learns, with only what the member said about themselves ("climbs, new to Vancouver, prefers evenings, not early runs").
@@ -183,7 +189,7 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 | M0 | A pnpm workspace with `shared`, `agent`, `workers`; CI runs lint, types and tests for each package | Workspaces, package boundaries (`shared` imports nothing) | `pnpm -r test` passes in CI |
 | M1 | dbmate migrations for the four tables; `shared` types; `canSendPass` and quiet hours with tests; the words of each text | Expand-then-contract migrations; rules as pure, testable functions | `dbmate up` on local Postgres; rule tests pass |
 | M2 | `PassWorkflow` and `RequestWorkflow` with their activities, tested with a time-skipping test environment; the local Temporal dev server and its UI | Determinism, timers, signals against updates, retries, idempotency, replay, workflow-per-entity design | A test drives approve, yes, reminder, follow-up and feedback in under a second; a request finds a plan published later; killing the worker mid-wait loses nothing |
-| M3 | The agent Worker: Twilio signature check, `/twilio/inbound`, `MemberAgent` with the fast path that signals the workflow | Durable Objects (addressing, ordering, SQLite), Workers talking to Temporal's HTTP API | A fake inbound "yep" moves a local workflow forward |
+| M3 | First a spike: start and signal a workflow over Temporal's HTTP API from a local Worker, then against a Temporal Cloud namespace (section 9). Then the agent Worker: Twilio signature check, `/twilio/inbound`, `MemberAgent` with the fast path that signals the workflow | Durable Objects (addressing, ordering, SQLite), Workers talking to Temporal's HTTP API | A fake inbound "yep" moves a local workflow forward |
 | M4 | Claude's tool loop in `MemberAgent`: the five tools, server checks, the two memory layers | Tool use, strict schemas, prompt caching, the server as the rule-keeper, memory design | "anyone for a run thu?" ends with a `suggested` pass and a reply; with no fitting plan, an open request and a "nothing yet" reply |
 | M5 | The approval endpoint (`POST /admin/passes/:id/approve`, an admin token) and a script that plays Sam end to end locally | The whole loop locally; dry-run texts | The story in section 1 plays out locally, with texts in `messages` |
 | M6 | Terraform (state bucket, VPC, RDS, ECR, ECS, IAM, secrets, Temporal namespace, Worker, Durable Object, Hyperdrive), `deploy.yml`, `workers-deploy.yml`, `infra/deploy-runbook.md`, a Twilio number | IaC, OIDC, Fargate, Hyperdrive, Worker Versioning and promotion | One real text from your phone runs the story in production |
@@ -201,7 +207,7 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 
 ## 9. Risks to check early
 
-- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Check in M3 against the local dev server, then in M6 against Temporal Cloud. [S]
+- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs, [?] for Cloud. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I]
 - Hyperdrive with RDS locally and in production; the local fallback is a direct connection string. [S]
 - Claude latency within one inbound text: the webhook answers Twilio at once, and the Durable Object does the rest, so check the Durable Object's time limits. [?]
 - The cost per agent turn against the estimate of about 1¢ ([0019](../decisions/0019-agent-model.md)). Log usage from the first call.

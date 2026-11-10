@@ -9,7 +9,8 @@ Status: designing v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS
 ## Repo layout
 
 ```
-packages/app/   the Next.js MVP (all code, package.json, configs, vercel.json, .env.example)
+packages/app/   the Next.js MVP (its code, package.json, configs, vercel.json, .env.example)
+packages/       shared/, agent/, workers/: the new stack (pnpm workspace)
 docs/           architecture.md, decisions/, design/, incidents/
 infra/          SETUP.md (MVP on Vercel); infrastructure as code later
 research/       research log (README.md) and backlog.md

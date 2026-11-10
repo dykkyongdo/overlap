@@ -22,12 +22,12 @@ Matching, the admin, the inbox and the came-back number all ask questions across
 
 - Durable Object jurisdictions are `eu`, `us` and `fedramp`; the North American location hints are `wnam` and `enam`. There's no Canadian option ([research 03](../../research/03-data-residency.md), [Cloudflare docs](https://developers.cloudflare.com/durable-objects/reference/data-location/)). [V]
 - PIPEDA doesn't prohibit storing personal information with a service provider outside Canada, and doesn't require separate consent. overlap stays accountable and must say so in its privacy policy ([research 03](../../research/03-data-residency.md)). [S]
-- BC PIPA's position hasn't been found. [?]
-- The storage limit per SQLite-backed Durable Object isn't on the pricing page; 10 GB is from memory. [S]
+- BC PIPA doesn't restrict storage outside Canada: the words "outside Canada" aren't in the Act, and the commissioner wrote that "Unlike FIPPA, PIPA does not restrict storage and access to personal information outside of Canada." It expects notice and reasonable security (s. 34) ([research 07](../../research/07-bc-pipa-and-storage-limits.md), [13](../../research/13-open-questions-checked.md)). [V] Pending amendments weren't checked. [?]
+- The storage limit is 10 GB per SQLite-backed Durable Object on Workers Paid ([research 07](../../research/07-bc-pipa-and-storage-limits.md)). [S]
 
 ## Consequences
 
 - Two stores to keep in step. The people index in Postgres is written from the member's Durable Object when their preferences change. The conversation never goes to Postgres.
 - Deleting a member means deleting their Durable Object and their Postgres rows.
-- Member Durable Objects are the only part of the stack outside Canada. Use the `us` jurisdiction, so the location is known and can be stated in the privacy policy, and add that to the privacy page. Open: BC PIPA. If it rules this out, private state moves into RDS ([research 03](../../research/03-data-residency.md) lists the options).
+- Member Durable Objects are the only part of the stack outside Canada. Use the `us` jurisdiction, so the location is known and can be stated in the privacy policy, and add that to the privacy page. BC PIPA allows it (see Evidence); open only for a lawyer's read before launch. If that rules it out, private state moves into RDS ([research 03](../../research/03-data-residency.md) lists the options).
 - RDS needs backups, a maintenance window and a connection limit sized for Hyperdrive and the workers.
