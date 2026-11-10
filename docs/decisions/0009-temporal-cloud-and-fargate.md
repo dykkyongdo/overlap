@@ -17,7 +17,7 @@ Temporal Cloud only keeps workflow history, queues, timers and signals. It never
 
 ## Evidence
 
-- One small ARM Fargate task (0.25 vCPU, 1 GB) with a public IPv4 address and no NAT gateway costs roughly $12 a month in `us-east-1`; `ca-central-1` is likely a little higher ([research 02](../../research/02-costs.md)). [S]
+- Fargate ARM in `ca-central-1` is $0.03565 per vCPU-hour and $0.00389 per GB-hour, so one task of 0.25 vCPU and 0.5 GB is about $7.93 a month ([research 13](../../research/13-open-questions-checked.md)). [V] At 1 GB that's about $9.35. [I] A public IPv4 address, with no NAT gateway, adds about $3.65 ([research 02](../../research/02-costs.md)). [S]
 - Temporal's guide to deploying workers on Amazon ECS recommends two tasks as the floor for availability. [S]
 - Temporal Cloud Pay-As-You-Go has **no base fee**: from $50 per million actions, plus storage, with $150 in credits for 90 days. The earlier worry about a $100+ monthly minimum was wrong ([research 02](../../research/02-costs.md), [Temporal pricing](https://temporal.io/pricing)). [V]
 - `ca-central-1` is a supported Temporal Cloud region, so workflow history stays in Canada too ([research 03](../../research/03-data-residency.md), [Temporal Cloud regions](https://docs.temporal.io/cloud/regions)). [V]
