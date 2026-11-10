@@ -1,0 +1,26 @@
+#!/bin/sh
+# Drafts the commit message with the scribe agent (.claude/agents/scribe.md)
+# when you run a plain `git commit`. The draft opens in your editor; edit it,
+# or delete every line to cancel the commit. The tokens and cost of the run
+# are printed in the terminal and as a comment under the draft.
+#
+# Does nothing for -m, --amend, merges and squashes ($2 is set for those),
+# or when the claude CLI or jq is missing or fails. SCRIBE=0 git commit skips it.
+#
+# Turn the hooks on once per clone: git config core.hooksPath .githooks
+
+[ -n "$2" ] && exit 0
+[ "$SCRIBE" = 0 ] && exit 0
+command -v claude >/dev/null && command -v jq >/dev/null || exit 0
+
+echo "scribe: drafting the commit message (SCRIBE=0 to skip)..." >&2
+out=$(git diff --staged | claude --agent scribe -p "Hook: commit. The staged diff is on stdin." --output-format json 2>/dev/null) || exit 0
+draft=$(printf '%s' "$out" | jq -r '.result // empty')
+[ -n "$draft" ] || exit 0
+# Tokens in counts the cached ones too. The cost is what the API would charge
+# at list prices; on a subscription it comes out of your usage instead.
+stats=$(printf '%s' "$out" | jq -r '"scribe: \(.usage.input_tokens + .usage.cache_creation_input_tokens + .usage.cache_read_input_tokens) tokens in, \(.usage.output_tokens) out, $\(.total_cost_usd * 1000 | round / 1000) at API list prices"')
+echo "$stats" >&2
+
+# The draft goes above git's own commented help text.
+{ printf '%s\n\n# %s\n' "$draft" "$stats"; cat "$1"; } > "$1.scribe" && mv "$1.scribe" "$1"

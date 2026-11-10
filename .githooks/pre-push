@@ -1,0 +1,29 @@
+#!/bin/sh
+# After a push starts, prints the scribe agent's pull request command for this
+# branch (title, body, labels) for you to paste, then the tokens and cost of
+# the run. It only prints: it never blocks the push and never touches GitHub.
+#
+# Does nothing on main, or when the claude CLI or jq is missing.
+# SCRIBE=0 git push skips it.
+#
+# Turn the hooks on once per clone: git config core.hooksPath .githooks
+
+[ "$SCRIBE" = 0 ] && exit 0
+command -v claude >/dev/null && command -v jq >/dev/null || exit 0
+branch=$(git branch --show-current)
+[ -z "$branch" ] || [ "$branch" = main ] && exit 0
+
+echo "scribe: drafting the pull request text (SCRIBE=0 to skip)..." >&2
+out=$({
+  echo "== Branch: $branch"
+  echo "== Commits (git log main..HEAD)"
+  git log main..HEAD --format='%h %s%n%b'
+  echo "== Open PR (gh pr view), empty if none"
+  gh pr view --json number,title,body,labels 2>/dev/null
+  echo "== Diff (git diff main...HEAD)"
+  git diff main...HEAD
+} | claude --agent scribe -p "Hook: push. The branch's commits, open PR and diff are on stdin." --output-format json 2>/dev/null) || exit 0
+# Tokens in counts the cached ones too. The cost is what the API would charge
+# at list prices; on a subscription it comes out of your usage instead.
+printf '%s' "$out" | jq -r '.result, "", "scribe: \(.usage.input_tokens + .usage.cache_creation_input_tokens + .usage.cache_read_input_tokens) tokens in, \(.usage.output_tokens) out, $\(.total_cost_usd * 1000 | round / 1000) at API list prices"' >&2
+exit 0
