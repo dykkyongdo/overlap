@@ -61,7 +61,7 @@ Biome (`biome.json`) and `tsc` are tooling. Nobody reports what they already enf
 
 ## 4. Start the reviewers
 
-Send all the Agent calls in **one message**, in the foreground, `subagent_type: general-purpose`. Each prompt is self-contained: the sub-agent has seen none of this. Every prompt gets the **common block**, then its own brief.
+Send all the Agent calls in **one message**, each with `run_in_background: false` and `subagent_type: general-purpose`. Wait for every report before step 5: never write the report, post a review or end the turn while a reviewer is still running. Each prompt is self-contained: the sub-agent has seen none of this. Every prompt gets the **common block**, then its own brief.
 
 **Common block**
 
@@ -210,8 +210,15 @@ Only when `--comment` was passed with a PR number. Without it, write nothing to 
 
 Post **one** review, with event `COMMENT`. Never `APPROVE` or `REQUEST_CHANGES`: the owner decides what merges.
 
+Write the review as JSON to `cr-review.json` in the repo root **with the Write tool**, then post that file. Don't pass the JSON through the shell (a heredoc or `cat >`): a body full of braces and quotes gets blocked there.
+
 ```
-gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input - <<'JSON'
+gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input cr-review.json --jq .html_url
+```
+
+`cr-review.json`:
+
+```
 {
   "commit_id": "<headRefOid>",
   "event": "COMMENT",
@@ -221,10 +228,11 @@ gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input - <<'JSON'
       "body": "**Standards, blocker.** <Breaks / Why it matters / Fix>" }
   ]
 }
-JSON
 ```
 
-- A line comment needs a line that is in the diff (an added or context line, numbered as in the new file). Findings about anything else (commit messages, a missing file, a deleted line) go in the body.
+- GitHub rejects the whole review if one comment points outside the diff, so check every comment before posting. In `gh pr diff <N>`, each hunk header `@@ -a,b +c,d @@` covers new-file lines `c` to `c+d-1` of that file. Keep a line comment only when its `path` is in the diff and its `line` falls inside one of that file's hunks. Every other finding (a line outside the hunks, a commit message, a missing file, a deleted line) goes in the body.
+- A reviewer sometimes gives "around line 67" or no line. Every finding quotes its line, so find the exact number yourself: search the file for the quoted text. Don't post a line comment on a guessed number.
 - Start each line comment with its axis and severity.
-- If GitHub answers 422, a comment points at a line outside the diff: move all findings into the body and post once more.
+- If GitHub still answers 422, read its error, move the comment it names into the body and post again. Only put everything in the body if that fails twice.
 - Print the report in the terminal as well, with the review's URL.
+- On a laptop, delete `cr-review.json` after posting. It is never committed.

@@ -1,5 +1,6 @@
 # What: a code review of each pull request by Claude, posted as one review with line comments.
-# Deploys nothing and blocks nothing: it only comments, and the owner decides what merges.
+# Deploys nothing: it only comments, and the owner decides what merges. The job goes red when
+# a run posts no review, so don't make it a required check.
 # Why: the review follows .claude/skills/cr/SKILL.md, the same skill as `/cr` on a laptop, so
 # it checks the change against CLAUDE.md, the design doc milestone and the decisions.
 #
@@ -38,12 +39,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # A manual run starts from main, so check out the PR's head instead.
-          ref: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
+          # The PR's head commit, not GitHub's merge commit, so the files on disk are exactly
+          # the commit the review is posted against.
+          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr) }}
+
+      # Used at the end to find the review this run posted.
+      - name: Note the start time and the reviewed commit
+        run: |
+          echo "START=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          echo "REVIEWED_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - uses: anthropics/claude-code-action@v1
         id: claude
         with:
+          # Claude's messages and tool results are printed only on a re-run with debug logging
+          # ("Re-run jobs" > "Enable debug logging"), to diagnose a bad run.
+          show_full_output: ${{ runner.debug == '1' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The workflow's own token, so the review comes from github-actions and no app is needed.
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -53,14 +64,31 @@ jobs:
             This is CI in ${{ github.repository }}. The pull request's code is checked out in the
             working directory. Nobody can answer questions, so never ask one. Post the review
             with `gh api` as the skill's step 6 describes; don't use any other commenting tool.
+
+            This session ends when you stop, so nothing left running in the background will
+            finish. You are done only when `gh api` has returned the posted review's URL.
+          # Write is there for one file: cr-review.json, the review the skill posts with gh api.
           claude_args: |
-            --allowedTools "Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
+            --allowedTools "Agent,Task,Write,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
+
+      # A run that posts no review must fail, not pass quietly. It has to be this run's review:
+      # from this workflow's bot, on this commit, after the start, and a comment (never an approval).
+      - name: Check a review was posted
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "COMMENTED" and .commit_id == env.REVIEWED_SHA and .submitted_at >= env.START) | .id')
+          if [ -z "$ids" ]; then
+            echo "::error::The run finished without posting a comment review on #$PR at $REVIEWED_SHA."
+            exit 1
+          fi
 
       # Tokens and price for the whole run (the three reviewers included), read from the action's
       # log: a JSON array of messages whose last "result" entry carries the totals. The price is
       # what the run costs at API rates; on a subscription token nothing extra is billed.
       - name: Summary and cost
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           LOG: ${{ steps.claude.outputs.execution_file }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -61,3 +61,6 @@ Thumbs.db
 
 # keys
 *.pem
+
+# /cr: the review it posts with gh api (see .claude/skills/cr/SKILL.md)
+cr-review.json
