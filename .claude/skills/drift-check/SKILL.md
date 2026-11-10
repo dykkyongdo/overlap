@@ -16,7 +16,7 @@ Arguments: `$ARGUMENTS`
 
 | Argument | Scope |
 | --- | --- |
-| none | The change on this branch: `git diff --name-only $(git merge-base main HEAD)` plus untracked files from `git status --short`. Check those files, every doc that links to or names them, and the three indexes. |
+| none | The change on this branch. First run `git merge-base main HEAD` on its own (if there's no local `main`, use `origin/main`), then `git diff --name-only <that sha>`, plus untracked files from `git status --short`. If neither base resolves, stop and say so rather than check nothing. Check those files, every doc that links to or names them, and the three indexes. |
 | `all` | Every file under `docs/` and `research/`, `CLAUDE.md`, and the code those docs describe. |
 
 The three indexes are always in scope: `docs/decisions/README.md`, `research/README.md` and the tables in `CLAUDE.md`.
@@ -73,4 +73,4 @@ Checked: <what you read>. Skipped: <what you didn't, and why>.
 
 ## Tokens and cost
 
-You can't measure your own usage from inside a session, so don't estimate it. `.claude/skills/drift-check/run.sh [all]` runs this check as one headless job and prints the tokens per model and the cost at list price after the report. In an interactive session, end with one line pointing the owner at that script.
+You can't measure your own usage from inside a session, so don't estimate it. `.claude/skills/drift-check/run.sh [all]` runs this check as one headless job and prints the tokens per model and the cost at list price after the report. In an interactive session, end with one line pointing the owner at that script, unless you were started by `run.sh` or loaded by scribe.

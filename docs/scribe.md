@@ -23,7 +23,7 @@ Claude Code loads agents when a session starts. If you have just pulled the agen
 
 #### Checks first
 
-Say "scribe, check and write up this branch" (or "check first", "full pass"). scribe runs `/drift-check` on the branch, then `/cr` with no target, prints both reports, and puts every blocker and drift row under "Open for the owner" in the PR text. It never passes `--comment`, so nothing is posted. Expect about 300k tokens more than a plain write-up, mostly for /cr's three reviewers.
+Say "scribe, check and write up this branch" (or "check first", "full pass"). scribe runs `/drift-check` on the branch, then `/cr` with no target, prints both reports, and puts every blocker and drift row under "Open for the owner" in the PR text. It never passes `--comment`, so nothing is posted. It costs far more than a plain write-up, mostly for /cr's reviewers: on its first CI run (2026-11-10, a small chore branch) two reviewers used 63,842 tokens, and a code change with all three costs more.
 
 /cr starts its own sub-agents, which a sub-agent may not be allowed to do. If scribe says "/cr skipped", run the full chain with scribe as the main agent: `claude --agent scribe`, then ask the same thing.
 

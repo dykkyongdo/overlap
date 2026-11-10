@@ -89,7 +89,7 @@ Suggest a tag only when the branch completes a design doc's slice end to end; th
 
 ## Checks before the write-up
 
-Only when the owner asks for it ("check first", "check and write up", "full pass"). A plain "write up this branch" skips this: a /cr run costs about 300k tokens.
+Only when the owner asks for it ("check first", "check and write up", "full pass"). A plain "write up this branch" skips this, because /cr is costly: on its first CI run (2026-11-10, a small chore branch) two reviewers used 63,842 tokens, and a code change with all three costs more.
 
 1. Load the `drift-check` skill with no argument (this branch) and follow it.
 2. Load the `cr` skill with no target and follow it. Never pass `--comment` or a PR number: nothing goes to GitHub.
