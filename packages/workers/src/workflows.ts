@@ -10,6 +10,8 @@ import {
   reminderTime,
 } from "@overlap/shared";
 import {
+  ActivityFailure,
+  ApplicationFailure,
   condition,
   defineSignal,
   ParentClosePolicy,
@@ -66,8 +68,24 @@ async function sleepUntilPlanTime(
   }
 }
 
+/** Runs a workflow body; if an activity finds its pass or request deleted, ends with "gone". */
+async function endIfGone(body: () => Promise<string>): Promise<string> {
+  try {
+    return await body();
+  } catch (e) {
+    const gone =
+      e instanceof ActivityFailure &&
+      e.cause instanceof ApplicationFailure &&
+      e.cause.type === "Gone";
+    if (gone) return "gone";
+    throw e;
+  }
+}
+
 /** One pass, from the owner's approval to the member's feedback. Id: pass-<passId>. */
-export async function PassWorkflow(passId: string): Promise<string> {
+export const PassWorkflow = (passId: string) => endIfGone(() => pass(passId));
+
+async function pass(passId: string): Promise<string> {
   // Signals can arrive at any point; each is kept until the step that needs it, first one wins.
   let approved: boolean | undefined;
   let yes: boolean | undefined;
@@ -142,7 +160,9 @@ export async function PassWorkflow(passId: string): Promise<string> {
  * Keeps looking for a plan that fits an open request until it expires. Id: request-<id>.
  * Looks every 6 hours, or at once on a newPlan signal (sent when a plan is published).
  */
-export async function RequestWorkflow(requestId: string): Promise<string> {
+export const RequestWorkflow = (requestId: string) => endIfGone(() => request(requestId));
+
+async function request(requestId: string): Promise<string> {
   let woken = false;
   setHandler(newPlan, () => {
     woken = true;
