@@ -231,6 +231,7 @@ gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input cr-review.js
 ```
 
 - GitHub rejects the whole review if one comment points outside the diff, so check every comment before posting. In `gh pr diff <N>`, each hunk header `@@ -a,b +c,d @@` covers new-file lines `c` to `c+d-1` of that file. Keep a line comment only when its `path` is in the diff and its `line` falls inside one of that file's hunks. Every other finding (a line outside the hunks, a commit message, a missing file, a deleted line) goes in the body.
+- A reviewer sometimes gives "around line 67" or no line. Every finding quotes its line, so find the exact number yourself: search the file for the quoted text. Don't post a line comment on a guessed number.
 - Start each line comment with its axis and severity.
 - If GitHub still answers 422, read its error, move the comment it names into the body and post again. Only put everything in the body if that fails twice.
 - Print the report in the terminal as well, with the review's URL.

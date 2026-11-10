@@ -44,10 +44,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', inputs.pr) }}
 
       # Used at the end to find the review this run posted.
-      - name: Note the start
+      - name: Note the start time and the reviewed commit
         run: |
           echo "START=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
-          echo "SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "REVIEWED_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - uses: anthropics/claude-code-action@v1
         id: claude
@@ -65,9 +65,8 @@ jobs:
             working directory. Nobody can answer questions, so never ask one. Post the review
             with `gh api` as the skill's step 6 describes; don't use any other commenting tool.
 
-            Start the reviewers with run_in_background: false and wait for every report. This
-            session ends when you stop, so nothing started in the background will finish. You
-            are done only when `gh api` has returned the posted review's URL.
+            This session ends when you stop, so nothing left running in the background will
+            finish. You are done only when `gh api` has returned the posted review's URL.
           # Write is there for one file: cr-review.json, the review the skill posts with gh api.
           claude_args: |
             --allowedTools "Agent,Task,Write,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
@@ -79,9 +78,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "COMMENTED" and .commit_id == env.SHA and .submitted_at >= env.START) | .id')
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --jq '.[] | select(.user.login == "github-actions[bot]" and .state == "COMMENTED" and .commit_id == env.REVIEWED_SHA and .submitted_at >= env.START) | .id')
           if [ -z "$ids" ]; then
-            echo "::error::The run finished without posting a comment review on #$PR at $SHA."
+            echo "::error::The run finished without posting a comment review on #$PR at $REVIEWED_SHA."
             exit 1
           fi
 
