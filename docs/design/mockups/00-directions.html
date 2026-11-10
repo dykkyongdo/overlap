@@ -1,0 +1,479 @@
+<title>overlap look directions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&family=Instrument+Sans:wght@400..700&family=Instrument+Serif:ital@0;1&family=Karla:wght@400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Onest:wght@400..600&family=Overpass:wght@400..900&family=Overpass+Mono:wght@400..600&display=swap">
+<style>
+/* Round 0 of docs/design/0003-member-journey.md.
+   Layout: a comparison board. Five columns (the mix first, then the four it came from), three
+   screens down each: landing hero, the pass, a conversation. Under 1500px the tabs show one at a time.
+   The board's own chrome is neutral and follows the viewer's theme; each direction keeps its
+   own fixed colours on purpose, because the colours are what's being compared. */
+:root {
+  --bg: #e9eaec; --panel: #f6f7f8; --fg: #16181d; --muted: #5b6070; --rule: #cdd0d6;
+  --ui: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg: #121317; --panel: #1a1c22; --fg: #ecedf0; --muted: #9aa0ae; --rule: #2a2d36; color-scheme: dark }
+}
+:root[data-theme="dark"] { --bg: #121317; --panel: #1a1c22; --fg: #ecedf0; --muted: #9aa0ae; --rule: #2a2d36; color-scheme: dark }
+
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--ui); font-size: 15px; line-height: 1.5;
+  padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg) }
+.wrap { max-width: 1800px; margin: 0 auto; display: grid; gap: 24px }
+.top h1 { margin: 0; font-size: 26px; line-height: 1.15; letter-spacing: -0.01em; text-wrap: balance }
+.top p { margin: 8px 0 0; max-width: 68ch; color: var(--muted) }
+.top p strong { color: var(--fg); font-weight: 600 }
+
+/* Tabs: radios, so switching needs no script. Hidden once all four columns fit. */
+.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; display: flex; gap: 6px; padding-block: 8px; background: var(--bg); overflow-x: auto }
+.tabs input { position: absolute; opacity: 0; pointer-events: none }
+.tabs label { flex: 1 0 auto; min-height: 44px; display: grid; place-items: center; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap }
+.tabs input:checked + label { background: var(--fg); color: var(--bg); border-color: var(--fg) }
+.tabs input:focus-visible + label { outline: 3px solid var(--muted); outline-offset: 2px }
+
+.board { display: grid; gap: 20px }
+.dir { display: grid; gap: 14px; align-content: start; min-width: 0 }
+.dir-head { display: grid; gap: 4px }
+.tag { font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted) }
+.dir-head h2 { margin: 0; font-size: 20px; line-height: 1.2 }
+.dir-head p { margin: 0; color: var(--muted); font-size: 14px }
+.dir-head p b { color: var(--fg); font-weight: 600 }
+.screens { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start }
+.cap { margin: -8px 2px 0; font-size: 12px; color: var(--muted) }
+.label { margin: 0 2px -8px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted) }
+.cell { display: grid; gap: 14px; min-width: 0 }
+
+@media (max-width: 1499px) {
+  .wrap:has(#t-m:checked) .dir:not(.dir-m),
+  .wrap:has(#t-t:checked) .dir:not(.dir-t),
+  .wrap:has(#t-a:checked) .dir:not(.dir-a),
+  .wrap:has(#t-b:checked) .dir:not(.dir-b),
+  .wrap:has(#t-c:checked) .dir:not(.dir-c) { display: none }
+}
+@media (min-width: 1500px) {
+  .tabs { display: none }
+  .board { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+}
+
+/* ---------- shared screen skeleton ---------- */
+.screen { background: var(--d-bg); color: var(--d-fg); font-family: var(--d-body); border-radius: 28px; border: 1px solid var(--rule); overflow: hidden; padding: 20px; display: grid; gap: 14px; align-content: start; font-size: 15px; line-height: 1.45; scroll-margin-top: 80px }
+.screen a:not(.cta) { color: inherit }
+.bar { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px }
+.logo { font-family: var(--d-display); font-weight: 600; font-size: 18px }
+.bar a { color: var(--d-muted); text-underline-offset: 3px }
+.eyebrow { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--d-muted) }
+.h { margin: 0; font-family: var(--d-display); font-size: 31px; line-height: 1.06; font-weight: 600; text-wrap: balance }
+.sub { margin: 0; color: var(--d-muted) }
+.cta, .acts button { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; padding: 0 20px; border-radius: 999px; border: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; background: var(--d-fg); color: var(--d-bg); transition: transform 0.15s }
+.cta:active, .acts button:active { transform: scale(0.97) }
+.cta:focus-visible, .acts button:focus-visible, .undo:focus-visible { outline: 3px solid var(--d-accent); outline-offset: 2px }
+.acts { display: flex; gap: 8px; flex-wrap: wrap }
+.acts button { flex: 1 1 120px }
+.acts button[data-a="no"] { background: transparent; color: var(--d-fg); box-shadow: inset 0 0 0 1px var(--d-line) }
+.res { margin: 0; font-weight: 600 }
+.undo { font: inherit; font-weight: 400; background: none; border: 0; padding: 0; color: var(--d-muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer }
+@media (prefers-reduced-motion: reduce) { .cta, .acts button { transition: none } }
+
+/* conversation */
+.chat { gap: 8px }
+.chat .bar { padding-bottom: 8px; border-bottom: 1px solid var(--d-line); margin-bottom: 4px }
+.msg { margin: 0; max-width: 86%; padding: 9px 13px; border-radius: 18px; overflow-wrap: anywhere }
+.msg.me { justify-self: end; background: var(--d-me); color: var(--d-me-fg); border-bottom-right-radius: 5px }
+.msg.ov { justify-self: start; background: var(--d-card); color: var(--d-fg); border-bottom-left-radius: 5px; box-shadow: inset 0 0 0 1px var(--d-line) }
+.msg u { text-underline-offset: 3px }
+.when { margin: 6px 0 0; text-align: center; font-size: 11px; color: var(--d-muted) }
+
+/* ---------- Baseline: Ticket ---------- */
+.dir-t { --d-bg: #f6f5f1; --d-fg: #1f1e1c; --d-muted: #5e5c58; --d-card: #ffffff; --d-line: #e4e1da; --d-accent: #2f6b8a; --d-me: #1f1e1c; --d-me-fg: #f6f5f1;
+  --d-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif; --d-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif }
+.dir-t .h { letter-spacing: -0.02em }
+.circles { display: block; width: 100%; height: 84px }
+.t-pass { padding: 0; gap: 0; background: #fff }
+.t-art { position: relative; height: 132px; background: linear-gradient(180deg, #8f78a3 0%, #d9a7a0 55%, #f2d2b8 100%) }
+.t-art svg { position: absolute; inset: 0; width: 100%; height: 100% }
+.t-art .bar { position: absolute; inset: 14px 20px auto; align-items: center }
+.t-art .bar span:last-child { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase }
+.t-body { padding: 18px 20px 20px; display: grid; gap: 12px }
+.t-body h3 { margin: 0; font-family: var(--d-display); font-size: 23px; line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance }
+.rows { display: grid; gap: 6px; margin: 0 }
+.rows div { display: grid; grid-template-columns: 58px 1fr; gap: 10px }
+.rows dt { color: var(--d-muted) }
+.rows dd { margin: 0 }
+.perf { position: relative; height: 22px }
+.perf::before, .perf::after { content: ""; position: absolute; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--bg) }
+.perf::before { left: -11px } .perf::after { right: -11px }
+.perf i { position: absolute; inset: 50% 22px auto; border-top: 2px dashed var(--d-line) }
+.stub { display: flex; justify-content: space-between; align-items: flex-end; padding: 10px 20px 16px }
+.stub .day { font-family: var(--d-display); font-size: 42px; line-height: 1; font-weight: 600 }
+.stub small { display: block; font-size: 12px; color: var(--d-muted); line-height: 1.3 }
+.stub small b { color: var(--d-fg); text-transform: uppercase }
+.stub .time { font-family: var(--d-display); font-size: 21px; font-weight: 600; text-align: right; line-height: 1.1 }
+.stub .time small { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase }
+.t-pass .foot { border-top: 1px solid var(--d-line); padding: 16px 20px 20px }
+
+/* ---------- Mix: the ticket, with City signal's structure ---------- */
+.dir-m { --d-bg: #f6f5f1; --d-fg: #1f1e1c; --d-muted: #5e5c58; --d-card: #ffffff; --d-line: #e4e1da; --d-accent: #c4852b; --d-me: #2f6b8a; --d-me-fg: #ffffff;
+  --d-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif; --d-body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif; --d-mono: "Overpass Mono", ui-monospace, Menlo, monospace }
+.dir-m .h { font-weight: 800; font-size: 35px; line-height: 0.98; letter-spacing: -0.03em }
+.dir-m .eyebrow, .dir-m .t-art .bar span:last-child, .dir-m .stub .time small { font-family: var(--d-mono); font-weight: 600; letter-spacing: 0.08em }
+.dir-m .cta, .dir-m .acts button { border-radius: 14px; font-weight: 700 }
+.dir-m .line { margin-top: 6px }
+.dir-m .line::before { background: var(--d-fg); height: 2px; top: 7px }
+.dir-m .line li::before { border: 0; background: #2f6b8a }
+.dir-m .line li:nth-child(2)::before { background: #c4852b }
+.dir-m .line li:nth-child(3)::before { background: #76598a }
+.dir-m .line li:nth-child(4)::before { background: var(--d-fg) }
+.dir-m .t-body h3 { font-weight: 800; font-size: 25px; line-height: 1.05; letter-spacing: -0.025em }
+.dir-m .grid { padding-top: 12px; border-top: 2px solid var(--d-fg) }
+.dir-m .grid dd { text-transform: none; font-weight: 600; font-size: 16px }
+.dir-m .msg { border-radius: 14px }
+
+/* ---------- A: Note from a friend ---------- */
+.dir-a { --d-bg: #edf0f1; --d-fg: #1c2b63; --d-muted: #5a6485; --d-card: #fbfcfa; --d-line: #cfd6de; --d-accent: #ffd84d; --d-me: #1c2b63; --d-me-fg: #fbfcfa;
+  --d-display: "Newsreader", Georgia, "Times New Roman", serif; --d-body: "Karla", ui-sans-serif, system-ui, sans-serif }
+.dir-a .logo { font-style: italic; font-weight: 500; font-size: 21px }
+.dir-a .h { font-weight: 500; font-size: 33px; letter-spacing: -0.01em }
+.dir-a .h em, .a-note em { font-style: italic; background: linear-gradient(transparent 58%, var(--d-accent) 58%, var(--d-accent) 92%, transparent 92%) }
+.dir-a .cta, .dir-a .acts button { border-radius: 6px }
+.a-note { background: var(--d-card); border: 1px solid var(--d-line); border-radius: 4px; padding: 14px 16px; font-family: var(--d-display); font-style: italic; font-size: 18px; line-height: 28px;
+  background-image: repeating-linear-gradient(transparent 0 27px, var(--d-line) 27px 28px); background-position: 0 13px }
+.a-note span { display: block; font-family: var(--d-body); font-style: normal; font-size: 11px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--d-muted) }
+.a-pass { background: var(--d-card); position: relative; border-radius: 6px; padding: 26px 22px 22px }
+.a-pass .hi { margin: 0; font-family: var(--d-display); font-style: italic; font-size: 19px }
+.a-pass h3 { margin: 0; font-family: var(--d-display); font-weight: 500; font-size: 27px; line-height: 1.15; text-wrap: balance }
+.a-pass h3 em { font-style: italic; background: linear-gradient(transparent 58%, var(--d-accent) 58%, var(--d-accent) 92%, transparent 92%) }
+.a-pass .body { margin: 0; font-size: 16px; line-height: 1.55 }
+.a-pass .sig { margin: 0; font-family: var(--d-display); font-style: italic; font-size: 19px }
+.stamp { position: absolute; top: 16px; right: 16px; width: 78px; height: 78px; border-radius: 50%; border: 1.5px solid var(--d-fg); opacity: 0.55; display: grid; place-content: center; text-align: center; transform: rotate(9deg); font-size: 9px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; line-height: 1.25 }
+.stamp b { display: block; font-family: var(--d-display); font-size: 19px; letter-spacing: 0; line-height: 1 }
+.a-pass .hi, .a-pass h3 { padding-right: 84px }
+.a-pass h3 { padding-right: 0; margin-top: 18px }
+
+/* ---------- B: City signal ---------- */
+.dir-b { --d-bg: #f4f4f0; --d-fg: #0b0b0c; --d-muted: #4a4a4f; --d-card: #ffffff; --d-line: #0b0b0c; --d-accent: #ffd20a; --d-me: #0a5fd1; --d-me-fg: #ffffff;
+  --d-display: "Overpass", "Arial Narrow", Arial, sans-serif; --d-body: "Overpass", Arial, sans-serif; --d-mono: "Overpass Mono", ui-monospace, Menlo, monospace }
+.dir-b .screen { border-radius: 10px }
+.dir-b .logo { font-weight: 900; text-transform: uppercase; letter-spacing: 0.02em; font-size: 16px }
+.dir-b .hero { padding: 0; gap: 0 }
+.b-top { background: var(--d-accent); padding: 20px 20px 26px; display: grid; gap: 14px; border-bottom: 3px solid var(--d-fg) }
+.dir-b .h { font-weight: 900; text-transform: uppercase; font-size: 32px; line-height: 0.98; letter-spacing: -0.01em }
+.dir-b .eyebrow { color: var(--d-fg); font-family: var(--d-mono); font-weight: 600 }
+.b-rest { padding: 20px; display: grid; gap: 16px }
+.dir-b .cta, .dir-b .acts button { border-radius: 4px; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 800; font-size: 14px }
+.dir-b .acts button { padding: 0 10px }
+.dir-b .acts button[data-a="no"] { box-shadow: inset 0 0 0 2px var(--d-fg) }
+.line { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); position: relative; font-family: var(--d-mono); font-size: 10.5px; font-weight: 600; text-transform: uppercase; line-height: 1.25 }
+.line::before { content: ""; position: absolute; left: 7px; right: 25%; top: 5px; height: 6px; background: #0a5fd1 }
+.line li { position: relative; padding-top: 24px; padding-right: 6px }
+.line li::before { content: ""; position: absolute; top: 0; left: 0; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 4px solid var(--d-fg) }
+.b-pass { padding: 0; gap: 0; background: var(--d-card); border: 2px solid var(--d-fg) }
+.b-band { background: var(--d-fg); color: #fff; padding: 12px 18px; display: flex; justify-content: space-between; align-items: center; font-family: var(--d-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase }
+.badge { width: 34px; height: 34px; border-radius: 50%; background: #0a5fd1; color: #fff; display: grid; place-items: center; font-family: var(--d-display); font-weight: 900; font-size: 17px; letter-spacing: 0 }
+.b-main { padding: 16px 18px; display: grid; gap: 14px }
+.b-main h3 { margin: 0; font-weight: 900; text-transform: uppercase; font-size: 30px; line-height: 0.98 }
+.b-why { margin: 0; background: var(--d-accent); padding: 10px 12px; font-weight: 600; line-height: 1.3 }
+.b-why span, .grid dt { display: block; font-family: var(--d-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--d-muted) }
+.b-why span { color: var(--d-fg) }
+.grid { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px }
+.grid dd { margin: 0; font-weight: 800; font-size: 17px; text-transform: uppercase; line-height: 1.15 }
+.codebar { height: 34px; margin: 0 18px; background: repeating-linear-gradient(90deg, var(--d-fg) 0 2px, transparent 2px 5px, var(--d-fg) 5px 9px, transparent 9px 11px, var(--d-fg) 11px 12px, transparent 12px 17px) }
+.b-pass .foot { padding: 16px 18px 18px; border-top: 2px dashed var(--d-fg); margin-top: 16px }
+.dir-b .msg { border-radius: 6px }
+.dir-b .msg.ov { box-shadow: inset 0 0 0 2px var(--d-fg) }
+
+/* ---------- C: Evening out ---------- */
+.dir-c { --d-bg: #1b1522; --d-fg: #f5eadb; --d-muted: #b7a6b8; --d-card: #261d2e; --d-line: #3d3147; --d-accent: #ffb25b; --d-me: #ffb25b; --d-me-fg: #1b1522;
+  --d-display: "Instrument Serif", Georgia, serif; --d-body: "Onest", ui-sans-serif, system-ui, sans-serif }
+.dir-c .screen { border-color: #3d3147 }
+.dir-c .logo { font-weight: 400; font-size: 24px; line-height: 1 }
+.dir-c .h { font-weight: 400; font-size: 38px; line-height: 1 }
+.dir-c .h em { font-style: italic; color: var(--d-accent) }
+.dir-c .hero { background: radial-gradient(120% 60% at 80% 108%, #c0584f 0%, #6b3a5c 38%, transparent 72%), var(--d-bg); padding-bottom: 96px }
+.dir-c .cta, .dir-c .acts button[data-a="in"] { background: var(--d-accent); color: #1b1522; box-shadow: 0 0 34px -6px var(--d-accent) }
+.c-pass { padding: 0; gap: 0; background: var(--d-card) }
+.c-glow { height: 150px; position: relative; background: radial-gradient(70% 120% at 72% 100%, #ffc978 0%, #e5736b 34%, #6b3a5c 66%, #261d2e 100%) }
+.c-glow .bar { position: absolute; inset: 16px 20px auto; align-items: center }
+.c-glow .bar span:last-child { font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase }
+.c-glow time { position: absolute; left: 20px; bottom: 14px; font-family: var(--d-display); font-size: 44px; line-height: 0.95 }
+.c-glow time small { display: block; font-family: var(--d-body); font-size: 12px; letter-spacing: 0.06em }
+.c-body { padding: 18px 20px 20px; display: grid; gap: 14px }
+.c-body h3 { margin: 0; font-family: var(--d-display); font-weight: 400; font-size: 29px; line-height: 1.05; text-wrap: balance }
+.dir-c .rows div { border-top: 1px solid var(--d-line); padding-top: 6px }
+.moods { display: flex; gap: 6px; flex-wrap: wrap; margin: -8px 2px 0; font-size: 12px; color: var(--muted) }
+.moods span { display: inline-flex; align-items: center; gap: 5px }
+.moods i { width: 14px; height: 14px; border-radius: 50% }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>The mix, and the four looks it came from</h1>
+    <p><strong>The mix is the ticket with City signal's structure.</strong> It keeps the ticket's paper, circles, stub and the reason as the headline. From signal it takes the heavier headline, sign-style labels, the facts in a grid and "how it works" as a line with stops. Signal's yellow and capitals are left out.</p>
+    <p>Each column is one direction: the landing hero, the pass, and a conversation. <strong>The words are identical in all four</strong>, so only the look differs. Sam and the Thursday run come from design 0001. Tap "I'm in" on any pass to see its answered state.</p>
+    <p><strong>One thing no look can change:</strong> on a member's phone, texts arrive in their own Messages app. The conversation screen here is how overlap's own pages would draw one. In real texts only the words carry the brand.</p>
+  </header>
+
+  <div class="tabs" role="radiogroup" aria-label="Direction">
+    <input type="radio" name="d" id="t-m" checked><label for="t-m">Mix</label>
+    <input type="radio" name="d" id="t-t"><label for="t-t">Ticket (today)</label>
+    <input type="radio" name="d" id="t-a"><label for="t-a">A · Note</label>
+    <input type="radio" name="d" id="t-b"><label for="t-b">B · Signal</label>
+    <input type="radio" name="d" id="t-c"><label for="t-c">C · Evening</label>
+  </div>
+
+  <main class="board">
+
+    <!-- ================= Mix ================= -->
+    <section class="dir dir-m" id="mix">
+      <div class="dir-head">
+        <span class="tag">The mix · ticket + signal</span>
+        <h2>Ticket, with signal's structure</h2>
+        <p><b>Says:</b> a plan with your name on it, and here is exactly where to be.</p>
+        <p><b>Watch for:</b> how much signal is enough. This is a light dose: no yellow, no capitals.</p>
+      </div>
+      <div class="screens">
+        <div class="cell"><p class="label">Landing hero</p>
+          <div class="screen hero" id="m-hero">
+            <div class="bar"><span class="logo">overlap</span><a href="#m-pass">How it works</a></div>
+            <p class="eyebrow">Vancouver, by text</p>
+            <h3 class="h">Say what you're into. Get a text when something fits.</h3>
+            <p class="sub">No app, no profile, nothing to scroll. overlap looks for plans and people in Vancouver that fit you, and texts only when it's worth it. Twice a week at most.</p>
+            <a class="cta" href="#m-chat">Tell it what you're into</a>
+            <ol class="line" aria-label="How it works"><li>You say what you're into</li><li>It looks</li><li>A pass arrives</li><li>You go</li></ol>
+          </div>
+        </div>
+        <div class="cell"><p class="label">The pass</p>
+          <article class="screen pass t-pass" id="m-pass">
+            <div class="t-art">
+              <svg viewBox="0 0 300 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="238" cy="76" r="28" fill="#f0b45e" opacity="0.85"/><g style="mix-blend-mode:multiply" opacity="0.92"><circle cx="52" cy="122" r="40" fill="#2f6b8a"/><circle cx="94" cy="122" r="40" fill="#c4852b"/><circle cx="136" cy="122" r="40" fill="#76598a"/></g></svg>
+              <div class="bar"><span class="logo">overlap</span><span>Pass · Sam</span></div>
+            </div>
+            <div class="t-body">
+              <p class="eyebrow">Why you</p>
+              <h3>You said you wanted an easy evening run crew.</h3>
+              <dl class="grid"><div style="grid-column:1/-1"><dt>What</dt><dd>5k + coffee</dd></div><div><dt>Where</dt><dd>Kits Beach</dd></div><div><dt>Meet</dt><dd>Kits pool steps</dd></div><div><dt>Cost</dt><dd>Free</dd></div></dl>
+            </div>
+            <div class="perf" aria-hidden="true"><i></i></div>
+            <div class="stub"><div style="display:flex;gap:10px;align-items:flex-end"><span class="day">12</span><small><b>Nov</b><br>Thursday</small></div><div class="time">6:00 pm<small>Admit one</small></div></div>
+            <div class="foot"><div class="acts"><button type="button" data-a="in">I'm in</button><button type="button" data-a="no">Not this one</button></div><p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p></div>
+          </article>
+        </div>
+        <div class="cell"><p class="label">A conversation, as the site draws it</p>
+          <div class="screen chat" id="m-chat">
+            <div class="bar"><span class="logo">overlap</span><span>Tue 10 Nov</span></div>
+            <p class="msg me">anyone up for a run thursday evening?</p>
+            <p class="msg ov">On it. I'll text you when I find something that fits.</p>
+            <p class="when">2:14 pm</p>
+            <p class="msg ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+            <p class="msg me">yes!</p>
+            <p class="msg ov">You're in. I'll text you the day before with where to meet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Baseline ================= -->
+    <section class="dir dir-t" id="ticket">
+      <div class="dir-head">
+        <span class="tag">Baseline · today's look</span>
+        <h2>Ticket</h2>
+        <p><b>Says:</b> a plan is an occasion, and this one has your name on it.</p>
+        <p><b>Watch for:</b> a ticket can read as a paid event. Earlier redesigns were liked less than this.</p>
+      </div>
+      <div class="screens">
+        <div class="cell"><p class="label">Landing hero</p>
+          <div class="screen hero" id="t-hero">
+            <div class="bar"><span class="logo">overlap</span><a href="#t-pass">How it works</a></div>
+            <p class="eyebrow">Vancouver, by text</p>
+            <h3 class="h">Say what you're into. Get a text when something fits.</h3>
+            <p class="sub">No app, no profile, nothing to scroll. overlap looks for plans and people in Vancouver that fit you, and texts only when it's worth it. Twice a week at most.</p>
+            <a class="cta" href="#t-chat">Tell it what you're into</a>
+            <svg class="circles" viewBox="0 0 300 84" preserveAspectRatio="xMidYMax meet" aria-hidden="true"><g style="mix-blend-mode:multiply"><circle cx="100" cy="64" r="44" fill="#2f6b8a"/><circle cx="150" cy="64" r="44" fill="#c4852b" style="mix-blend-mode:multiply"/><circle cx="200" cy="64" r="44" fill="#76598a" style="mix-blend-mode:multiply"/></g></svg>
+          </div>
+        </div>
+        <div class="cell"><p class="label">The pass</p>
+          <article class="screen pass t-pass" id="t-pass">
+            <div class="t-art">
+              <svg viewBox="0 0 300 132" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><circle cx="238" cy="76" r="28" fill="#f0b45e" opacity="0.85"/><g style="mix-blend-mode:multiply" opacity="0.92"><circle cx="52" cy="122" r="40" fill="#2f6b8a"/><circle cx="94" cy="122" r="40" fill="#c4852b"/><circle cx="136" cy="122" r="40" fill="#76598a"/></g></svg>
+              <div class="bar"><span class="logo">overlap</span><span>Evening pass</span></div>
+            </div>
+            <div class="t-body">
+              <p class="eyebrow">Found for you, Sam</p>
+              <h3>You said you wanted an easy evening run crew.</h3>
+              <dl class="rows"><div><dt>What</dt><dd>5k + coffee</dd></div><div><dt>Where</dt><dd>Kits Beach</dd></div><div><dt>Meet</dt><dd>Kits pool steps</dd></div><div><dt>Cost</dt><dd>Free</dd></div></dl>
+            </div>
+            <div class="perf" aria-hidden="true"><i></i></div>
+            <div class="stub"><div style="display:flex;gap:10px;align-items:flex-end"><span class="day">12</span><small><b>Nov</b><br>Thursday</small></div><div class="time">6:00 pm<small>Admit one</small></div></div>
+            <div class="foot"><div class="acts"><button type="button" data-a="in">I'm in</button><button type="button" data-a="no">Not this one</button></div><p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p></div>
+          </article>
+        </div>
+        <div class="cell"><p class="label">A conversation, as the site draws it</p>
+          <div class="screen chat" id="t-chat">
+            <div class="bar"><span class="logo">overlap</span><span>Tue 10 Nov</span></div>
+            <p class="msg me">anyone up for a run thursday evening?</p>
+            <p class="msg ov">On it. I'll text you when I find something that fits.</p>
+            <p class="when">2:14 pm</p>
+            <p class="msg ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+            <p class="msg me">yes!</p>
+            <p class="msg ov">You're in. I'll text you the day before with where to meet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= A ================= -->
+    <section class="dir dir-a" id="note">
+      <div class="dir-head">
+        <span class="tag">Direction A</span>
+        <h2>Note from a friend</h2>
+        <p><b>Says:</b> someone who knows you wrote this. Your own words come back highlighted.</p>
+        <p><b>Watch for:</b> it can feel precious, and italic serifs need care at small sizes.</p>
+      </div>
+      <div class="screens">
+        <div class="cell"><p class="label">Landing hero</p>
+          <div class="screen hero" id="a-hero">
+            <div class="bar"><span class="logo">overlap</span><a href="#a-pass">How it works</a></div>
+            <p class="eyebrow">Vancouver, by text</p>
+            <h3 class="h">Say what you're into. Get a text when <em>something fits.</em></h3>
+            <p class="sub">No app, no profile, nothing to scroll. overlap looks for plans and people in Vancouver that fit you, and texts only when it's worth it. Twice a week at most.</p>
+            <a class="cta" href="#a-chat">Tell it what you're into</a>
+            <p class="a-note"><span>What Sam wrote</span>easy evening runs, board games, anything with a view</p>
+          </div>
+        </div>
+        <div class="cell"><p class="label">The pass</p>
+          <article class="screen pass a-pass" id="a-pass">
+            <div class="stamp" aria-hidden="true">Vancouver<b>12 Nov</b>Thu · 6 pm</div>
+            <p class="hi">Sam,</p>
+            <h3>You said you wanted an <em>easy evening run crew.</em></h3>
+            <p class="body">There's a 5k + coffee at Kits Beach on Thursday 12 November at 6:00 pm. Meet at the Kits pool steps. It's free.</p>
+            <p class="sig">overlap</p>
+            <div class="acts"><button type="button" data-a="in">I'm in</button><button type="button" data-a="no">Not this one</button></div><p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p>
+          </article>
+        </div>
+        <div class="cell"><p class="label">A conversation, as the site draws it</p>
+          <div class="screen chat" id="a-chat">
+            <div class="bar"><span class="logo">overlap</span><span>Tue 10 Nov</span></div>
+            <p class="msg me">anyone up for a run thursday evening?</p>
+            <p class="msg ov">On it. I'll text you when I find something that fits.</p>
+            <p class="when">2:14 pm</p>
+            <p class="msg ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+            <p class="msg me">yes!</p>
+            <p class="msg ov">You're in. I'll text you the day before with where to meet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= B ================= -->
+    <section class="dir dir-b" id="signal">
+      <div class="dir-head">
+        <span class="tag">Direction B</span>
+        <h2>City signal</h2>
+        <p><b>Says:</b> this is how you get around your city. The pass is a boarding card.</p>
+        <p><b>Watch for:</b> it's loud next to the "calm" rule, and it can read as a transit agency.</p>
+      </div>
+      <div class="screens">
+        <div class="cell"><p class="label">Landing hero</p>
+          <div class="screen hero" id="b-hero">
+            <div class="b-top">
+              <div class="bar"><span class="logo">overlap</span><a href="#b-pass">How it works</a></div>
+              <p class="eyebrow">Vancouver, by text</p>
+              <h3 class="h">Say what you're into. Get a text when something fits.</h3>
+            </div>
+            <div class="b-rest">
+              <p class="sub">No app, no profile, nothing to scroll. overlap looks for plans and people in Vancouver that fit you, and texts only when it's worth it. Twice a week at most.</p>
+              <a class="cta" href="#b-chat">Tell it what you're into</a>
+              <ol class="line" aria-label="How it works"><li>You say what you're into</li><li>It looks</li><li>A pass arrives</li><li>You go</li></ol>
+            </div>
+          </div>
+        </div>
+        <div class="cell"><p class="label">The pass</p>
+          <article class="screen pass b-pass" id="b-pass">
+            <div class="b-band"><span>overlap pass · Sam</span><span class="badge" aria-hidden="true">R</span></div>
+            <div class="b-main">
+              <h3>5k + coffee</h3>
+              <p class="b-why"><span>Why you</span>You said you wanted an easy evening run crew.</p>
+              <dl class="grid"><div><dt>Day</dt><dd>Thu 12 Nov</dd></div><div><dt>Time</dt><dd>6:00 pm</dd></div><div><dt>Where</dt><dd>Kits Beach</dd></div><div><dt>Meet</dt><dd>Kits pool steps</dd></div><div><dt>Cost</dt><dd>Free</dd></div></dl>
+            </div>
+            <div class="codebar" aria-hidden="true"></div>
+            <div class="foot"><div class="acts"><button type="button" data-a="in">I'm in</button><button type="button" data-a="no">Not this one</button></div><p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p></div>
+          </article>
+        </div>
+        <div class="cell"><p class="label">A conversation, as the site draws it</p>
+          <div class="screen chat" id="b-chat">
+            <div class="bar"><span class="logo">overlap</span><span>Tue 10 Nov</span></div>
+            <p class="msg me">anyone up for a run thursday evening?</p>
+            <p class="msg ov">On it. I'll text you when I find something that fits.</p>
+            <p class="when">2:14 pm</p>
+            <p class="msg ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+            <p class="msg me">yes!</p>
+            <p class="msg ov">You're in. I'll text you the day before with where to meet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= C ================= -->
+    <section class="dir dir-c" id="evening">
+      <div class="dir-head">
+        <span class="tag">Direction C</span>
+        <h2>Evening out</h2>
+        <p><b>Says:</b> something's on, and there's a light in the window. The pass glows in the colours of its hour.</p>
+        <p><b>Watch for:</b> a dark page suits a 6 pm run better than a 9 am one. Morning plans need their own light.</p>
+      </div>
+      <div class="screens">
+        <div class="cell"><p class="label">Landing hero</p>
+          <div class="screen hero" id="c-hero">
+            <div class="bar"><span class="logo">overlap</span><a href="#c-pass">How it works</a></div>
+            <p class="eyebrow">Vancouver, by text</p>
+            <h3 class="h">Say what you're into. Get a text when <em>something fits.</em></h3>
+            <p class="sub">No app, no profile, nothing to scroll. overlap looks for plans and people in Vancouver that fit you, and texts only when it's worth it. Twice a week at most.</p>
+            <a class="cta" href="#c-chat">Tell it what you're into</a>
+          </div>
+        </div>
+        <div class="cell"><p class="label">The pass</p>
+          <article class="screen pass c-pass" id="c-pass">
+            <div class="c-glow">
+              <div class="bar"><span class="logo">overlap</span><span>For Sam</span></div>
+              <time datetime="2026-11-12T18:00">6:00 pm<small>Thursday 12 November</small></time>
+            </div>
+            <div class="c-body">
+              <h3>You said you wanted an easy evening run crew.</h3>
+              <dl class="rows"><div><dt>What</dt><dd>5k + coffee</dd></div><div><dt>Where</dt><dd>Kits Beach</dd></div><div><dt>Meet</dt><dd>Kits pool steps</dd></div><div><dt>Cost</dt><dd>Free</dd></div></dl>
+              <div class="acts"><button type="button" data-a="in">I'm in</button><button type="button" data-a="no">Not this one</button></div><p class="res" hidden><span></span> <button type="button" class="undo" data-a="undo">Change answer</button></p>
+            </div>
+          </article>
+          <p class="moods" aria-label="The glow by time of day"><span><i style="background:#f3d9a4"></i>morning</span><span><i style="background:#bcd5e1"></i>afternoon</span><span><i style="background:#e5736b"></i>evening (shown)</span><span><i style="background:#33405a"></i>night</span></p>
+        </div>
+        <div class="cell"><p class="label">A conversation, as the site draws it</p>
+          <div class="screen chat" id="c-chat">
+            <div class="bar"><span class="logo">overlap</span><span>Tue 10 Nov</span></div>
+            <p class="msg me">anyone up for a run thursday evening?</p>
+            <p class="msg ov">On it. I'll text you when I find something that fits.</p>
+            <p class="when">2:14 pm</p>
+            <p class="msg ov">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+            <p class="msg me">yes!</p>
+            <p class="msg ov">You're in. I'll text you the day before with where to meet.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+// The pass's two answers and the way back. Nothing is sent anywhere.
+document.addEventListener("click", function (e) {
+  var b = e.target.closest("[data-a]");
+  if (!b) return;
+  var pass = b.closest(".pass"), a = b.dataset.a, res = pass.querySelector(".res");
+  pass.querySelector(".acts").hidden = a !== "undo";
+  res.hidden = a === "undo";
+  if (a !== "undo") res.querySelector("span").textContent = a === "in" ? "You're in. I'll text you the day before." : "No problem. I'll keep looking.";
+});
+</script>
