@@ -1,0 +1,134 @@
+# 13 Open questions checked at the source (November 2026)
+
+- **Date:** 2026-11-10
+- **Question:** The "to research" items left by notes 06, 07, 09 and 11: Temporal Cloud over HTTP, CASL's text, Ticketmaster's revenue clause, Twilio idempotency and ARRET, BC PIPA's statute, and exact prices.
+- **Labels:** **[V]** read at the primary source today; **[S]** secondhand; **[I]** our inference; **[?]** open. Pages were read through a fetch tool that summarises, so a [V] line means the source was the primary one, and only text in quotation marks is verbatim. Nothing here is legal advice.
+
+## Short answer
+
+| Question | Answer | Label |
+| --- | --- | --- |
+| Can a Worker start and signal workflows on Temporal Cloud over HTTP? | **Not documented by Temporal.** The routes exist in Temporal's API spec, but Temporal's Cloud docs name only gRPC, the SDKs and the CLI. Plan on the fallback until a spike proves otherwise | [V] docs, [?] Cloud |
+| Does every pass need an unsubscribe? | Yes, but the regulations let the sender's details **and** the unsubscribe sit on a linked web page when the message has no room. A mailing address is required | [V] |
+| Does Ticketmaster's revenue clause have an exception? | The clause says "except as set forth below" and nothing below permits revenue. Still needs asking | [V] |
+| Does Twilio's send call take an idempotency key? | No such parameter in the Messages reference | [V] |
+| Does Twilio handle ARRET? | Not by default. It can be added as a custom keyword | [V] |
+| Does BC PIPA restrict storage outside Canada? | The words "outside Canada" aren't in the Act | [V] |
+| Prices | Fargate about US$8 a month, RDS about US$16, a text about 1.5–1.7¢ | [V] |
+
+## 1. Temporal Cloud over HTTP
+
+- Temporal's API spec defines HTTP routes for the workflow service [V] ([openapiv3.yaml](https://github.com/temporalio/api/blob/master/openapi/openapiv3.yaml)):
+  - start: `/api/v1/namespaces/{namespace}/workflows/{workflowId}`
+  - signal: `/api/v1/namespaces/{namespace}/workflows/{workflow_execution.workflow_id}/signal/{signalName}`
+  - signal-with-start: `/api/v1/namespaces/{namespace}/workflows/{workflowId}/signal-with-start/{signalName}`
+- The spec has no server list and says nothing about Cloud for these routes [V].
+- Temporal Cloud's API-key page says keys are "an authentication mechanism for executing and managing Workflows via the SDK and Temporal CLI", and the only namespace endpoint it names is gRPC, `<namespace>.<account>.tmprl.cloud:7233` [V] ([docs](https://docs.temporal.io/cloud/api-keys)).
+- The server's frontend API reference describes only the gRPC API [V] ([docs](https://docs.temporal.io/self-hosted-guide/server-frontend-api-reference)).
+- The Cloud endpoint `https://{namespace}.{account}.tmprl.cloud/api/v1` in note 11 comes only from third-party spec mirrors [S] ([apis.io](https://apis.io/apis/temporal-io/temporal-io-workflow-messaging-api/)). Not found in anything Temporal publishes [?].
+- A 2023 forum answer from Temporal staff ("The Server currently only has a gRPC API") predates the HTTP port and says nothing about Cloud [S] ([thread](https://community.temporal.io/t/is-that-possible-to-send-signal-to-a-temporal-workflow-through-rest-api/7953)).
+
+**What it means** [I]:
+
+- Treat HTTP on Cloud as unsupported until a curl against a real namespace returns 200. It takes ten minutes with a trial namespace and an API key, and it is the only way to close this.
+- The local half of the spike couldn't be run here: the `temporal` CLI isn't installed on this machine (`brew install temporal`).
+- If Cloud says no, there are two fallbacks. Note 11's is an authenticated HTTP endpoint in the Fargate workers service, which needs a load balancer. A cheaper one: the agent Worker writes a row to a `signals` table in Postgres through Hyperdrive, which design 0001 already has, and the worker process reads it and signals with the Node client. No new public endpoint, at the cost of a short delay.
+
+## 2. CASL, from the Act and the regulations
+
+The CRTC's own pages (bulletin 2012-548, the FAQ) returned 403 again, to the fetcher and to a headless browser, so those stay [S]. The Act and the CRTC regulations were read on the Justice Laws site instead.
+
+- **A commercial electronic message** is one that "has as its purpose, or one of its purposes, to encourage participation in a commercial activity" [V] ([Act s. 1(2)](https://laws-lois.justice.gc.ca/eng/acts/E-1.6/FullText.html)).
+- **Each one needs** consent, identification of the sender, a way to contact them, and an unsubscribe mechanism (s. 6(1), 6(2)) [V].
+- **Identification** is the sender's name and "the mailing address, and either a telephone number providing access to an agent or a voice messaging system", an email address or a web address [V] ([regulations s. 2(1)](https://laws-lois.justice.gc.ca/eng/regulations/SOR-2012-36/FullText.html)).
+- **When there's no room:** "If it is not practicable to include the information referred to in subsection (1) and the unsubscribe mechanism", they may be posted on a web page "readily accessible by the person to whom the message is sent", reached "by means of a link that is clearly and prominently set out in the message" (s. 2(2)) [V].
+- The unsubscribe "must be able to be readily performed" (s. 3(2)) [V].
+- **Unsubscribe** is free, by the same electronic means or another if that isn't practicable, stays valid for 60 days, and is honoured within 10 business days (Act s. 11) [V].
+- **Proof of consent** is on the sender, who "has the onus of proving it" (s. 13) [V].
+- The exemptions in s. 6(6) (a requested quote, confirming a transaction) remove the consent requirement only, not the content requirements [V].
+
+**What it means** [I]:
+
+- A pass already carries its pass link. If that page shows overlap's name, mailing address, a contact and an unsubscribe button, s. 2(2) is the provision that lets the text itself stay short. Keeping `STOP to stop texts` in the text as well is the safer reading and costs about 20 characters.
+- **overlap needs a mailing address** before the first text. A PO box or registered-office address is the usual answer; not checked [?].
+- Store the consent record (page wording, time) from the first sign-up.
+
+## 3. Ticketmaster's revenue clause
+
+From the Discovery API terms, last updated 2023-06-27 [V] ([terms](https://developer.ticketmaster.com/support/terms-of-use/)):
+
+- You may not "derive revenues from the use or provision of the Ticketmaster API", "whether for direct commercial or monetary gain or otherwise", "except as set forth below". Nothing after that point permits a revenue use.
+- You may not "Cache or store any Event Content other than for reasonable periods in order to provide the service you are providing."
+- Ticketmaster may block apps whose calls are "not primarily in response to direct user actions."
+- You must "Remove from your application within 24 hours any Event Content" its owner asks you to remove.
+
+**What it means** [I]: usable for the free pilot, searched live when a member asks. Before any price is charged, it needs a written answer from Ticketmaster or it comes out. That fits design 0002 only as a secondary source, behind feeds and organiser calendars (note 09).
+
+## 4. Twilio: sending once, and ARRET
+
+- **No idempotency parameter** on creating a Message. The reference lists the parameters (`To`, `From`, `MessagingServiceSid`, `Body`, `StatusCallback`, `ValidityPeriod` and others) and none deduplicates [V] ([Message resource](https://www.twilio.com/docs/messaging/api/message-resource)). Twilio's error pages mention an `Idempotency-Key` header for other products [S].
+- **Default opt-out keywords** on long codes: "STOP, UNSUBSCRIBE, END, QUIT, STOPALL, REVOKE, OPTOUT, and CANCEL" [V] ([Advanced Opt-Out](https://www.twilio.com/docs/messaging/tutorials/advanced-opt-out)). ARRET isn't among them.
+- **Advanced Opt-Out** (a Messaging Service feature) takes extra keywords and per-language replies, French included. Twilio then sends the confirmation itself and calls the webhook with an `OptOutType` of START, STOP or HELP [V].
+- **Toll-free:** "Toll-Free US numbers always unsubscribe a user who replies STOP", and "Only the keywords START and UNSTOP can fully undo the blocking" [V]. Whether a Canadian toll-free number behaves the same isn't stated [?].
+- ARRET is mandatory on Canadian short codes [S] ([Twilio support](https://support.twilio.com/hc/en-us/articles/223181928-Industry-standards-for-HELP-and-STOP-for-Canada-short-codes)); nothing found requiring it on toll-free.
+
+**What it means** [I]:
+
+- The send activity has to dedupe on its own: note 11's claim-then-send, and on an uncertain retry, list recent messages to that number on Twilio before resending.
+- Send through a Messaging Service with Advanced Opt-Out, add ARRET with a French reply, and let the webhook's `OptOutType` set `people.status`. The agent's own "stop texting me" path stays as the second route.
+
+## 5. BC PIPA, from the Act
+
+Read at BC Laws [V] ([Personal Information Protection Act](https://www.bclaws.gov.bc.ca/civix/document/id/complete/statreg/03063_01)):
+
+- The words "outside Canada" don't appear. No section restricts where personal information is stored.
+- s. 34: "An organization must protect personal information in its custody or under its control" by reasonable security arrangements.
+- s. 4(2): an organization is responsible for information under its control, including information "not in the custody of the organization". That covers data held by Cloudflare.
+- s. 35(2): personal information must be destroyed when "retention is no longer necessary for legal or business purposes."
+
+**What it means** [I]:
+
+- This agrees with the commissioner's 2018 post in note 07. The open question on [0010](../docs/decisions/0010-storage-hybrid.md) can close, short of a lawyer's read. Pending amendments weren't checked [?].
+- s. 35(2) bears on [0021](../docs/decisions/0021-member-deletion.md): texts kept after deletion still hold the phone number and the member's words, so they need a stated purpose and a retention period.
+
+## 6. Prices
+
+AWS, `ca-central-1`, from AWS's published price lists [V] (ECS list dated 2026-10-19, RDS list dated 2026-10-29), in US dollars:
+
+| Item | Rate | A month (730 h) |
+| --- | --- | --- |
+| Fargate ARM vCPU | $0.03565 an hour | |
+| Fargate ARM memory | $0.00389 per GB-hour | |
+| One task, 0.25 vCPU and 0.5 GB | | about $7.93 |
+| RDS PostgreSQL `db.t4g.micro`, Single-AZ | $0.018 an hour | about $13.14 |
+| RDS PostgreSQL `db.t4g.micro`, Multi-AZ | $0.035 an hour | about $25.55 |
+| RDS gp3 storage, Single-AZ | $0.127 per GB-month | $2.54 for 20 GB |
+
+Twilio, Canada, in US dollars [V] ([pricing](https://www.twilio.com/en-us/sms/pricing/ca)):
+
+| Item | Price |
+| --- | --- |
+| SMS, long code or toll-free, each way | $0.0083 a segment |
+| Carrier fee on an outbound SMS | $0.0064 to $0.0087, by carrier |
+| Toll-free number | $2.15 a month |
+| RCS Basic, each way | $0.0083 a message |
+| Carrier fee on an outbound RCS Basic | $0.0047 to $0.0073, by carrier |
+| RCS Single, outbound | $0.022 a message, plus $0.0073 to $0.018 |
+
+- An outbound text is therefore about 1.5 to 1.7 cents a segment, which matches [0005](../docs/decisions/0005-channel-sms-and-web.md). Inbound carrier fees are higher on some carriers; the page's columns didn't read cleanly, so check before budgeting [S].
+- RCS in Canada needs each sender approved by Twilio and then by the carriers, and "the final launch timeline can vary" [V] ([guidelines](https://www.twilio.com/en-us/guidelines/ca/rcs)). How a fallback SMS is billed isn't stated [?].
+
+## Still open
+
+- A curl against a Temporal Cloud namespace (section 1).
+- An email to Ticketmaster about the revenue clause.
+- CRTC bulletin 2012-548 at the source: open it in an ordinary browser; it blocks automated readers.
+- Whether STOP on a Canadian toll-free number blocks at the carrier, as on US ones.
+- The OpenNext spike for the web package ([0016](../docs/decisions/0016-packages-split.md)): not started.
+
+## Fed into
+
+- [design 0001](../docs/design/0001-ask-get-a-pass-go.md): M3's spike and its fallback, the unsubscribe wording and pass page, the send activity, ARRET.
+- [0010](../docs/decisions/0010-storage-hybrid.md): BC PIPA. [0021](../docs/decisions/0021-member-deletion.md): retention of kept texts.
+- [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md): Ticketmaster as a secondary source.
+- [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0005](../docs/decisions/0005-channel-sms-and-web.md) and [note 02](02-costs.md): prices.
