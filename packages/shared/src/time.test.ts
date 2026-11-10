@@ -10,24 +10,30 @@ describe("toLocal and fromLocal", () => {
     expect(toLocal(t, VAN)).toEqual({ year: 2026, month: 7, day: 2, hour: 18, minute: 0 });
   });
 
-  test("winter: Vancouver is UTC-8", () => {
+  // B.C. stopped changing clocks after Mar 8, 2026: Vancouver is UTC-7 all year.
+  // This needs tzdata 2026a or later (Node 22 in CI has it; older Node says UTC-8).
+  test("winter: Vancouver stays UTC-7", () => {
     const t = fromLocal({ year: 2026, month: 12, day: 3, hour: 18, minute: 30 }, VAN);
-    expect(t.toISOString()).toBe("2026-12-04T02:30:00.000Z");
+    expect(t.toISOString()).toBe("2026-12-04T01:30:00.000Z");
   });
 
-  test("the day clocks fall back (Nov 1, 2026): 10 am is after the change, UTC-8", () => {
+  test("the day clocks fall back (Los Angeles, Nov 1, 2026): 10 am is after the change, UTC-8", () => {
+    const LA = "America/Los_Angeles";
     expect(
-      fromLocal({ year: 2026, month: 11, day: 1, hour: 10, minute: 0 }, VAN).toISOString(),
+      fromLocal({ year: 2026, month: 11, day: 1, hour: 10, minute: 0 }, LA).toISOString(),
     ).toBe("2026-11-01T18:00:00.000Z");
     // the day before is still daylight time
     expect(
-      fromLocal({ year: 2026, month: 10, day: 31, hour: 10, minute: 0 }, VAN).toISOString(),
+      fromLocal({ year: 2026, month: 10, day: 31, hour: 10, minute: 0 }, LA).toISOString(),
     ).toBe("2026-10-31T17:00:00.000Z");
   });
 
   test("the hour repeated in the fall resolves to the first one", () => {
     expect(
-      fromLocal({ year: 2026, month: 11, day: 1, hour: 1, minute: 30 }, VAN).toISOString(),
+      fromLocal(
+        { year: 2026, month: 11, day: 1, hour: 1, minute: 30 },
+        "America/Los_Angeles",
+      ).toISOString(),
     ).toBe("2026-11-01T08:30:00.000Z");
   });
 

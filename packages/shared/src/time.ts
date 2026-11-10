@@ -44,7 +44,7 @@ export function toLocal(instant: Date, timeZone: string): LocalTime {
   };
 }
 
-/** How far the zone is ahead of UTC at this instant, in milliseconds (Vancouver: -7h or -8h). */
+/** How far the zone is ahead of UTC at this instant, in milliseconds (Vancouver: -7h all year since 2026; Los Angeles: -7h or -8h). */
 function offsetMs(instant: Date, timeZone: string): number {
   const l = toLocal(instant, timeZone);
   const asIfUtc = Date.UTC(l.year, l.month - 1, l.day, l.hour, l.minute);
