@@ -1,5 +1,6 @@
 # What: a code review of each pull request by Claude, posted as one review with line comments.
-# Deploys nothing and blocks nothing: it only comments, and the owner decides what merges.
+# Deploys nothing: it only comments, and the owner decides what merges. The job goes red when
+# a run posts no review, so don't make it a required check.
 # Why: the review follows .claude/skills/cr/SKILL.md, the same skill as `/cr` on a laptop, so
 # it checks the change against CLAUDE.md, the design doc milestone and the decisions.
 #
@@ -45,14 +46,17 @@ jobs:
       - name: Count reviews before
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: echo "BEFORE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" --jq length)" >> "$GITHUB_ENV"
+        run: |
+          # On its own line, so a failed call fails the step and never writes an empty count.
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --jq '.[] | select(.user.login == "github-actions[bot]") | .id')
+          echo "BEFORE=$(printf '%s' "$ids" | grep -c . || true)" >> "$GITHUB_ENV"
 
       - uses: anthropics/claude-code-action@v1
         id: claude
         with:
-          # Prints Claude's messages and tool results in the log, so a bad run can be diagnosed.
-          # Fine while the repo is private; turn it off before the repo goes public.
-          show_full_output: true
+          # Claude's messages and tool results are printed only on a re-run with debug logging
+          # ("Re-run jobs" > "Enable debug logging"), to diagnose a bad run.
+          show_full_output: ${{ runner.debug == '1' }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # The workflow's own token, so the review comes from github-actions and no app is needed.
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -67,13 +71,13 @@ jobs:
             session ends when you stop, so nothing started in the background will finish. You
             are done only when `gh api` has returned the posted review's URL.
           claude_args: |
-            --allowedTools "Agent,Task,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
+            --allowedTools "Agent,Task,Write,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git merge-base:*),Bash(git rev-parse:*),Bash(git branch:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(gh api:*)"
 
       # Tokens and price for the whole run (the three reviewers included), read from the action's
       # log: a JSON array of messages whose last "result" entry carries the totals. The price is
       # what the run costs at API rates; on a subscription token nothing extra is billed.
       - name: Summary and cost
-        if: always()
+        if: ${{ !cancelled() }}
         env:
           LOG: ${{ steps.claude.outputs.execution_file }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,8 +94,9 @@ jobs:
             echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR"
           } >> "$GITHUB_STEP_SUMMARY"
           gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "CR run: $cost" || true
-          after=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews?per_page=100" --jq length)
-          if [ "$after" -le "${BEFORE:-0}" ]; then
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" --jq '.[] | select(.user.login == "github-actions[bot]") | .id')
+          after=$(printf '%s' "$ids" | grep -c . || true)
+          if [ "$after" -le "$BEFORE" ]; then
             echo "::error::The run finished without posting a review on #$PR."
             echo "**No review was posted.**" >> "$GITHUB_STEP_SUMMARY"
             exit 1

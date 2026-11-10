@@ -210,8 +210,15 @@ Only when `--comment` was passed with a PR number. Without it, write nothing to 
 
 Post **one** review, with event `COMMENT`. Never `APPROVE` or `REQUEST_CHANGES`: the owner decides what merges.
 
+Write the review as JSON to `cr-review.json` in the repo root **with the Write tool**, then post that file. Don't pass the JSON through the shell (a heredoc or `cat >`): a body full of braces and quotes gets blocked there.
+
 ```
-gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input - <<'JSON'
+gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input cr-review.json --jq .html_url
+```
+
+`cr-review.json`:
+
+```
 {
   "commit_id": "<headRefOid>",
   "event": "COMMENT",
@@ -221,10 +228,10 @@ gh api repos/{owner}/{repo}/pulls/<N>/reviews --method POST --input - <<'JSON'
       "body": "**Standards, blocker.** <Breaks / Why it matters / Fix>" }
   ]
 }
-JSON
 ```
 
 - A line comment needs a line that is in the diff (an added or context line, numbered as in the new file). Findings about anything else (commit messages, a missing file, a deleted line) go in the body.
 - Start each line comment with its axis and severity.
 - If GitHub answers 422, a comment points at a line outside the diff: move all findings into the body and post once more.
 - Print the report in the terminal as well, with the review's URL.
+- On a laptop, delete `cr-review.json` after posting. It is never committed.
