@@ -1,6 +1,6 @@
 # Architecture
 
-What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-10.
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-11.
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
@@ -47,21 +47,22 @@ The agent answers, works on it and comes back with a pass.
 
 **Rules that hold everywhere.**
 
-- **Fit, not facts:** no browsable profiles, and no member's number or words are ever shown to anyone else.
-- **Calm:** at most 2 passes in any 7 days, and texts only between 9 am and 9 pm local time.
-- **Review:** a person approves every pass and introduction during the pilot. Texts between members in a relayed thread aren't approved one by one; the server checks each for numbers, addresses and outside links ([0022](decisions/0022-find-events-and-stay-in-the-chat.md)).
+- **Fit, not facts:** no browsable profiles, and no member's number or words are ever shown to anyone else. A text never names anything sensitive a member said; the full reason is on the pass page ([0030](decisions/0030-sensitive-words-and-hard-limits.md)). A pass may show how many members are in, at 3 or more, never who ([0031](decisions/0031-pass-rules-tap-ignored-counts-english.md)).
+- **Calm:** at most 2 unasked passes in any 7 days, sent on Tuesdays at about 6 pm ([0029](decisions/0029-weekly-rhythm-and-plan-approval.md)). Three ignored in a row pauses them ([0031](decisions/0031-pass-rules-tap-ignored-counts-english.md)). Texts only between 9 am and 9 pm local time.
+- **Review:** a person approves every unasked pass and every introduction during the pilot. Options that answer a member's question go out at once when a person has already approved the plan ([0029](decisions/0029-weekly-rhythm-and-plan-approval.md)). Texts between members in a relayed thread aren't approved one by one; the server checks each for numbers, addresses and outside links ([0022](decisions/0022-find-events-and-stay-in-the-chat.md)).
 - **Texting in Canada** ([0023](decisions/0023-texting-in-canada.md)): a verified toll-free number; every pass names overlap and says how to stop; STOP and ARRET both work; consent is recorded at sign-up.
-- **Safety** ([0018](decisions/0018-safety-before-launch.md)): 18+ at sign-up; REPORT and BLOCK by text; first meetings only in public places. In an introduction both people say yes before either learns the other's first name; a report separates the two at once, and any pause or removal is a person's decision ([0024](decisions/0024-introductions-both-say-yes.md)).
+- **Safety** ([0018](decisions/0018-safety-before-launch.md)): 18+ at sign-up; REPORT and BLOCK by text; first meetings only in public places. In an introduction both people say yes before either learns the other's first name; a report separates the two at once, and any pause or removal is a person's decision ([0024](decisions/0024-introductions-both-say-yes.md)). Members can set hard limits (who they're paired with, distance, alcohol, cost), which matching checks in SQL ([0030](decisions/0030-sensitive-words-and-hard-limits.md)). "Felt unsafe" gets an instant fixed reply with the emergency number ([0029](decisions/0029-weekly-rhythm-and-plan-approval.md)).
 - **Replies** ([0020](decisions/0020-reply-handling.md)): clear replies about yourself apply at once; anything unclear, sensitive or about someone else waits for a person.
 - **The agent** runs on Claude Opus 5.5 at low effort ([0019](decisions/0019-agent-model.md)). Rule tests and a golden set of texts check it, and each member has a cost cap of US$5 a month ([0026](decisions/0026-evals-and-cost-cap.md)).
-- **Deletion** ([0021](decisions/0021-member-deletion.md)): the profile, conversation and passes are deleted; texts are kept, unlinked.
+- **Deletion** ([0021](decisions/0021-member-deletion.md)): the profile, conversation and passes are deleted; texts are kept for 12 months with the phone number replaced by a hash.
+- **Language** ([0031](decisions/0031-pass-rules-tap-ignored-counts-english.md)): English only in v1.
 
 **Goals.**
 
 - A member describes themselves once, then hears from overlap only when something really fits.
 - Every pass says in one sentence why it fits, using only the member's own words and facts about the plan.
 - Saying yes takes one reply or one tap.
-- One number decides whether it works: the share of members whose second plan includes someone from their first ([0025](decisions/0025-the-number-that-matters.md)). A second plan after the first is the step before it.
+- One number decides whether it works: the share of members whose second plan includes someone from their first, counted 30 days after a first plan ([0025](decisions/0025-the-number-that-matters.md)). A second plan after the first is the step before it.
 
 **Non-goals for v1:** a feed, likes, followers or open chat between members (a relayed thread is tied to one plan and ends with it); a native app; payments; fully automatic sending; the US and more than one city.
 
