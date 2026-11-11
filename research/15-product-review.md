@@ -113,6 +113,22 @@ All [V], read on 2026-11-11 at commit `aedf62f`. The owner writes the code, so e
 - Whether BC PIPA treats a stated pairing limit or a sensitive reason differently from other personal information. [?]
 - Whether a count ("4 are in") fits rule 1. The owner's call.
 
+## Decided on 2026-11-11
+
+The owner went through the list the same day. This note keeps what was recommended; the decisions hold what was chosen.
+
+| Recommendation | Outcome |
+| --- | --- |
+| 1, 2, 3: the pilot gate, standing plans, small groups first | **Rejected** ([0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md)). All of v1 is built before the first member. Standing plans are parked in the [backlog](backlog.md) |
+| 4, 5: a weekly send day, approve the plan | **Accepted** ([0029](../docs/decisions/0029-weekly-rhythm-and-plan-approval.md)): Tuesday at about 6 pm, with an exception for a plan that would be missed |
+| 6, 7: sensitive words, hard limits | **Accepted** ([0030](../docs/decisions/0030-sensitive-words-and-hard-limits.md)), both parts |
+| 8, 9, 11: ignored passes, counts, English only | **Accepted** ([0031](../docs/decisions/0031-pass-rules-tap-ignored-counts-english.md)), with a tap on the pass link counting as the answer |
+| 10: the number's definition | **Accepted** as an addition to [0025](../docs/decisions/0025-the-number-that-matters.md): 30 days. Thresholds still open |
+| Deletion | **Accepted** as an addition to [0021](../docs/decisions/0021-member-deletion.md): a keyed hash, 12 months, pending a lawyer |
+| Legal form | A sole proprietorship for the pilot, noted in [0023](../docs/decisions/0023-texting-in-canada.md) |
+| 12, 13: decline reasons, a deposit | Not decided |
+| The mailing address | Left open |
+
 ## Sources
 
 - [Twilio changelog: business registration numbers required for toll-free messaging](https://www.twilio.com/en-us/changelog/business-registration-numbers-required-for-toll-free-messaging-p)
@@ -124,7 +140,7 @@ All [V], read on 2026-11-11 at commit `aedf62f`. The owner writes the code, so e
 
 ## Fed into
 
-- [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md), [0029](../docs/decisions/0029-weekly-rhythm-and-plan-approval.md) and [0030](../docs/decisions/0030-sensitive-words-and-hard-limits.md), all Proposed.
+- [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md) (rejected), [0029](../docs/decisions/0029-weekly-rhythm-and-plan-approval.md), [0030](../docs/decisions/0030-sensitive-words-and-hard-limits.md) and [0031](../docs/decisions/0031-pass-rules-tap-ignored-counts-english.md) (accepted), and additions to [0021](../docs/decisions/0021-member-deletion.md), [0023](../docs/decisions/0023-texting-in-canada.md) and [0025](../docs/decisions/0025-the-number-that-matters.md).
 - [Design 0001](../docs/design/0001-ask-get-a-pass-go.md): the tool table in §6, and a third fallback in §9.
 - [Note 10](10-friendship-loneliness-and-landscape.md): the correction about Series.
 - The [backlog](backlog.md): a deposit against no-shows, and a group that meets for a run of weeks.

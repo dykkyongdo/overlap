@@ -27,10 +27,24 @@ A third thing to test with it (logged 2026-11-11): a small refundable deposit on
 
 ## A group that meets for a run of weeks
 
-- **Park until:** [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md) is decided. If accepted, this is the first thing built after the pilot gate.
+- **Park until:** friend groups are designed ([0002](../docs/decisions/0002-audience-and-v1-scope.md)).
 - **Logged:** 2026-11-11.
 
-The same 4 to 6 members, 3 or 4 weeks running, at a public place overlap picks. Everyone present is a member, so a second plan with someone from the first happens by design ([note 15](15-product-review.md)). The earlier sketch of agent-started groups is in [design 0000](../docs/design/0000-mvp.md), "Next".
+The same 4 to 6 members, 3 or 4 weeks running, at a public place overlap picks. Everyone present is a member, so a second plan with someone from the first happens by design ([note 15](15-product-review.md)). The earlier sketch of agent-started groups is in [design 0000](../docs/design/0000-mvp.md), "Next". It was proposed as the first thing after a pilot gate in [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md), which the owner rejected.
+
+## A few standing plans for the pilot
+
+- **Park until:** the pilot is planned.
+- **Logged:** 2026-11-11.
+
+About 5 standing weekly plans in one part of the city, one of them for first-timers, instead of many one-offs. 50 members over 20 plans is 2 to 3 per plan; over 5 it is 10 [I] ([note 15](15-product-review.md)). From [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md), rejected as a whole; this part can be taken up by itself.
+
+## More languages
+
+- **Park until:** after v1.
+- **Logged:** 2026-11-11.
+
+v1 is English only ([0031](../docs/decisions/0031-pass-rules-tap-ignored-counts-english.md)). French first, then the languages Vancouver's newcomers write in. A text in a non-Latin script fits 70 characters a segment, not 160, and the person approving has to be able to read it.
 
 ## More channels
 
