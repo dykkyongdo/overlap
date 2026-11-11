@@ -33,6 +33,9 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0025](0025-the-number-that-matters.md) | The number that matters: a second plan with someone from the first | Accepted | 2026-11-10 |
 | [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
 | [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Proposed | 2026-11-10 |
+| [0028](0028-pilot-gate-and-order-of-v1.md) | The pilot gate, and the order v1 is built in | Proposed | 2026-11-11 |
+| [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Proposed | 2026-11-11 |
+| [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Proposed | 2026-11-11 |
 
 ## Earlier decisions (MVP)
 
