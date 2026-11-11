@@ -45,6 +45,8 @@ The 2017 Vancouver survey is old and no newer edition was found [?]. For a pitch
 
 **No texting agent was found that introduces strangers in a city** (searched 2026-11-10) [S]. overlap's gap is real for now: agents coordinate existing friends; meet-strangers products are apps with one fixed format.
 
+**Corrected 2026-11-11** ([note 15](15-product-review.md)): one was missed. Series makes double opt-in introductions through an AI in iMessage, mostly for professional networking, with some use for friends and dating, and names Boardy as a competitor [S]. overlap's gap is narrower than the line above says: meeting in person, in one city, in groups, with a person checking.
+
 ## Fed into
 
 - [architecture](../docs/architecture.md) goals: a possible sharper metric (a second plan with someone from the first).
