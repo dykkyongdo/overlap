@@ -23,7 +23,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await sql.end();
   });
 
-  /** A person and four plans, so each pass below has its own plan. */
+  /** A person and five plans, so each pass below has its own plan. */
   async function seed() {
     await clear();
     const [person] = await sql<{ id: string }[]>`
@@ -33,7 +33,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       insert into plans (title, city, timezone, venue, meet_point, starts_at)
       select 'Plan ' || n, 'Vancouver', 'America/Vancouver', 'Agent Test Park', 'the gate',
              now() + interval '3 days'
-      from generate_series(1, 4) n returning id`;
+      from generate_series(1, 5) n returning id`;
     if (!person) throw new Error("seed failed");
     return { personId: person.id, planIds: plans.map((p) => p.id) };
   }
@@ -89,15 +89,16 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
   test("stopping cancels open work; only a stopped member restarts", async () => {
     const { personId, planIds } = await seed();
     const suggested = await pass(personId, planIds[0], "suggested");
-    const sent = await pass(personId, planIds[1], "sent");
-    const accepted = await pass(personId, planIds[2], "accepted");
-    await pass(personId, planIds[3], "declined");
+    const approved = await pass(personId, planIds[1], "approved");
+    const sent = await pass(personId, planIds[2], "sent");
+    const accepted = await pass(personId, planIds[3], "accepted");
+    const declined = await pass(personId, planIds[4], "declined");
     const [request] = await sql<{ id: string }[]>`
       insert into requests (person_id, text, expires_at)
       values (${personId}, 'a walk', now() + interval '7 days') returning id`;
 
     const work = await db.openWork(personId);
-    expect(work.passIds.sort()).toEqual([suggested, sent, accepted].sort());
+    expect(work.passIds.sort()).toEqual([suggested, approved, sent, accepted].sort());
     expect(work.requestIds).toEqual([request?.id]);
 
     await db.setStopped(personId);
@@ -107,8 +108,10 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       select id, status from passes where person_id = ${personId}`;
     expect(Object.fromEntries(passes.map((p) => [p.id, p.status]))).toMatchObject({
       [suggested]: "expired",
+      [approved]: "expired",
       [sent]: "expired",
       [accepted]: "accepted",
+      [declined]: "declined",
     });
     const [req] = await sql`select status from requests where id = ${request?.id ?? ""}`;
     expect(req?.status).toBe("cancelled");
