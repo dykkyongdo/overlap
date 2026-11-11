@@ -1,0 +1,77 @@
+import type { PersonStatus } from "@overlap/shared";
+import { expect, test, vi } from "vitest";
+import type { OpenQuestion } from "./db.ts";
+import { runTurn } from "./turn.ts";
+
+function deps(
+  status: PersonStatus | undefined,
+  open: OpenQuestion[] = [],
+  work = { passIds: [] as string[], requestIds: [] as string[] },
+  signalled = true,
+) {
+  const db = {
+    personStatus: vi.fn(async () => status),
+    openQuestions: vi.fn(async () => open),
+    openWork: vi.fn(async () => work),
+    setStopped: vi.fn(async () => {}),
+    closeOpenWork: vi.fn(async () => {}),
+    restart: vi.fn(async () => {}),
+  };
+  return {
+    db,
+    signal: vi.fn(async () => signalled),
+    cancel: vi.fn(async () => {}),
+  };
+}
+
+const offer: OpenQuestion = { passId: "a", kind: "offer" };
+
+test("yes or no to the one open offer answers its workflow", async () => {
+  const d = deps("active", [offer]);
+  expect(await runTurn("p1", ["yep"], d)).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("pass-a", "answer", [true]);
+  await runTurn("p1", ["nah"], d);
+  expect(d.signal).toHaveBeenLastCalledWith("pass-a", "answer", [false]);
+});
+
+test("a yes with no open question, or two, signals nothing", async () => {
+  for (const open of [[], [offer, { passId: "b", kind: "follow_up" } as const]]) {
+    const d = deps("active", open);
+    expect(await runTurn("p1", ["yes"], d)).toBe("for the model");
+    expect(d.signal).not.toHaveBeenCalled();
+  }
+});
+
+test("a signal to a finished workflow is too late, not an error", async () => {
+  const d = deps("active", [offer], undefined, false);
+  expect(await runTurn("p1", ["yes"], d)).toBe("too late");
+});
+
+test("stop anywhere in the turn stops them and cancels every open workflow", async () => {
+  const d = deps("active", [offer], { passIds: ["a", "b"], requestIds: ["r"] });
+  expect(await runTurn("p1", ["yes", "STOP"], d)).toBe("stopped");
+  expect(d.signal).not.toHaveBeenCalled();
+  expect(d.db.setStopped).toHaveBeenCalledWith("p1");
+  expect(d.cancel.mock.calls).toEqual([["pass-a"], ["pass-b"], ["request-r"]]);
+  expect(d.db.closeOpenWork).toHaveBeenCalledWith("p1");
+});
+
+test("start brings back only a stopped member, whose other texts never act", async () => {
+  const stopped = deps("stopped", [offer]);
+  expect(await runTurn("p1", ["yes"], stopped)).toBe("ignored: member stopped");
+  expect(stopped.signal).not.toHaveBeenCalled();
+  expect(await runTurn("p1", ["START"], stopped)).toBe("restarted");
+  expect(stopped.db.restart).toHaveBeenCalledWith("p1");
+
+  const active = deps("active");
+  await runTurn("p1", ["start"], active);
+  expect(active.db.restart).not.toHaveBeenCalled();
+});
+
+test("a text that isn't a quick reply does nothing", async () => {
+  const d = deps("active", [offer]);
+  expect(await runTurn("p1", ["maybe, who else is going?"], d)).toBe("for the model");
+  expect(d.signal).not.toHaveBeenCalled();
+  expect(d.db.setStopped).not.toHaveBeenCalled();
+  expect(d.db.restart).not.toHaveBeenCalled();
+});
