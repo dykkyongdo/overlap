@@ -59,6 +59,7 @@ pnpm db:up           # apply migrations (dbmate; packages/shared/db/migrations)
 pnpm db:rollback     # undo the last migration
 temporal server start-dev  # local Temporal on :7233, UI on http://localhost:8233 (brew install temporal)
 pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres
+pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durable Objects on :8787 (local state in .wrangler/, secrets in .dev.vars)
 ```
 
 `pnpm test` in `packages/workers` runs the workflows on Temporal's time-skipping test server (days pass in milliseconds) and, when `DATABASE_URL` is set, the activities' SQL against a migrated Postgres.

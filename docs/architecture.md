@@ -106,6 +106,8 @@ flowchart LR
 | Workflows | Temporal Cloud, with workers on ECS Fargate (`ca-central-1`) | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
 | Shared database | RDS Postgres (`ca-central-1`), reached from Cloudflare through Hyperdrive | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
 
+The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangler dev` runs them locally, and `wrangler deploy` runs only from `deploy.yml` ([0013](decisions/0013-ci-cd-workflows.md), [0015](decisions/0015-environments.md)).
+
 **How a text travels.**
 
 1. Twilio sends the text to the webhook, which passes it to the member's Durable Object.
