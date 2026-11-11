@@ -3,8 +3,10 @@
 //
 //   pnpm --filter @overlap/agent fake-inbound "yep" --from +16045550100 [--sid SMxxx] [--url ...]
 //
+// A text that starts with a dash goes after `--`: fake-inbound --from +16045550100 -- "-1".
 // Each run is a new text (a fresh MessageSid) unless --sid replays one. The token comes from
-// TWILIO_AUTH_TOKEN, else packages/agent/.dev.vars; it is never printed.
+// packages/agent/.dev.vars (what wrangler dev checks with), else TWILIO_AUTH_TOKEN; it is never
+// printed, only where it came from.
 
 import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -27,19 +29,35 @@ const fail = (why: string): never => {
 
 const body = positionals.join(" ");
 if (!body || !values.from)
-  fail('usage: fake-inbound "text" --from +1604... [--sid SM...] [--url ...]');
+  fail(
+    'usage: fake-inbound "text" --from +1604... [--sid SM...] [--url ...] (a text starting with - goes after --)',
+  );
 
-function token(): string | undefined {
-  if (process.env.TWILIO_AUTH_TOKEN) return process.env.TWILIO_AUTH_TOKEN;
+function fromDevVars(): string | undefined {
   try {
     const vars = readFileSync(new URL("../.dev.vars", import.meta.url), "utf8");
-    return /^TWILIO_AUTH_TOKEN=(.+)$/m.exec(vars)?.[1]?.trim();
+    const value = /^(?:export\s+)?TWILIO_AUTH_TOKEN=(.+)$/m.exec(vars)?.[1]?.trim();
+    // As dotenv does: one pair of matching quotes around the value is not part of it.
+    return value?.replace(/^(["'])(.*)\1$/, "$2") || undefined;
   } catch {
     return undefined;
   }
 }
+
+function token(): string | undefined {
+  const local = fromDevVars();
+  if (local) {
+    console.error("fake-inbound: token from .dev.vars");
+    return local;
+  }
+  if (process.env.TWILIO_AUTH_TOKEN) {
+    console.error("fake-inbound: token from TWILIO_AUTH_TOKEN");
+    return process.env.TWILIO_AUTH_TOKEN;
+  }
+  return undefined;
+}
 const authToken =
-  token() ?? fail("no TWILIO_AUTH_TOKEN in the environment or packages/agent/.dev.vars");
+  token() ?? fail("no TWILIO_AUTH_TOKEN in packages/agent/.dev.vars or the environment");
 
 // The fields of an inbound SMS the webhook reads, plus To and NumMedia, which Twilio also sends.
 const params: Record<string, string> = {
@@ -66,3 +84,4 @@ const res = await fetch(values.url, {
 }).catch(() => fail(`can't reach ${values.url}; is wrangler dev running?`));
 
 console.log(`${res.status} ${await res.text()}  (sid ${values.sid})`);
+if (!res.ok) process.exitCode = 1;
