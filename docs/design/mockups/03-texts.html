@@ -1,0 +1,215 @@
+<title>overlap texts</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=Overpass+Mono:wght@400..600&display=swap">
+<style>
+/* Round 3 of docs/design/0003-member-journey.md: the texts, as six short threads.
+   Texts arrive in the member's own Messages app, so nothing here is a screen overlap builds:
+   the threads are a way to read the words in order. The words are the design.
+   Layout: one column on a phone, two from 760px, three from 1100px.
+   The script counts each of overlap's texts and writes the count under it, so the numbers
+   can't drift from the words. It also lets you pick Sam's answer in the first thread. */
+:root {
+  --fog: #f6f5f1; --ink: #1f1e1c; --stone: #5e5c58; --line: #e4e1da; --soft: #eceae4; --white: #ffffff;
+  --harbour: #2f6b8a; --ochre: #c4852b; --plum: #76598a; --alert: #a23b2a;
+  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--fog); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink) }
+.in { max-width: 1240px; margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)) }
+h1, h2, h3, p, ol, ul { margin: 0; padding: 0 }
+ul { list-style: none }
+:focus-visible { outline: 3px solid var(--harbour); outline-offset: 3px }
+
+.label { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone) }
+h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; text-wrap: balance }
+h1 { font-size: clamp(40px, 9.5vw, 64px); line-height: 0.98 }
+h2 { font-size: 26px; line-height: 1.05 }
+.lede { font-size: 18px; color: var(--stone); max-width: 36em }
+.small { font-size: 14px; color: var(--stone) }
+
+.draft { background: var(--ink); color: var(--fog); font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; padding-block: 8px }
+main { padding-block: 36px 72px }
+.top { display: grid; gap: 12px; margin-bottom: 36px }
+
+/* the rules every text keeps */
+.rules { display: grid; gap: 0 32px; margin-bottom: 48px }
+.rules li { display: grid; gap: 2px; padding-block: 12px; border-top: 1px solid var(--line) }
+.rules li:first-child { border-top: 2px solid var(--ink) }
+
+/* threads */
+.scenes { display: grid; gap: 44px 32px; align-items: start }
+.scene { display: grid; gap: 12px; min-width: 0 }
+.scene > .label { padding-top: 14px; border-top: 2px solid var(--ink) }
+.chat { background: var(--soft); border-radius: 28px; padding: 20px 18px; display: grid; gap: 8px; align-content: start }
+.bubble { max-width: 88%; padding: 10px 15px; border-radius: 14px; overflow-wrap: anywhere }
+.bubble.me { justify-self: end; background: var(--harbour); color: var(--white); border-bottom-right-radius: 4px }
+.bubble.ov { justify-self: start; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); border-bottom-left-radius: 4px }
+.bubble u { text-underline-offset: 3px }
+.at { text-align: center; margin-top: 8px }
+.at:first-child { margin-top: 0 }
+/* the count and the reason under each of overlap's texts */
+.why { max-width: 88%; font-family: var(--mono); font-size: 11.5px; line-height: 1.45; color: var(--stone); padding-left: 4px; margin-bottom: 6px }
+.why b { color: var(--ink); font-weight: 600 }
+.why.over b { color: var(--alert) }
+.pick { justify-self: end; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
+.pick button { min-height: 44px; padding: 0 16px; border-radius: 14px; border: 0; font: inherit; font-weight: 600; cursor: pointer; background: transparent; color: var(--harbour); box-shadow: inset 0 0 0 2px var(--harbour) }
+.pick button[aria-pressed="true"] { background: var(--harbour); color: var(--white) }
+
+footer { border-top: 1px solid var(--line); padding-block: 28px 40px; font-size: 14px; color: var(--stone) }
+@media (min-width: 760px) {
+  .rules, .scenes { grid-template-columns: 1fr 1fr }
+}
+@media (min-width: 1100px) {
+  .rules, .scenes { grid-template-columns: 1fr 1fr 1fr }
+  main { padding-block: 56px 96px }
+}
+</style>
+
+<div class="draft"><div class="in">Design draft, round 3. These are words, not screens: texts show up in your own Messages app.</div></div>
+
+<main>
+<div class="in">
+  <div class="top">
+    <p class="label">The texts</p>
+    <h1>Every text overlap sends.</h1>
+    <p class="lede">Six short threads, from asking to stopping. Under each of overlap's texts is its length and the rule it follows.</p>
+  </div>
+
+  <ul class="rules">
+    <li><p class="label">Plain characters</p><p>No curly quotes, dashes or emoji. One of them triples a text's cost.</p></li>
+    <li><p class="label">No codes</p><p>It asks the way a friend would. Any reply works.</p></li>
+    <li><p class="label">When it texts first</p><p>The text names overlap and says how to stop. Replies to you don't.</p></li>
+    <li><p class="label">Calm</p><p>Two unasked passes a week at most, on Tuesdays around 6 pm.</p></li>
+    <li><p class="label">9 am to 9 pm</p><p>Nothing outside those hours, in the plan's time zone.</p></li>
+    <li><p class="label">Nothing private</p><p>A text never names anything sensitive you said. The pass page does.</p></li>
+  </ul>
+
+  <div class="scenes">
+
+    <section class="scene">
+      <p class="label">1 · You ask, and something's ready</p>
+      <h2>An answer at once.</h2>
+      <p class="small">A person already approved this plan, so the option goes out without waiting.</p>
+      <div class="chat">
+        <p class="label at">Tue 10 Nov · 2:14 pm</p>
+        <p class="bubble me">anyone up for a run thursday evening?</p>
+        <p class="bubble ov" data-why="A reply, so no stop line. It offers a plan, so it carries the link.">Found one. Thu 6pm, 5k + coffee at Kits Beach, an easy pace. Want in? <u>overlap.example/p/k7x2</u></p>
+        <div class="pick" role="group" aria-label="Pick Sam's answer">
+          <button type="button" data-a="yes" aria-pressed="true">yes!</button>
+          <button type="button" data-a="no" aria-pressed="false">not this week</button>
+        </div>
+        <div data-for="yes">
+          <div class="chat" style="padding:0;background:none">
+            <p class="bubble ov" data-why="Where and when, and what comes next.">You're in. See you Thu 6pm at Kits pool steps. I'll check in the day before.</p>
+            <p class="label at">Wed 11 Nov · 6:00 pm</p>
+            <p class="bubble ov" data-why="The reminder is a question, so a no is easy to say.">Still on for tomorrow 6pm, 5k + coffee? Meet at Kits pool steps.</p>
+            <p class="bubble me">yep, see you there</p>
+          </div>
+        </div>
+        <div data-for="no" hidden>
+          <div class="chat" style="padding:0;background:none">
+            <p class="bubble ov" data-why="No guilt, and no second ask.">No worries. I'll keep looking.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="scene">
+      <p class="label">2 · You ask, and nothing's ready</p>
+      <h2>It says when you'll hear.</h2>
+      <p class="small">New plans wait for a person, who checks twice a day. The first reply names the time.</p>
+      <div class="chat">
+        <p class="label at">Mon 9 Nov · 10:20 am</p>
+        <p class="bubble me">any beginner pottery this month?</p>
+        <p class="bubble ov" data-why="Says when, not just 'on it'.">Nothing ready to send yet. I'm checking a few, and you'll hear from me by 5pm today.</p>
+        <p class="label at">4:40 pm</p>
+        <p class="bubble ov" data-why="The reason is the member's own words.">Sat 10am, wheel-throwing for beginners at a studio in Mount Pleasant, $45. You said beginner pottery. Want in? <u>overlap.example/p/m3q8</u></p>
+        <p class="bubble me">bit pricey for me</p>
+        <p class="bubble ov" data-why="A clear reply about yourself applies at once.">Got it. I'll look for cheaper ones.</p>
+      </div>
+    </section>
+
+    <section class="scene">
+      <p class="label">3 · It texts first</p>
+      <h2>The Tuesday pass.</h2>
+      <p class="small">Unasked, so it names overlap and says how to stop. It may say how many are in, never who.</p>
+      <div class="chat">
+        <p class="label at">Tue 10 Nov · 6:02 pm</p>
+        <p class="bubble ov" data-why="Unasked: starts with overlap, ends with STOP. The count shows at 3 or more.">overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. 4 are in. Want in? <u>overlap.example/p/k7x2</u> Reply STOP to stop.</p>
+        <p class="label at">Sam taps "I'm in" on the pass page</p>
+        <p class="bubble ov" data-why="The tap is the answer. This text is how a forwarded link gets caught.">You're in for Thu 6pm at Kits pool steps. Not you, or changed your mind? Just reply.</p>
+      </div>
+    </section>
+
+    <section class="scene">
+      <p class="label">4 · Something private</p>
+      <h2>The text stays neutral.</h2>
+      <p class="small">This member said they've been sober for a year. The hike is called "Sober Summits". Neither is in the text; both are on the pass page.</p>
+      <div class="chat">
+        <p class="label at">Tue 10 Nov · 6:03 pm</p>
+        <p class="bubble ov" data-why="Safe on a lock screen. The full reason is one tap away.">overlap: Sat 10am, an easy group hike at Lynn Canyon. It fits what you told me you're looking for. Want in? <u>overlap.example/p/h4d9</u> Reply STOP to stop.</p>
+        <p class="bubble me">oh nice, yes</p>
+        <p class="bubble ov" data-why="Still nothing private.">You're in. See you Sat 10am at the Lynn Canyon cafe. I'll check in the day before.</p>
+      </div>
+    </section>
+
+    <section class="scene">
+      <p class="label">5 · You've gone quiet</p>
+      <h2>It asks once, then waits.</h2>
+      <p class="small">After three unasked passes with no answer, the passes pause. You can still text it any time.</p>
+      <div class="chat">
+        <p class="label at">Tue 1 Dec · 6:00 pm</p>
+        <p class="bubble ov" data-why="Unasked, so it carries both lines. Sent once.">overlap: Still want these? You haven't answered the last three, so I'll pause until you say. Reply STOP to stop.</p>
+        <p class="label at">Thu 3 Dec · 8:15 am</p>
+        <p class="bubble me">yes! just been busy</p>
+        <p class="label at">9:00 am</p>
+        <p class="bubble ov" data-why="Any reply starts them again. It waited for 9 am.">Good to hear. Back on Tuesday.</p>
+      </div>
+    </section>
+
+    <section class="scene">
+      <p class="label">6 · Stopping, and other languages</p>
+      <h2>Out is one text.</h2>
+      <p class="small">STOP works, and so does saying it your own way. v1 answers in English only.</p>
+      <div class="chat">
+        <p class="label at">Any time</p>
+        <p class="bubble me">please stop texting me</p>
+        <p class="bubble ov" data-why="The last text. Passes and reminders are cancelled.">Okay, I'll stop texting you. Text START if you ever want me back.</p>
+        <p class="label at">Another member</p>
+        <p class="bubble me">hola, hay algo este sabado?</p>
+        <p class="bubble ov" data-why="Says so plainly, and says what to do.">Sorry, I only work in English for now. Text me in English and I'll look.</p>
+      </div>
+    </section>
+
+  </div>
+</div>
+</main>
+
+<footer><div class="in">overlap · design draft · the pass page these links open is round 4</div></footer>
+
+<script>
+// Counts each of overlap's texts and writes the count and its rule underneath.
+// 160 plain characters fit one segment; longer texts split into 153-character parts.
+document.querySelectorAll(".bubble.ov").forEach(function (b) {
+  var t = b.textContent.trim(), n = t.length, plain = /^[\x20-\x7E]*$/.test(t);
+  var seg = n <= 160 ? 1 : Math.ceil(n / 153), p = document.createElement("p");
+  p.className = "why" + (plain && seg <= 2 ? "" : " over");
+  var c = document.createElement("b");
+  c.textContent = n + " characters · " + seg + (seg === 1 ? " segment" : " segments") + (plain ? "" : " · NOT PLAIN");
+  p.append(c, " · " + b.dataset.why);
+  b.after(p);
+});
+// Pick Sam's answer in the first thread.
+document.querySelectorAll(".pick button").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var chat = btn.closest(".chat");
+    chat.querySelectorAll(".pick button").forEach(function (o) { o.setAttribute("aria-pressed", o === btn); });
+    chat.querySelectorAll("[data-for]").forEach(function (d) { d.hidden = d.dataset.for !== btn.dataset.a; });
+  });
+});
+</script>
