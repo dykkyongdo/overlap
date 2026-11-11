@@ -184,6 +184,16 @@ What this step teaches:
 | `update_preferences(note)` | Saves what the member wants more or less of | Rewrites the profile summary in the Durable Object, and a short version to `people.about` for matching |
 | `reply(text, needs_review?)` | Texts the member back | Plain characters; `needs_review` is forced on for anything about another person ([0020](../decisions/0020-reply-handling.md)) |
 
+**Carried from the review of the inbound webhook** ([PR #29](https://github.com/dykkyongdo/overlap/pull/29), 2026-11-11). Two findings were right and are built with the turn (M3, iteration 5), not in the webhook:
+
+1. **A stopped member's text must not act.** Today the webhook finds the person by phone only, so a text from a `stopped` or `paused` member is stored and handed to their object like any other. That is harmless while the object only appends to its inbox, and wrong as soon as the turn exists: a member who sent STOP and then answers "yes" to an old pass would have it applied.
+   - **The rule:** the webhook stays simple (store, hand over). The turn reads `people.status` first. For a `stopped` member, only a start word (`START`, `UNSTOP`) does anything: it sets them back to `active`. Any other text is stored, nothing is signalled and nothing is sent.
+   - **Why in the turn, not the webhook:** reading a reply in the webhook would put behaviour in two places. The turn already reads every reply.
+   - **This adds to "Stopping" above:** START is the one exception to "a stopped member gets nothing". It mirrors the carrier opt-in keywords ([0023](../decisions/0023-texting-in-canada.md)); the exact list hasn't been re-read at Twilio's docs. [?]
+   - **Done when:** a test covers a stopped member answering "yes" to a sent pass (no signal, no text) and a stopped member sending START (back to `active`).
+   - **Still to settle:** what a `paused` member's "yes" does (decision [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) pauses after three ignored passes).
+2. **The inbox table is made once.** `deliver` runs `create table if not exists inbox` on every text. It is correct and cheap, but the alarm and the turn need the same table, so it moves to the object's constructor. The object's SQLite calls are synchronous, so the constructor may not need `blockConcurrencyWhile`; check Cloudflare's docs before relying on that. [?]
+
 ## 7. Milestones
 
 Each milestone is one branch and one PR, which you write. Each teaches something specific.

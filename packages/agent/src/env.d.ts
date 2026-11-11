@@ -1,0 +1,5 @@
+// Secrets aren't in wrangler.jsonc, so `wrangler types` can't see them. They live in .dev.vars
+// locally and in wrangler secrets in production; declared here so the generated Env stays as is.
+interface Env {
+  TWILIO_AUTH_TOKEN?: string;
+}
