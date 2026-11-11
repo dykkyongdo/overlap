@@ -1,6 +1,6 @@
 # 0003 design: what a member sees, step by step
 
-- **Status:** Proposed build plan. Nothing here is built. Rounds 0 and 1 are settled.
+- **Status:** Proposed build plan. Nothing here is built. Rounds 0 to 2 are settled; round 3 is waiting for the owner's reaction.
 - **Date:** 2026-11-10
 - **Builds on:** Accepted decisions [0002](../decisions/0002-audience-and-v1-scope.md) (who it's for), [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS and web, no native app in v1), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0018](../decisions/0018-safety-before-launch.md), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), [0023](../decisions/0023-texting-in-canada.md), [0024](../decisions/0024-introductions-both-say-yes.md). The stories come from [design 0001](0001-ask-get-a-pass-go.md) (Sam's run) and [design 0002](0002-find-coordinate-book.md) (Sam and Priya).
 - **Labels:** **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
@@ -18,8 +18,8 @@ This doc designs every surface a member sees in v1, one step per round. It chang
 | --- | --- | --- | --- |
 | 0 | Pick the look | [`00-directions.html`](mockups/00-directions.html) | Settled: the mix ([0027](../decisions/0027-visual-direction.md), Proposed) |
 | 1 | Landing | [`01-landing.html`](mockups/01-landing.html) | Settled 2026-11-11 |
-| 2 | Sign-up | | Not started |
-| 3 | The texts | | Not started |
+| 2 | Sign-up | [`02-sign-up.html`](mockups/02-sign-up.html) | Settled 2026-11-11 |
+| 3 | The texts | [`03-texts.html`](mockups/03-texts.html) | Drawn, waiting for the owner |
 | 4 | The pass page | | Not started |
 | 5 | Going together | | Not started |
 | 6 | Hosting | | Not started |
@@ -126,5 +126,105 @@ Two smaller changes: buttons are rounded rectangles, between the ticket's pills 
 3. **What the button does before launch.** There's no texting number and no members yet. *Recommended: real sign-up, ending with "you'll hear from me when Vancouver opens"*, not a separate waitlist form. One flow to build, and the people who sign up are the pilot. Round 2 draws whichever is chosen.
 4. **"Two texts a week at most."** The rule is 2 *passes* in 7 days, and answers to a member's own question don't count ([0022](../decisions/0022-find-events-and-stay-in-the-chat.md)). *Recommended: keep "two passes a week at most" in the rules section, and change the hero's small line to "It texts first twice a week at most."* The hero line as drawn is slightly wrong.
 5. **Is the page too long?** Seven sections. *Recommended: keep all seven for now* and cut after someone outside has read it. First candidate to go: "What it finds", which the hero already implies.
+
+## Round 2: sign-up
+
+**What it's for.** Turn "what are you into?" into a member overlap can text: their words, when they're free, whether they want people as well as plans, their hard limits, a number, and the two consents the law and the safety decision ask for.
+
+**Where to see it.** [`mockups/02-sign-up.html`](mockups/02-sign-up.html) (the page itself; the form works and nothing is sent), and the frames named "Round 2 / …" in the [Figma file](https://www.figma.com/design/CooSjatjUTXRVy9vfliH62?node-id=16-2).
+
+**The page.** One page, five questions, with "Your agent's notes" filling in beside them (below them on a phone). It keeps the MVP's "Meet your agent" idea and drops its interest chips: the member's own words come first.
+
+| # | Question | Answer | Where it comes from |
+| --- | --- | --- | --- |
+| 1 | What are you into? | Free text, carried over from the landing page's sentence | [0002](../decisions/0002-audience-and-v1-scope.md), [0006](../decisions/0006-one-pass-for-everything.md): the reason is built from these words |
+| 2 | When are you usually free? | Four chips, any number | MVP sign-up |
+| 3 | I'll look for plans and groups. Want people too? | "Someone to go with" and "An introduction", each on or off. If either is on: who they're happy to be paired with, and an optional "And you?" | [0024](../decisions/0024-introductions-both-say-yes.md); [0030](../decisions/0030-sensitive-words-and-hard-limits.md): the question is optional, asked only when pairing is on, and the page says what skipping it means |
+| 4 | Anything I should never send you? | Hard limits: how far, plans with drinks, what it costs | [0030](../decisions/0030-sensitive-words-and-hard-limits.md), including "a tight limit means you may hear from me less often" |
+| 5 | What should I call you, and where do I text you? | First name, mobile number, two boxes: "I'm 18 or older" and the consent to be texted. Neither is ticked for the member | [0018](../decisions/0018-safety-before-launch.md), [0023](../decisions/0023-texting-in-canada.md); "I only text in English" from [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) |
+
+**The consent wording, as recorded with the member ([0023](../decisions/0023-texting-in-canada.md)).** "Text me at this number. overlap will send me passes, two a week at most, and answers when I text it. Message and data rates may apply. I can reply STOP at any time." A lawyer hasn't read it. [?]
+
+**After the button: two texts.** The page changes to "Check your phone, Sam" with the thread and what happens next.
+
+| Text | Words | Length |
+| --- | --- | --- |
+| Confirm | `overlap: Hi Sam, this is your agent. Reply YES to confirm this is your number. Reply STOP to stop.` | 98 plain characters, one segment [V] counted |
+| Welcome, before launch | `You're in, Sam. Vancouver isn't open yet. I'll text you the day it is. After that, passes come Tuesdays around 6pm, two a week at most. Text me any time.` | 153 plain characters, one segment [V] counted |
+
+The welcome says when passes come (Tuesday at about 6 pm, [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)) and carries no stop line, because it answers the member's own YES ([0023](../decisions/0023-texting-in-canada.md)).
+
+**Checked.**
+
+- The page in headless Chrome at 390 and 1280 wide, both screens. [V]
+- The script end to end: fill the form, submit, reply YES; the notes and the name follow. [V]
+- Not checked: a real phone, keyboard order, a screen reader. [?]
+- The Figma frames were imported before one fix (the rule above each question ran through its label) and the two phone frames came in 1280 wide. Figma's tool limit for the plan was reached, so they are not yet corrected or looked at. The HTML is the reference.
+
+**Placeholders.** The limit values (5 km, $20, $50) and the four time slots are first guesses [I]. "Terms" and "Privacy page" lead nowhere yet.
+
+**Settled (2026-11-11).** The owner looked at each question beside its screenshot and said it looks good, so all five stand as drawn and recommended.
+
+1. **How is the number confirmed?** *Recommended: reply YES to the first text* (drawn). It proves the number is theirs and gives consent a second record from the phone itself, with no code screen to build. The cost is one more step, and some people won't reply. The alternatives are a 6-digit code typed into the page, or no check, which lets anyone sign up someone else's number.
+2. **Which pairing limits are offered?** [0030](../decisions/0030-sensitive-words-and-hard-limits.md) gives "women only" as the example. *Recommended: Anyone, Women only, Men only,* with the optional "And you?" offering Woman, Man, Non-binary, Rather not say (drawn). A non-binary member can then only be paired with "Anyone". The alternative is "Women only" as the single limit, which is simpler and covers the safety case the decision was written for.
+3. **Are limits asked at sign-up or later?** *Recommended: at sign-up, with defaults already chosen* (drawn), as 0030 says. It makes the page longer. The alternative is to ask only question 3 here and take the rest by text when they first matter.
+4. **Chips for interests?** *Recommended: no, words only* (drawn). The reason sentence needs the member's words, and chips invite a tap instead of a sentence. The cost is a blank box for people who don't know what to write; the hint under it is the only help.
+5. **Do the people who sign up before launch get anything before Vancouver opens?** *Recommended: nothing* (drawn): one text the day it opens. Calm, and it promises nothing we may not keep.
+
+**Found while drawing.** The landing page's sample conversation still says "On it. I'll text you when I find something that fits." [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) changes that first reply to one that says when. Round 3 (the texts) settles the new words and the landing page takes them.
+
+## Round 3: the texts
+
+**What it's for.** Settle the words of every text a member gets between asking and stopping. Texts arrive in the member's own Messages app, so there is no screen to design: the words are the design.
+
+**Where to see it.** [`mockups/03-texts.html`](mockups/03-texts.html): six short threads. Under each of overlap's texts the page counts its length and names the rule it follows. In the first thread you can pick Sam's answer. **Not in Figma yet:** the Figma tool limit on the Starter plan was still reached on 2026-11-11.
+
+**The six threads.**
+
+| # | Thread | What it shows | Where it comes from |
+| --- | --- | --- | --- |
+| 1 | You ask, and something's ready | The option goes out at once; yes; the day-before reminder as a question; or "not this week" | [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) item 2; design 0001 §8; [0025](../decisions/0025-the-number-that-matters.md) |
+| 2 | You ask, and nothing's ready | The first reply says when ("by 5pm today"); the option later; "bit pricey" changes what they hear | [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) item 3; [0020](../decisions/0020-reply-handling.md) |
+| 3 | It texts first | The Tuesday pass: names overlap, says how to stop, "4 are in"; then the text after a tap on the pass page | [0023](../decisions/0023-texting-in-canada.md), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md), [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) items 1 and 3 |
+| 4 | Something private | A sober member, a hike called "Sober Summits": neither is in the text | [0030](../decisions/0030-sensitive-words-and-hard-limits.md) |
+| 5 | You've gone quiet | "Still want these?" once after three unanswered; any reply starts them again | [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) item 2 |
+| 6 | Stopping, and other languages | "please stop texting me"; a text in Spanish | [0023](../decisions/0023-texting-in-canada.md), [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) item 4 |
+
+**The texts.** All plain characters, all one segment. [V] counted by the page's script in Chrome.
+
+| Text | Words | Characters |
+| --- | --- | --- |
+| Option, asked for | `Found one. Thu 6pm, 5k + coffee at Kits Beach, an easy pace. Want in? overlap.example/p/k7x2` | 92 |
+| You're in | `You're in. See you Thu 6pm at Kits pool steps. I'll check in the day before.` | 76 |
+| Reminder | `Still on for tomorrow 6pm, 5k + coffee? Meet at Kits pool steps.` | 64 |
+| No | `No worries. I'll keep looking.` | 30 |
+| First reply, nothing ready | `Nothing ready to send yet. I'm checking a few, and you'll hear from me by 5pm today.` | 84 |
+| Option, later | `Sat 10am, wheel-throwing for beginners at a studio in Mount Pleasant, $45. You said beginner pottery. Want in? overlap.example/p/m3q8` | 133 |
+| A changed preference | `Got it. I'll look for cheaper ones.` | 35 |
+| Unasked pass, with a count | `overlap: Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. 4 are in. Want in? overlap.example/p/k7x2 Reply STOP to stop.` | 152 |
+| After a tap on the pass page | `You're in for Thu 6pm at Kits pool steps. Not you, or changed your mind? Just reply.` | 84 |
+| Unasked pass, sensitive reason | `overlap: Sat 10am, an easy group hike at Lynn Canyon. It fits what you told me you're looking for. Want in? overlap.example/p/h4d9 Reply STOP to stop.` | 150 |
+| Still want these? | `overlap: Still want these? You haven't answered the last three, so I'll pause until you say. Reply STOP to stop.` | 112 |
+| Passes back on | `Good to hear. Back on Tuesday.` | 30 |
+| Stopped | `Okay, I'll stop texting you. Text START if you ever want me back.` | 65 |
+| Another language | `Sorry, I only work in English for now. Text me in English and I'll look.` | 72 |
+
+**Not in this round.** The texts of a relayed thread and introductions (round 5), hosting (round 6), "How was it?" and the "felt unsafe" reply (round 7).
+
+**Checked.**
+
+- The page in headless Chrome at 390 and 1280 wide. [V]
+- Every text is plain characters and one segment. [V]
+- Not checked: picking Sam's other answer by hand, a real phone, a screen reader. [?]
+
+**Open questions for the owner.** Each is drawn as recommended.
+
+1. **The closing line on an unasked text.** [0023](../decisions/0023-texting-in-canada.md) gives "such as `overlap. STOP to stop texts`" at the end. *Recommended: `overlap:` at the start and `Reply STOP to stop.` at the end* (drawn, and the same as rounds 0 to 2). The name comes first, where a lock screen shows it. It costs about 9 characters more.
+2. **When does the person approving look?** 0029 says twice a day and names no times. The first reply promises one. *Recommended: noon and 5 pm,* so a morning question is answered by lunch and an afternoon one by 5 pm. The alternative is 9 am and 5 pm, which is easier on the owner and slower for the member.
+3. **What does "a tap is the answer" mean?** [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) says a tap on the pass link is the member's answer. *Drawn as: tapping "I'm in" on the pass page,* not merely opening the link, because opening a link to read it shouldn't sign anyone up. If the decision meant opening the link, thread 3 changes.
+4. **How does the count read?** *Recommended: "4 are in."* (drawn). "4 from overlap are in", the decision's example, is clearer but pushes this pass to 166 characters and a second segment.
+5. **Does the landing page's sample conversation change?** *Recommended: yes,* to thread 1's words ("Found one. …"), since "On it. I'll text you when I find something that fits" no longer matches 0029. Not changed yet.
+
+**Found while drawing.** The comment at the top of `packages/shared/src/copy.ts` still says how to stop is said once and never "in every text", and `passOffer` has no `overlap:` or stop line. [0023](../decisions/0023-texting-in-canada.md) replaced that. The code follows when these words are settled.
 
 **Ships as:** to be set once the build slices for `packages/web` are known.

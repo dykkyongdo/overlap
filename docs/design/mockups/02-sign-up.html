@@ -1,0 +1,353 @@
+<title>overlap sign-up</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Instrument+Sans:wght@400..700&family=Overpass+Mono:wght@400..600&display=swap">
+<style>
+/* Round 2 of docs/design/0003-member-journey.md: sign-up, in the mix look (decision 0027, Proposed).
+   One page, five questions, the agent's notes filling in beside them, then the first two texts.
+   Layout: one column on a phone (questions, notes, the last question). From 900px the notes sit
+   in a second column and stay in view (second <style>, below).
+   Nothing is sent anywhere: the script only fills the notes and swaps to the "done" screen. */
+:root {
+  --fog: #f6f5f1; --ink: #1f1e1c; --stone: #5e5c58; --line: #e4e1da; --soft: #eceae4; --white: #ffffff;
+  --harbour: #2f6b8a; --ochre: #c4852b; --plum: #76598a; --alert: #a23b2a;
+  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --body: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --mono: "Overpass Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; background: var(--fog); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--ink) }
+.in { max-width: 1120px; margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)) }
+h1, h2, h3, p, ol, ul, dl, dd, fieldset, legend { margin: 0; padding: 0 }
+fieldset { border: 0; min-width: 0 }
+ol, ul { list-style: none }
+a { color: inherit; text-underline-offset: 4px }
+:focus-visible { outline: 3px solid var(--harbour); outline-offset: 3px }
+
+.label { font-family: var(--mono); font-size: 11.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--stone) }
+h1, h2 { font-family: var(--display); font-weight: 800; letter-spacing: -0.03em; text-wrap: balance }
+h1 { font-size: clamp(40px, 9.5vw, 64px); line-height: 0.98 }
+h2 { font-size: clamp(25px, 5.6vw, 32px); line-height: 1.05 }
+h3 { font-family: var(--display); font-weight: 700; font-size: 20px; line-height: 1.15; letter-spacing: -0.015em }
+.lede { font-size: 18px; color: var(--stone); max-width: 34em }
+.small { font-size: 14px; color: var(--stone) }
+.stack { display: grid; gap: 14px; align-content: start; min-width: 0 }
+
+.btn { min-height: 52px; display: inline-flex; align-items: center; justify-content: center; padding: 0 24px; border-radius: 14px; border: 0; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; background: var(--ink); color: var(--fog); transition: transform 0.15s }
+.btn:active { transform: scale(0.97) }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none } }
+
+.draft { background: var(--ink); color: var(--fog); font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; padding-block: 8px }
+.site { padding-block: 18px }
+.site .in { display: flex; justify-content: space-between; align-items: center; gap: 16px }
+.logo { font-family: var(--display); font-weight: 700; font-size: 22px; text-decoration: none; letter-spacing: -0.02em }
+.site .small { text-decoration: none }
+
+main { padding-block: 20px 64px }
+.top { display: grid; gap: 12px; margin-bottom: 36px }
+.join { display: grid; gap: 36px }
+.qs { display: grid; gap: 40px }
+/* the rule sits on the label, not the fieldset: a fieldset's own top border is drawn through its legend */
+.q { display: grid; gap: 14px }
+.q > .label { display: block; width: 100%; padding-top: 16px; border-top: 2px solid var(--ink) }
+.q > legend.label { padding-bottom: 14px }
+.q > .small { max-width: 36em }
+.sub { display: grid; gap: 10px }
+.box { background: var(--soft); border-radius: 18px; padding: 18px; display: grid; gap: 18px }
+
+textarea, input[type="text"], input[type="tel"] { width: 100%; font: inherit; color: var(--ink); background: var(--white); border: 0; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); padding: 14px 16px }
+textarea { min-height: 120px; resize: vertical; font-family: var(--display); font-weight: 600; font-size: 20px; line-height: 1.3; letter-spacing: -0.01em }
+textarea:focus-visible, input:focus-visible { outline-offset: 0 }
+.field { display: grid; gap: 6px }
+.field span { font-weight: 600; font-size: 15px }
+.two { display: grid; gap: 14px }
+
+/* chips: a real checkbox or radio fills each one, so they work with a keyboard */
+.chips { display: flex; flex-wrap: wrap; gap: 8px }
+.chip { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 14px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; font-size: 15px }
+.chip input, .opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.chip:has(input:checked), .chip.on { background: var(--ink); color: var(--fog); box-shadow: none }
+.chip:has(input:focus-visible), .opt:has(input:focus-visible) { outline: 3px solid var(--harbour); outline-offset: 3px }
+
+/* the two "people" choices: bigger, with a line of explanation */
+.opts { display: grid; gap: 10px }
+.opt { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 4px 12px; padding: 16px; border-radius: 18px; background: var(--white); box-shadow: inset 0 0 0 1px var(--line) }
+.opt i { grid-row: span 2; width: 22px; height: 22px; margin-top: 2px; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--ink) }
+.opt b { font-family: var(--display); font-size: 19px; line-height: 1.2; letter-spacing: -0.015em }
+.opt span { color: var(--stone); font-size: 15px }
+.opt:has(input:checked), .opt.on { box-shadow: inset 0 0 0 2px var(--ink) }
+.opt:has(input:checked) i, .opt.on i { background: var(--ink) }
+
+/* consent: two plain checkboxes, neither ticked for you */
+.ticks { display: grid; gap: 12px }
+.tick { display: grid; grid-template-columns: 24px 1fr; gap: 12px; align-items: start; font-size: 15px }
+.tick input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ink) }
+.err { color: var(--alert); font-weight: 600 }
+
+/* the agent's notes */
+.notes { background: var(--soft); border-radius: 28px; padding: 22px; display: grid; gap: 14px; align-content: start }
+.notes dl { display: grid }
+.notes dl div { display: grid; grid-template-columns: 76px 1fr; gap: 10px; padding-block: 11px; border-top: 1px solid var(--line) }
+.notes dl div:first-child { border-top: 2px solid var(--ink) }
+.notes dt { padding-top: 3px }
+.notes dd { font-weight: 600; line-height: 1.3; overflow-wrap: anywhere }
+.notes dd.empty { font-weight: 400; color: var(--stone) }
+
+/* done */
+.done { display: grid; gap: 40px }
+.done:focus { outline: none }
+.chat { background: var(--soft); border-radius: 28px; padding: 22px; display: grid; gap: 9px; align-content: start; width: 100%; max-width: 420px }
+.chat .bar { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line) }
+.chat .bar .logo { font-size: 18px }
+.bubble { max-width: 86%; padding: 10px 15px; border-radius: 14px; overflow-wrap: anywhere }
+.bubble.me { justify-self: end; background: var(--harbour); color: var(--white); border-bottom-right-radius: 4px }
+.bubble.ov { justify-self: start; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); border-bottom-left-radius: 4px }
+.chat .label { text-align: center; margin-top: 2px }
+.chat .btn { justify-self: end; min-height: 44px; background: var(--harbour); color: var(--white) }
+.stops { position: relative; display: grid; gap: 26px }
+.stops::before { content: ""; position: absolute; left: 9px; top: 10px; bottom: 10px; width: 2px; background: var(--ink) }
+.stops li { position: relative; padding-left: 40px; display: grid; gap: 4px }
+.stops li::before { content: ""; position: absolute; left: 0; top: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--harbour) }
+.stops li:nth-child(2)::before { background: var(--ochre) }
+.stops li:nth-child(3)::before { background: var(--plum) }
+.stops p:last-child { color: var(--stone) }
+.undo { font: inherit; background: none; border: 0; padding: 0; color: var(--stone); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; justify-self: start }
+
+footer { border-top: 1px solid var(--line); padding-block: 28px 40px; font-size: 14px; color: var(--stone) }
+footer .in { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px }
+</style>
+<!--wide-->
+<style media="(min-width: 900px)">
+body { font-size: 17px }
+main { padding-block: 32px 96px }
+.top { margin-bottom: 56px }
+.join { grid-template-columns: minmax(0, 1fr) 380px; gap: 40px 64px; align-items: start }
+.qs, .last { grid-column: 1 }
+.notes { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 24px }
+.two { grid-template-columns: 1fr 1fr }
+.opts { grid-template-columns: 1fr 1fr }
+.done { grid-template-columns: 1fr 1fr; gap: 64px; align-items: start }
+.done .top { grid-column: 1 / -1; margin-bottom: 0 }
+</style>
+<!--/wide-->
+
+<div class="draft"><div class="in">Design draft, round 2. Nothing you type here is sent or saved.</div></div>
+
+<header class="site">
+  <div class="in">
+    <a class="logo" href="#top">overlap</a>
+    <a class="small" href="#top">Vancouver · by text</a>
+  </div>
+</header>
+
+<main id="top">
+<div class="in">
+
+  <form class="join" id="join" novalidate>
+    <div class="qs">
+      <div class="top">
+        <p class="label">Sign up · about two minutes</p>
+        <h1>Meet your agent.</h1>
+        <p class="lede">Five questions. Say it the way you'd say it to a friend. You can change any of it later by text.</p>
+      </div>
+
+      <div class="q">
+        <p class="label">1 of 5 · In your words</p>
+        <h2><label for="words">What are you into?</label></h2>
+        <textarea id="words" name="words" aria-describedby="words-hint">easy evening runs, board games, anything with a view</textarea>
+        <p class="small" id="words-hint">What you like, what you'd like to try, the kind of people you'd click with. The more you say, the better the fit.</p>
+      </div>
+
+      <fieldset class="q">
+        <legend class="label">2 of 5 · When</legend>
+        <h2>When are you usually free?</h2>
+        <div class="chips">
+          <label class="chip"><input type="checkbox" name="free" value="Weekday mornings">Weekday mornings</label>
+          <label class="chip"><input type="checkbox" name="free" value="Weekday evenings" checked>Weekday evenings</label>
+          <label class="chip"><input type="checkbox" name="free" value="Weekend days" checked>Weekend days</label>
+          <label class="chip"><input type="checkbox" name="free" value="Weekend evenings">Weekend evenings</label>
+        </div>
+      </fieldset>
+
+      <fieldset class="q">
+        <legend class="label">3 of 5 · People</legend>
+        <h2>I'll look for plans and groups. Want people too?</h2>
+        <div class="opts">
+          <label class="opt"><input type="checkbox" name="people" value="Someone to go with" checked><i></i><b>Someone to go with</b><span>Another member who's new to the plan, so nobody walks in alone.</span></label>
+          <label class="opt"><input type="checkbox" name="people" value="Introductions"><i></i><b>An introduction</b><span>One person worth meeting. Neither of you gets a name until you've both said yes.</span></label>
+        </div>
+        <div class="box" id="who">
+          <fieldset class="sub">
+            <legend class="label">Who are you happy to be paired with?</legend>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="with" value="Anyone" checked>Anyone</label>
+              <label class="chip"><input type="radio" name="with" value="Women only">Women only</label>
+              <label class="chip"><input type="radio" name="with" value="Men only">Men only</label>
+            </div>
+          </fieldset>
+          <fieldset class="sub">
+            <legend class="label">And you? Optional</legend>
+            <div class="chips">
+              <label class="chip"><input type="radio" name="me" value="Woman">Woman</label>
+              <label class="chip"><input type="radio" name="me" value="Man">Man</label>
+              <label class="chip"><input type="radio" name="me" value="Non-binary">Non-binary</label>
+              <label class="chip"><input type="radio" name="me" value="" checked>Rather not say</label>
+            </div>
+            <p class="small">I only use this to keep limits like "women only". If you'd rather not say, I won't pair you with anyone who has set one. Nobody else sees your answer.</p>
+          </fieldset>
+        </div>
+      </fieldset>
+
+      <fieldset class="q">
+        <legend class="label">4 of 5 · Limits</legend>
+        <h2>Anything I should never send you?</h2>
+        <p class="small">These are hard limits: I can't get round them, and nobody else sees them. A tight limit means you may hear from me less often.</p>
+        <fieldset class="sub">
+          <legend class="label">How far</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="far" value="Close to home">Close to home, about 5 km</label>
+            <label class="chip"><input type="radio" name="far" value="Anywhere in Vancouver" checked>Anywhere in Vancouver</label>
+            <label class="chip"><input type="radio" name="far" value="Metro Vancouver">Metro Vancouver</label>
+          </div>
+        </fieldset>
+        <fieldset class="sub">
+          <legend class="label">Plans with drinks</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="drinks" value="" checked>Fine with me</label>
+            <label class="chip"><input type="radio" name="drinks" value="No alcohol">No alcohol</label>
+          </div>
+        </fieldset>
+        <fieldset class="sub">
+          <legend class="label">What it costs</legend>
+          <div class="chips">
+            <label class="chip"><input type="radio" name="cost" value="Free only">Free only</label>
+            <label class="chip"><input type="radio" name="cost" value="Up to $20" checked>Up to $20</label>
+            <label class="chip"><input type="radio" name="cost" value="Up to $50">Up to $50</label>
+            <label class="chip"><input type="radio" name="cost" value="">Any price</label>
+          </div>
+        </fieldset>
+      </fieldset>
+    </div>
+
+    <aside class="notes" aria-label="Your agent's notes" aria-live="polite">
+      <div class="stack" style="gap:4px">
+        <h3>Your agent's notes</h3>
+        <p class="small">This is all I keep. It fills in as you answer.</p>
+      </div>
+      <dl>
+        <div><dt class="label">Into</dt><dd id="n-words">easy evening runs, board games, anything with a view</dd></div>
+        <div><dt class="label">Free</dt><dd id="n-free">Weekday evenings, weekend days</dd></div>
+        <div><dt class="label">People</dt><dd id="n-people">Someone to go with · paired with anyone</dd></div>
+        <div><dt class="label">Limits</dt><dd id="n-limits">Anywhere in Vancouver · up to $20</dd></div>
+        <div><dt class="label">City</dt><dd>Vancouver</dd></div>
+      </dl>
+      <p class="small">Hosts and other members never see these notes.</p>
+    </aside>
+
+    <div class="last">
+      <fieldset class="q">
+        <legend class="label">5 of 5 · You</legend>
+        <h2>What should I call you, and where do I text you?</h2>
+        <div class="two">
+          <label class="field"><span>First name</span><input type="text" name="name" id="name" autocomplete="given-name" placeholder="Sam"></label>
+          <label class="field"><span>Mobile number</span><input type="tel" name="phone" id="phone" autocomplete="tel" inputmode="tel" placeholder="604 555 0142"></label>
+        </div>
+        <p class="small">Vancouver is the only city for now, and I only text in English.</p>
+        <div class="ticks">
+          <label class="tick"><input type="checkbox" id="adult"><span>I'm 18 or older.</span></label>
+          <label class="tick"><input type="checkbox" id="consent"><span>Text me at this number. overlap will send me passes, two a week at most, and answers when I text it. Message and data rates may apply. I can reply STOP at any time.</span></label>
+        </div>
+        <p class="err" id="err" role="alert" hidden></p>
+        <div><button class="btn" type="submit">Send to my agent</button></div>
+        <p class="small">By signing up you agree to the <a href="#top">Terms</a> and the <a href="#top">Privacy page</a>.</p>
+      </fieldset>
+    </div>
+  </form>
+
+  <section class="done" id="done" hidden tabindex="-1">
+    <div class="top">
+      <p class="label">One text to go</p>
+      <h1>Check your phone, <span class="who">Sam</span>.</h1>
+      <p class="lede">I've just texted you. Reply YES and you're in. That's how I know the number is yours.</p>
+    </div>
+    <div class="stack">
+      <div class="chat" aria-label="Your first texts from overlap">
+        <div class="bar"><span class="logo">overlap</span><span class="small">Now</span></div>
+        <p class="bubble ov">overlap: Hi <span class="who">Sam</span>, this is your agent. Reply YES to confirm this is your number. Reply STOP to stop.</p>
+        <button type="button" class="btn" id="yes">Reply YES</button>
+        <p class="bubble me" id="said" hidden>YES</p>
+        <p class="bubble ov" id="welcome" hidden>You're in, <span class="who">Sam</span>. Vancouver isn't open yet. I'll text you the day it is. After that, passes come Tuesdays around 6pm, two a week at most. Text me any time.</p>
+      </div>
+      <p class="label">Two texts · one segment each</p>
+      <button type="button" class="undo" id="back">Back to the form</button>
+    </div>
+    <div class="stack">
+      <p class="label">What happens next</p>
+      <ol class="stops">
+        <li><h3>Now</h3><p>Reply YES. Until you do, I won't text this number again.</p></li>
+        <li><h3>When Vancouver opens</h3><p>I'll text you that day. Nothing before then.</p></li>
+        <li><h3>After that</h3><p>Passes on Tuesdays around 6 pm, two a week at most. Or text me any time and I'll answer.</p></li>
+      </ol>
+    </div>
+  </section>
+
+</div>
+</main>
+
+<footer>
+  <div class="in">
+    <span>overlap · Vancouver, Canada</span>
+    <nav aria-label="Footer"><a href="#top">Privacy</a><a href="#top">Terms</a></nav>
+  </div>
+</footer>
+
+<script>
+// Fills the agent's notes from the form, and plays the two screens. Nothing is sent anywhere.
+var form = document.getElementById("join"), done = document.getElementById("done");
+function picked(name) {
+  return Array.from(form.querySelectorAll('[name="' + name + '"]:checked')).map(function (i) { return i.value; }).filter(Boolean);
+}
+function note(id, text, empty) {
+  var el = document.getElementById(id);
+  el.textContent = text || empty;
+  el.classList.toggle("empty", !text);
+}
+function lower(s, i) { return i ? s.charAt(0).toLowerCase() + s.slice(1) : s; }
+function update() {
+  var people = picked("people");
+  document.getElementById("who").hidden = !people.length;
+  note("n-words", form.words.value.trim(), "A line or two helps a lot");
+  note("n-free", picked("free").map(lower).join(", "), "Not sure yet");
+  note("n-people", people.length ? people.concat("paired with " + lower(picked("with")[0], 1)).map(lower).join(" · ") : "", "Plans and groups only");
+  note("n-limits", picked("far").concat(picked("drinks"), picked("cost")).map(lower).join(" · "), "None");
+}
+form.addEventListener("input", update);
+update();
+
+form.addEventListener("submit", function (e) {
+  e.preventDefault();
+  var name = document.getElementById("name").value.trim(), err = document.getElementById("err"), miss =
+    !form.words.value.trim() ? ["Tell me a little about what you're into.", "words"] :
+    !name ? ["What should I call you?", "name"] :
+    form.phone.value.replace(/\D/g, "").length < 10 ? ["I need a mobile number with its area code.", "phone"] :
+    !document.getElementById("adult").checked ? ["overlap is for people 18 and over.", "adult"] :
+    !document.getElementById("consent").checked ? ["I can't text you without your say-so.", "consent"] : null;
+  err.hidden = !miss;
+  if (miss) { err.textContent = miss[0]; document.getElementById(miss[1]).focus(); return; }
+  document.querySelectorAll(".who").forEach(function (el) { el.textContent = name; });
+  show(true);
+});
+function show(isDone) {
+  form.hidden = isDone; done.hidden = !isDone;
+  if (isDone) { done.focus(); window.scrollTo(0, 0); }
+}
+function said(yes) {
+  document.getElementById("yes").hidden = yes;
+  document.getElementById("said").hidden = document.getElementById("welcome").hidden = !yes;
+}
+document.getElementById("yes").addEventListener("click", function () { said(true); });
+document.getElementById("back").addEventListener("click", function () { said(false); show(false); });
+</script>
