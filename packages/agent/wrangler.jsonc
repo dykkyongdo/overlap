@@ -1,0 +1,22 @@
+// The agent Worker: the Twilio webhook and one MemberAgent Durable Object per member
+// (design 0001, sections 3 and 6). `pnpm types` regenerates worker-configuration.d.ts from this file.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "overlap-agent",
+  "main": "src/index.ts",
+  // The newest date the pinned wrangler's runtime (workerd 1.20261023) supports.
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+  // One Durable Object per member, addressed by an id derived from their member id.
+  "durable_objects": {
+    "bindings": [{ "name": "MEMBER_AGENT", "class_name": "MemberAgent" }]
+  },
+  // Durable Object classes are declared once; SQLite gives each member its own database.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MemberAgent"] }],
+  // Temporal's HTTP API (research 13, section 1). Locally: temporal server start-dev --http-port 7243.
+  // TEMPORAL_API_KEY is a secret: .dev.vars locally, wrangler secret in production.
+  "vars": {
+    "TEMPORAL_URL": "http://localhost:7243",
+    "TEMPORAL_NAMESPACE": "default"
+  }
+}

@@ -1,0 +1,3 @@
+# Copy to .dev.vars for wrangler dev. Names only; values never get committed.
+# Optional locally: the dev server needs no key. Temporal Cloud takes it as a Bearer token.
+TEMPORAL_API_KEY=

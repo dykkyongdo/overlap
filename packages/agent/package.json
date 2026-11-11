@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "wrangler dev",
+    "types": "wrangler types",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
