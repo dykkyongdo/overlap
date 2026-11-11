@@ -59,11 +59,12 @@ export async function signalWorkflow(
 /**
  * Asks a workflow to cancel. The server answers 200 for one that already finished; one it can't
  * find (never started, or past retention) counts as done too, so stopping a member never fails.
+ * Any 404 is "can't find it" except a missing namespace, which is a wrong setting and must show.
  */
 export async function cancelWorkflow(env: TemporalEnv, workflowId: string): Promise<void> {
   const res = await post(env, `${encodeURIComponent(workflowId)}/cancel`, {});
   if (res.ok) return;
   const text = await res.text();
-  if (res.status === 404 && text.includes("errordetails.v1.NotFoundFailure")) return;
+  if (res.status === 404 && !text.includes("NamespaceNotFoundFailure")) return;
   throw new Error(`Temporal cancel failed: ${res.status} ${text}`);
 }

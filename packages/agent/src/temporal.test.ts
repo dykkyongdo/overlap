@@ -37,6 +37,9 @@ test("a start that already happened counts as success", async () => {
   respond(409, '{"code":6,"details":[{"@type":"...WorkflowExecutionAlreadyStartedFailure"}]}');
   const start = { workflowId: "pass-1", workflowType: "PassWorkflow", taskQueue: "q", args: [] };
   expect(await startWorkflow(env, start)).toBe(false);
+  // Strict on purpose: any other 409 throws, so a start that didn't happen is never read as done.
+  respond(409, '{"code":10,"message":"aborted"}');
+  await expect(startWorkflow(env, start)).rejects.toThrow("409");
 });
 
 test("signal posts its args to the signal's route, with the key only when set", async () => {
@@ -50,14 +53,24 @@ test("signal posts its args to the signal's route, with the key only when set", 
 });
 
 test("cancel ignores a workflow the server can't find", async () => {
-  const f = respond(404, '{"code":5,"details":[{"@type":"...errordetails.v1.NotFoundFailure"}]}');
+  // The dev server's own body for a missing workflow (2026-11-11).
+  const f = respond(
+    404,
+    '{"code":5,"message":"workflow not found for ID: pass-1","details":[{"@type":"type.googleapis.com/temporal.api.errordetails.v1.NotFoundFailure"}]}',
+  );
   await cancelWorkflow(env, "pass-1");
   expect(sent(f)).toMatchObject({ url: `${BASE}/pass-1/cancel`, body: {} });
+  // A 404 worded any other way is still "gone".
+  respond(404, "not found");
+  await cancelWorkflow(env, "pass-1");
 });
 
 test("any other error throws with its status and body", async () => {
   respond(500, "boom");
   await expect(signalWorkflow(env, "pass-1", "approve")).rejects.toThrow("500 boom");
-  respond(404, '{"details":[{"@type":"...errordetails.v1.NamespaceNotFoundFailure"}]}');
+  respond(
+    404,
+    '{"code":5,"message":"Namespace nope is not found.","details":[{"@type":"type.googleapis.com/temporal.api.errordetails.v1.NamespaceNotFoundFailure","namespace":"nope"}]}',
+  );
   await expect(cancelWorkflow(env, "pass-1")).rejects.toThrow("404");
 });
