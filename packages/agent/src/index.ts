@@ -5,28 +5,88 @@ import { DurableObject } from "cloudflare:workers";
 import postgres from "postgres";
 import { createDb } from "./db.ts";
 import { handle } from "./inbound.ts";
+import { cancelWorkflow, signalWorkflow } from "./temporal.ts";
+import { runTurn } from "./turn.ts";
 
-/** One per member (design 0001, section 6). Iteration 5 of M3 adds the turn. */
+/**
+ * One per member (design 0001, section 6). A text is only appended to the inbox; an alarm then
+ * runs one turn over every unread text. Cloudflare runs at most one alarm() at a time per object,
+ * so two turns never overlap and no "running" flag is needed.
+ */
 export class MemberAgent extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Before any call is let in, as Cloudflare's rules suggest for schema set-up.
+    ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec(`create table if not exists inbox (
+        id integer primary key,
+        message_sid text not null unique,
+        body text not null,
+        received_at integer not null,
+        read_at integer
+      )`);
+    });
+  }
+
   /**
-   * Appends a text to the inbox, ignoring a sid it already has. Storage only, so it runs inside
-   * the input gate and two quick texts can't interleave (research 11, section 2).
+   * Appends a text to the inbox, ignoring a sid it already has, and makes sure an alarm is set.
+   * Storage only, so it runs inside the input gate (research 11, section 2).
    */
-  deliver(text: { sid: string; body: string }): void {
-    const { sql } = this.ctx.storage;
-    sql.exec(`create table if not exists inbox (
-      id integer primary key,
-      message_sid text not null unique,
-      body text not null,
-      received_at integer not null,
-      read_at integer
-    )`);
-    sql.exec(
+  async deliver(text: { personId: string; sid: string; body: string }): Promise<void> {
+    const { storage } = this.ctx;
+    storage.kv.put("personId", text.personId); // the alarm has no request to read it from
+    storage.sql.exec(
       "insert into inbox (message_sid, body, received_at) values (?, ?, ?) on conflict (message_sid) do nothing",
       text.sid,
       text.body,
       Date.now(),
     );
+    // During a turn getAlarm() is null, so a text that lands mid-turn gets its own turn next.
+    if ((await storage.getAlarm()) === null) await storage.setAlarm(Date.now());
+  }
+
+  /**
+   * One turn over every unread text. If it throws, the texts stay unread and Cloudflare retries
+   * the alarm (up to 6 times, backing off from 2 seconds); the next text sets a new one.
+   */
+  async alarm(): Promise<void> {
+    const { storage } = this.ctx;
+    const personId = storage.kv.get<string>("personId");
+    const rows = storage.sql
+      .exec<{ id: number; body: string }>(
+        "select id, body from inbox where read_at is null order by id",
+      )
+      .toArray();
+    if (!personId || rows.length === 0) return;
+
+    const sql = postgres(this.env.DATABASE_URL);
+    try {
+      const result = await runTurn(
+        personId,
+        rows.map((r) => r.body),
+        {
+          db: createDb(sql),
+          signal: (id, signal, args) => signalWorkflow(this.env, id, signal, args),
+          cancel: (id) => cancelWorkflow(this.env, id),
+        },
+      );
+      // The turn's one log line: what it did, never what they wrote.
+      console.log(`turn ${personId}: ${rows.length} text(s), ${result}`);
+    } finally {
+      await sql.end();
+    }
+
+    // Exactly the rows this turn read; anything newer waits for the next turn.
+    const last = rows[rows.length - 1]?.id ?? 0;
+    storage.sql.exec(
+      "update inbox set read_at = ? where read_at is null and id <= ?",
+      Date.now(),
+      last,
+    );
+    const [more] = storage.sql
+      .exec<{ n: number }>("select count(*) as n from inbox where read_at is null")
+      .toArray();
+    if (more?.n && (await storage.getAlarm()) === null) await storage.setAlarm(Date.now());
   }
 }
 
@@ -50,7 +110,7 @@ export default {
           sql = postgres(env.DATABASE_URL);
           return createDb(sql);
         },
-        deliver: (personId, text) => memberAgent(env, personId).deliver(text),
+        deliver: (personId, text) => memberAgent(env, personId).deliver({ personId, ...text }),
       });
     } finally {
       if (sql) ctx.waitUntil(sql.end());
