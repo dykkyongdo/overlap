@@ -70,6 +70,24 @@ test("a member's text is stored once by its sid and delivered to their object", 
   expect(deliver).toHaveBeenCalledWith("p1", { sid: "SM1", body: "yes!" });
 });
 
+test("a repeated sid is delivered again: the object dedupes, not the webhook", async () => {
+  const { d, deliver } = deps({ id: "p1" });
+  await handle(await post(sms), d);
+  await handle(await post(sms), d);
+  expect(deliver).toHaveBeenCalledTimes(2);
+});
+
+test("a failed deliver rejects after the text is saved, so Twilio retries", async () => {
+  const { d, db, deliver } = deps({ id: "p1" });
+  const down = new Error("object unreachable");
+  deliver.mockRejectedValueOnce(down);
+  await expect(handle(await post(sms), d)).rejects.toBe(down);
+  expect(db.saveInbound).toHaveBeenCalledOnce();
+  expect(db.saveInbound.mock.invocationCallOrder[0]).toBeLessThan(
+    deliver.mock.invocationCallOrder[0] ?? 0,
+  );
+});
+
 test("anything but POST /twilio/inbound is 404", async () => {
   const { d } = deps();
   expect((await handle(new Request(URL_), d)).status).toBe(404);
