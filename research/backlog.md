@@ -23,6 +23,15 @@ The member's agent and a host's agent exchange short structured messages through
 
 A fee per yes, or a membership. Which to test first is open.
 
+A third thing to test with it (logged 2026-11-11): a small refundable deposit on a yes. Paid events lose about 17% of the people who said yes, free ones about 28% [S] ([note 12](12-product-mechanics.md)). It needs payments, so it waits with the rest.
+
+## A group that meets for a run of weeks
+
+- **Park until:** [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md) is decided. If accepted, this is the first thing built after the pilot gate.
+- **Logged:** 2026-11-11.
+
+The same 4 to 6 members, 3 or 4 weeks running, at a public place overlap picks. Everyone present is a member, so a second plan with someone from the first happens by design ([note 15](15-product-review.md)). The earlier sketch of agent-started groups is in [design 0000](../docs/design/0000-mvp.md), "Next".
+
 ## More channels
 
 - **Park until:** after v1.

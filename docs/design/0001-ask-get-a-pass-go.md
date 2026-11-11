@@ -175,8 +175,8 @@ What this step teaches:
 | Tool | Does | The server checks |
 | --- | --- | --- |
 | `search_plans(query, when?)` | Upcoming live plans in the member's city | City and time window are set by the server, not the model |
-| `queue_pass(plan_id, reason)` | Inserts a `suggested` pass and starts its workflow |
-| `keep_looking(request, until?)` | Saves an open request and starts its `RequestWorkflow` | One open request per member per kind of plan; expires within 14 days | `canSendPass`: at most 2 in 7 days, no open pass for the same plan, member active. The reason must use only the member's own words and facts about the plan |
+| `queue_pass(plan_id, reason)` | Inserts a `suggested` pass and starts its workflow | `canSendPass`: at most 2 in 7 days, no open pass for the same plan, member active. The reason must use only the member's own words and facts about the plan |
+| `keep_looking(request, until?)` | Saves an open request and starts its `RequestWorkflow` | One open request per member per kind of plan; expires within 14 days |
 | `update_preferences(note)` | Saves what the member wants more or less of | Rewrites the profile summary in the Durable Object, and a short version to `people.about` for matching |
 | `reply(text, needs_review?)` | Texts the member back | Plain characters; `needs_review` is forced on for anything about another person ([0020](../decisions/0020-reply-handling.md)) |
 
@@ -207,7 +207,7 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 
 ## 9. Risks to check early
 
-- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs, [?] for Cloud. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I]
+- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs, [?] for Cloud. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I] A third, added 2026-11-11 ([research 15](../../research/15-product-review.md)): run the member's agent in the Fargate worker on Postgres instead of in a Durable Object. That removes the HTTP call, Hyperdrive and the question of member data stored in the US, but it replaces parts of [0008](../decisions/0008-platform-cloudflare-and-temporal.md) and [0010](../decisions/0010-storage-hybrid.md), so it needs its own decision. [I]
 - Hyperdrive with RDS locally and in production; the local fallback is a direct connection string. [S]
 - Claude latency within one inbound text: the webhook answers Twilio at once, and the Durable Object does the rest, so check the Durable Object's time limits. [?]
 - The cost per agent turn against the estimate of about 1¢ ([0019](../decisions/0019-agent-model.md)). Log usage from the first call.
