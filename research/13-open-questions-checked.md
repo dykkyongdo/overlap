@@ -28,10 +28,19 @@
 - The Cloud endpoint `https://{namespace}.{account}.tmprl.cloud/api/v1` in note 11 comes only from third-party spec mirrors [S] ([apis.io](https://apis.io/apis/temporal-io/temporal-io-workflow-messaging-api/)). Not found in anything Temporal publishes [?].
 - A 2023 forum answer from Temporal staff ("The Server currently only has a gRPC API") predates the HTTP port and says nothing about Cloud [S] ([thread](https://community.temporal.io/t/is-that-possible-to-send-signal-to-a-temporal-workflow-through-rest-api/7953)).
 
+**Spike, local half (2026-11-11)** [V], with `curl` against `temporal server start-dev --http-port 7243` and the overlap worker running:
+
+- `POST /api/v1/namespaces/default/workflows/pass-<id>` with `{"workflowType":{"name":"PassWorkflow"},"taskQueue":{"name":"overlap"},"input":["<id>"]}` started the workflow (`"started":true`).
+- Arguments go as plain JSON: `"input":["<id>"]` and `"input":[true]` reached the workflow as a string and a boolean, with no payload encoding.
+- `POST .../signal/approve` (`{}`) then `.../signal/answer` (`{"input":[true]}`) moved the pass to `accepted`, with `offer` and `youre_in` saved as dry-run texts.
+- Sending each signal twice was accepted; the workflow used the first of each, as built in M2.
+- Starting the same workflow id again returned gRPC code 6, `WorkflowExecutionAlreadyStartedFailure`, with the original run id, so a retried start can't create a second run.
+- A misspelled signal name (`aprove`) was accepted with no error and nothing handled it, so signal names belong in one list in `shared` that both sides import.
+
 **What it means** [I]:
 
 - Treat HTTP on Cloud as unsupported until a curl against a real namespace returns 200. It takes ten minutes with a trial namespace and an API key, and it is the only way to close this.
-- The local half of the spike couldn't be run here: the `temporal` CLI isn't installed on this machine (`brew install temporal`).
+- The local half of the spike passed (above). Only the Cloud half is still open.
 - If Cloud says no, there are two fallbacks. Note 11's is an authenticated HTTP endpoint in the Fargate workers service, which needs a load balancer. A cheaper one: the agent Worker writes a row to a `signals` table in Postgres through Hyperdrive, which design 0001 already has, and the worker process reads it and signals with the Node client. No new public endpoint, at the cost of a short delay.
 
 ## 2. CASL, from the Act and the regulations
