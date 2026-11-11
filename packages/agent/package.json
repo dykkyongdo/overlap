@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@overlap/shared": "workspace:*"
+    "@overlap/shared": "workspace:*",
+    "postgres": "3.4.9"
   },
   "devDependencies": {
     "typescript": "catalog:",

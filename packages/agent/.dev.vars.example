@@ -3,3 +3,5 @@
 TEMPORAL_API_KEY=
 # Signs and checks inbound webhooks. Locally any made-up value works: the fake inbound script signs with it too.
 TWILIO_AUTH_TOKEN=
+# Keep empty: workerd doesn't implement Durable Object jurisdictions, so wrangler dev runs without one.
+MEMBER_AGENT_JURISDICTION=
