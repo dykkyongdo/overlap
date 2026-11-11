@@ -44,12 +44,23 @@ test("a start that already happened counts as success", async () => {
 
 test("signal posts its args to the signal's route, with the key only when set", async () => {
   const f = respond(200);
-  await signalWorkflow({ ...env, TEMPORAL_API_KEY: "k" }, "pass-1", "answer", [true]);
+  expect(await signalWorkflow({ ...env, TEMPORAL_API_KEY: "k" }, "pass-1", "answer", [true])).toBe(
+    true,
+  );
   expect(sent(f)).toMatchObject({
     url: `${BASE}/pass-1/signal/answer`,
     body: { input: [true] },
     headers: { authorization: "Bearer k" },
   });
+});
+
+test("a signal to a finished workflow is false, not an error", async () => {
+  // The dev server's own body for a signal to a closed workflow (2026-11-11).
+  respond(
+    404,
+    '{"code":5,"message":"workflow execution already completed","details":[{"@type":"type.googleapis.com/temporal.api.errordetails.v1.NotFoundFailure"}]}',
+  );
+  expect(await signalWorkflow(env, "pass-1", "answer", [true])).toBe(false);
 });
 
 test("cancel ignores a workflow the server can't find", async () => {

@@ -42,18 +42,23 @@ export async function startWorkflow(
   throw new Error(`Temporal start failed: ${res.status} ${text}`);
 }
 
-/** Signals a running workflow. The server accepts any signal name, so names come from shared. */
+/**
+ * Signals a running workflow. The server accepts any signal name, so names come from shared.
+ * False if the workflow has finished or can't be found (404, as in cancel): too late, not an error.
+ */
 export async function signalWorkflow(
   env: TemporalEnv,
   workflowId: string,
   signal: SignalName,
   args: unknown[] = [],
-): Promise<void> {
+): Promise<boolean> {
   const res = await post(env, `${encodeURIComponent(workflowId)}/signal/${signal}`, {
     input: args,
   });
-  if (!res.ok)
-    throw new Error(`Temporal signal ${signal} failed: ${res.status} ${await res.text()}`);
+  if (res.ok) return true;
+  const text = await res.text();
+  if (res.status === 404 && !text.includes("NamespaceNotFoundFailure")) return false;
+  throw new Error(`Temporal signal ${signal} failed: ${res.status} ${text}`);
 }
 
 /**

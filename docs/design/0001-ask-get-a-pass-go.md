@@ -194,6 +194,27 @@ What this step teaches:
    - **Still to settle:** what a `paused` member's "yes" does (decision [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) pauses after three ignored passes).
 2. **The inbox table is made once.** `deliver` runs `create table if not exists inbox` on every text. It is correct and cheap, but the alarm and the turn need the same table, so it moves to the object's constructor. The object's SQLite calls are synchronous, so the constructor may not need `blockConcurrencyWhile`; check Cloudflare's docs before relying on that. [?]
 
+**Settled while building M3's turn** (`packages/agent/src/turn.ts`, `index.ts`, `db.ts`; iteration 5):
+
+- **No "running" flag.** Cloudflare runs "only one instance of `alarm()` … at a given time per Durable Object instance" [V] ([alarms](https://developers.cloudflare.com/durable-objects/api/alarms/)), so the alarm itself keeps turns apart. This replaces "returns if a turn is already running" in "Ordering" above. A turn reads every unread text, runs, then marks exactly those rows read. If it throws, the rows stay unread and Cloudflare retries the alarm up to 6 times, backing off from 2 seconds [V]; after that they wait for the next text's alarm. Alarms can also fire twice, so every step in a turn is safe to repeat.
+- **The inbox table is made in the constructor,** inside `blockConcurrencyWhile`, as Cloudflare's rules suggest for schema set-up [V] ([rules](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)). This closes finding 2.
+- **What counts as an open question:** a pass offer (a pass in `sent`), or a follow-up (a pass in `accepted` with no feedback, and its "How was it?" sent in the last 4 days, the workflow's feedback window). A bare yes or no acts only when the turn is one text, exactly one question is open, and it is an offer. This narrows "Fast path first" above: a yes or no doesn't say loved, fine or not for me, so an open follow-up makes it ambiguous, and it goes to the model (M4).
+- **STOP anywhere in the turn wins.** The member is set to `stopped` first, then each open pass and request workflow is cancelled, then the rows are closed, so a retried turn still finds the workflows:
+  - unanswered passes (`suggested`, `approved`, `sent`) become `expired`, and open requests become `cancelled`;
+  - an `accepted` pass stays `accepted`, since they said yes, but its workflow is cancelled, so no reminder or follow-up goes out.
+- **overlap sends no stop or start text.** Decision [0023](../decisions/0023-texting-in-canada.md) puts texts behind a Twilio Messaging Service with Advanced Opt-Out, which answers STOP and START itself and blocks later sends. `copy.stopped()` stays for M4's "stop texting me" path; `copy.ts` has no wording for coming back, and none was written.
+- **A stopped member's texts never act, except one START** (finding 1). START sets them back to `active`; STOP from someone already stopped does nothing more.
+- **A `paused` member is treated like `active`.** Decision [0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md) says any reply starts paused passes again, and its pause will be its own marker, not `people.status = paused`. This settles finding 1's open item.
+- **A signal to a finished workflow is "too late", not an error.** `signalWorkflow` returns false on a 404 other than a missing namespace, and the turn ends without throwing, so the alarm doesn't retry it.
+- **The object keeps its person id** in its own storage when a text is delivered, because the alarm has no request to read it from.
+- **One log line per turn:** what it did (`answered`, `stopped`, `for the model`, …), never what the member wrote.
+
+**Not covered yet:**
+
+- The turn's six queries in `db.ts` were exercised only by the live run, not by a test against Postgres; the turn's tests use fakes.
+- The webhook doesn't read Twilio's `OptOutType` yet, as decision [0023](../decisions/0023-texting-in-canada.md) says it should. A small change of its own after M3.
+- START only sets the member back to `active`; it doesn't reopen the passes and requests that STOP closed.
+
 ## 7. Milestones
 
 Each milestone is one branch and one PR, which you write. Each teaches something specific.
