@@ -209,9 +209,14 @@ What this step teaches:
 - **The object keeps its person id** in its own storage when a text is delivered, because the alarm has no request to read it from.
 - **One log line per turn:** what it did (`answered`, `stopped`, `for the model`, …), never what the member wrote.
 
+**Settled while building M3's local tools** (`packages/agent/scripts/fake-inbound.ts`, `src/db.test.ts`; iteration 6):
+
+- **The agent package has Node's types.** `@types/node` is a devDependency and `"node"` is in its tsconfig `types`, because the fake-inbound script and the database test run in Node, and Cloudflare suggests both when `nodejs_compat` is on [S]. One tsconfig still covers the Worker code, the tests and the script. The cost: Worker code now type-checks against every Node API, including ones the Workers runtime may not have, so a wrong import shows up under `wrangler dev`, not in `pnpm typecheck`. The other option was a second tsconfig for the script and tests only; worth it if that ever bites.
+- **The turn's queries are tested against Postgres** (`src/db.test.ts`, skipped without `DATABASE_URL`, which CI sets).
+- **`pnpm worker` doesn't reload.** It runs the code it started with, so after changing `packages/workers` or `packages/shared`, stop it and start it again before a local run. A stale worker can pass a run and still not be testing the current code.
+
 **Not covered yet:**
 
-- The turn's six queries in `db.ts` were exercised only by the live run, not by a test against Postgres; the turn's tests use fakes.
 - The webhook doesn't read Twilio's `OptOutType` yet, as decision [0023](../decisions/0023-texting-in-canada.md) says it should. A small change of its own after M3.
 - START only sets the member back to `active`; it doesn't reopen the passes and requests that STOP closed.
 
