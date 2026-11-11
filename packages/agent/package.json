@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@overlap/shared": "workspace:*",
-    "postgres": "3.4.9"
+    "postgres": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",
