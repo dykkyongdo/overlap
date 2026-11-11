@@ -166,6 +166,8 @@ Questions 1 and 2 were decided when [0022](../decisions/0022-find-events-and-sta
    - The survey shows why. Granville Island's robots.txt blocks Anthropic's, OpenAI's and other AI crawlers, and its content signals say no to AI training. Pretending to be human there would go against the site's stated rules.
    - A site that blocks an agent that identifies itself gets the link instead.
 
+**Decided with [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (2026-11-11): are the options in §1's story approved by a person?** The plan is, once. Options drawn from plans a person has already approved go out at once, as the story shows. Results from a live outside search (Ticketmaster) wait for a person. Unasked passes go out on Tuesdays at about 6 pm.
+
 ## 6. Checks run on 2026-11-09
 
 ### Do Vancouver venues publish their events in a standard format?

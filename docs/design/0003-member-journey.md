@@ -1,6 +1,6 @@
 # 0003 design: what a member sees, step by step
 
-- **Status:** Proposed build plan. Nothing here is built. Round 0 is settled; round 1 is waiting for the owner's reaction.
+- **Status:** Proposed build plan. Nothing here is built. Rounds 0 and 1 are settled.
 - **Date:** 2026-11-10
 - **Builds on:** Accepted decisions [0002](../decisions/0002-audience-and-v1-scope.md) (who it's for), [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS and web, no native app in v1), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0018](../decisions/0018-safety-before-launch.md), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), [0023](../decisions/0023-texting-in-canada.md), [0024](../decisions/0024-introductions-both-say-yes.md). The stories come from [design 0001](0001-ask-get-a-pass-go.md) (Sam's run) and [design 0002](0002-find-coordinate-book.md) (Sam and Priya).
 - **Labels:** **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
@@ -17,7 +17,7 @@ This doc designs every surface a member sees in v1, one step per round. It chang
 | Round | Step | Mockup | Status |
 | --- | --- | --- | --- |
 | 0 | Pick the look | [`00-directions.html`](mockups/00-directions.html) | Settled: the mix ([0027](../decisions/0027-visual-direction.md), Proposed) |
-| 1 | Landing | [`01-landing.html`](mockups/01-landing.html) | Drawn; waiting for the owner's reaction |
+| 1 | Landing | [`01-landing.html`](mockups/01-landing.html) | Settled 2026-11-11 |
 | 2 | Sign-up | | Not started |
 | 3 | The texts | | Not started |
 | 4 | The pass page | | Not started |
@@ -119,7 +119,7 @@ Two smaller changes: buttons are rounded rectangles, between the ticket's pills 
 - "Privacy" and "Terms" lead nowhere yet. "The privacy page has the details" promises a page that must exist before launch.
 - The dark strip at the top ("Design draft…") is not part of the page.
 
-**Open, for the owner.** Each has a recommendation.
+**Settled (2026-11-11).** The owner accepted all five recommendations below. The mockup's hero line now reads "It texts first twice a week at most." One line changed with [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md): a person no longer reads every pass, so the rules section says "a person checks every plan and reads every pass overlap sends first." The Figma frames still carry the old two lines.
 
 1. **What the page leads with.** *Recommended: the promise* ("say it once, hear only when it fits"), as drawn, with the six kinds further down. The alternatives are leading with people ("Your people, for the things you love", the MVP's line) or with one kind, such as newcomers to Vancouver. The promise is the only one true of all six kinds.
 2. **"While we're starting, a person reads every pass before it's sent."** *Recommended: say it.* It's true (rule 2), it's a trust point, and a member who learns it later would feel misled. The cost: it tells people a person sees their reason sentence.

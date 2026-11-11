@@ -124,6 +124,10 @@ PassWorkflow(passId)
 - The offer ends with a short line naming overlap and saying how to stop, such as `overlap. STOP to stop texts` ([0023](../decisions/0023-texting-in-canada.md)).
 - The reminder is a question: "Still on for tomorrow?" ([0025](../decisions/0025-the-number-that-matters.md)).
 - The day-after text also asks "want to see any of them again?", and the feedback signal gains a "didn't make it" value and the see-again answer ([0025](../decisions/0025-the-number-that-matters.md)). The new feedback value needs a migration.
+- The first reply says when to expect an answer, and approvals happen at two set times a day ([0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)).
+- The weekly limit counts unasked passes only, so `passes` records whether a pass was asked for, by migration ([0022](../decisions/0022-find-events-and-stay-in-the-chat.md), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)). Three unasked passes in a row with no answer pause the unasked ones ([0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md)).
+- `queue_pass` takes two reasons, one for the text and one for the pass page, and the text's is checked for sensitive words ([0030](../decisions/0030-sensitive-words-and-hard-limits.md)).
+- The agent answers in English only ([0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md)).
 
 **Why one workflow per pass, not per member.** A per-member workflow would run forever: its history grows, it needs continue-as-new, and changing its code means changing every member's running workflow. It would also duplicate the Durable Object, which is already the long-lived per-member entity. So the split is: **the Durable Object is who the member is and what they've said; workflows are things that wait.**
 
