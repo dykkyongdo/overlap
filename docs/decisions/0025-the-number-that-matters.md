@@ -8,6 +8,8 @@
   3. The day-before reminder becomes a question: "Still on for tomorrow?"
   4. For a new member, matching favours **recurring plans** over one-offs.
 
+  **How it's counted (added 2026-11-11):** of the members who went to a first plan at least 30 days ago, the share who went to a second plan with someone from the first within those 30 days. A member who doesn't answer "how was it?" counts as unknown and is reported separately. What share counts as working isn't set yet.
+
 ## Why it matters
 
 [Architecture](../architecture.md) says one number decides whether overlap works: the share of people who go to a second plan. Research on how friendships form says one plan doesn't make a friend; the same people meeting again does. A member can go to five plans with five sets of strangers and count as a success today while making no friends.

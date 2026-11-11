@@ -35,5 +35,5 @@ All five are drawn side by side on the same three screens (landing hero, the pas
 - `packages/web` takes its colours from the MVP's `globals.css` tokens and adds one typeface, Overpass Mono, for labels.
 - The pass component gains the facts grid and loses the `What / Where / Host / Cost` list.
 - There is no dark version. Pages set every colour themselves.
-- Nobody outside has seen it. A look test with a few people in the audience is worth doing before launch; park it in `research/backlog.md` if it isn't done in this round.
+- Nobody outside has seen it. A look test with a few people in the audience is worth doing before launch; park it in `research/backlog.md` if it isn't done in this round. **2026-11-11:** the owner keeps this decision Proposed until 3 to 5 people in the audience have seen the mockup; the design rounds continue in this look meanwhile.
 - The MVP (`packages/app`) is not restyled.

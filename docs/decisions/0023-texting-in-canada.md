@@ -47,6 +47,7 @@ A pass encourages someone to take part in a plan, and some plans cost money, so 
 
 - **Start the toll-free verification early.** Its 2–3 weeks is lead time for M6.
 - **overlap needs a mailing address** before the first text. Which address is the owner's call.
+- **Added 2026-11-11:** overlap runs as a sole proprietorship for the pilot (the owner's choice). Since 2026-02-17 Twilio asks for a business registration number on new toll-free submissions, except from sole proprietorships [S] ([research 15](../../research/15-product-review.md)); read the form in the console before submitting. Revisit the legal form before charging money.
 - `packages/shared/src/copy.ts` gains the closing line on every pass; the tests check that every pass still fits in two segments.
 - The pass page gains the identification block and an unsubscribe button.
 - `people` gains the consent wording and time, by migration ([0017](0017-migrations-dbmate.md)).

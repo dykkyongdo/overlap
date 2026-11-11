@@ -1,8 +1,9 @@
 # 0028 The pilot gate, and the order v1 is built in
 
-- **Status:** Proposed
+- **Status:** Rejected (2026-11-11)
 - **Date:** 2026-11-11
-- **Decision:** Three things:
+- **Outcome:** The owner turned this down on 2026-11-11: all of v1 is built before the first member, in the order of the design docs (slice 1, safety, then [design 0002](../design/0002-find-coordinate-book.md)). The file is kept for its history. The idea of a few standing plans is parked in the [backlog](../../research/backlog.md) for when the pilot is planned.
+- **What was proposed:** Three things:
   1. **The pilot gate.** The first real members come in when these work end to end: one member asking and getting a pass ([design 0001](../design/0001-ask-get-a-pass-go.md)); safety ([0018](0018-safety-before-launch.md), [0024](0024-introductions-both-say-yes.md)); sign-up with consent and the 18+ line ([0023](0023-texting-in-canada.md)); the pass page; and three paths after a yes: "can't make it", "it's full", and "the plan was cancelled".
   2. **The pilot's shape.** About 50 members in central Vancouver. About 5 standing weekly plans across 3 kinds of activity, hosted by overlap or by an organiser who agreed. One of the five is a first-timers plan that every new member is offered at sign-up.
   3. **The order after the gate.** First, small groups overlap puts together: the same 4 to 6 members, 3 or 4 weeks running. Then, each when the pilot shows a need for it: walking in together, outside events, the relayed thread, booking, one-to-one introductions, the calendar.

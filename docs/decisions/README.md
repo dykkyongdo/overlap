@@ -1,6 +1,6 @@
 # Decision log
 
-One file per decision. The owner decides one at a time. A decision is **Proposed** until they accept it; then its status becomes **Accepted** with the date. If a later decision replaces it, it's marked **Superseded by NNNN**, and its history stays in the file. Build only what an Accepted decision covers. [`../architecture.md`](../architecture.md) summarises what's decided.
+One file per decision. The owner decides one at a time. A decision is **Proposed** until they accept it; then its status becomes **Accepted** with the date. If a later decision replaces it, it's marked **Superseded by NNNN**, and its history stays in the file. A proposal the owner turns down is marked **Rejected** with the date, and kept. Build only what an Accepted decision covers. [`../architecture.md`](../architecture.md) summarises what's decided.
 
 Each file has: Status, Date, Decision, Why it matters, Options considered, Evidence and Consequences. Evidence labels: **[V]** verified at the source, **[S]** secondhand or not re-checked, **[I]** our inference, **[?]** unverified. How all of this works is decided in [0012](0012-how-we-track-work.md).
 
@@ -33,9 +33,10 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0025](0025-the-number-that-matters.md) | The number that matters: a second plan with someone from the first | Accepted | 2026-11-10 |
 | [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
 | [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Proposed | 2026-11-10 |
-| [0028](0028-pilot-gate-and-order-of-v1.md) | The pilot gate, and the order v1 is built in | Proposed | 2026-11-11 |
-| [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Proposed | 2026-11-11 |
-| [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Proposed | 2026-11-11 |
+| [0028](0028-pilot-gate-and-order-of-v1.md) | The pilot gate, and the order v1 is built in | Rejected (2026-11-11) | 2026-11-11 |
+| [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Accepted | 2026-11-11 |
+| [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Accepted | 2026-11-11 |
+| [0031](0031-pass-rules-tap-ignored-counts-english.md) | Passes: a tap counts, three ignored passes pause, a count may be shown, and v1 is English only | Accepted | 2026-11-11 |
 
 ## Earlier decisions (MVP)
 
@@ -61,9 +62,11 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 
 - How many relayed texts a plan's thread may send ([0022](0022-find-events-and-stay-in-the-chat.md)).
 - Do replies that offer plans need the stop line too? A lawyer's read before launch ([0023](0023-texting-in-canada.md)).
-- On deletion, should the phone number in kept texts be blanked, and how long are texts kept ([0021](0021-member-deletion.md))?
+- Deletion: a lawyer's confirmation that kept texts may stay for 12 months ([0021](0021-member-deletion.md)).
+- The words of the instant "felt unsafe" reply: a lawyer's read ([0029](0029-weekly-rhythm-and-plan-approval.md)).
+- What share counts as working for the number that matters ([0025](0025-the-number-that-matters.md)).
+- The look ([0027](0027-visual-direction.md)) stays Proposed until 3 to 5 people in the audience have seen the mockup.
 - Host checks for outside hosts' plans ([0018](0018-safety-before-launch.md) covers members).
 - BC PIPA: is storing member Durable Object data in the US acceptable? The Act has no rule against it and expects notice and reasonable security ([0010](0010-storage-hybrid.md), [research 13](../../research/13-open-questions-checked.md)). Open only for a lawyer's read before launch.
 - Which mailing address overlap gives in its texts' identification ([0023](0023-texting-in-canada.md)).
-- Should a forwarded pass link be accepted, or should answering ask for a confirming text?
 - Which price to test first (a fee per yes or a membership), and when do payments come in?

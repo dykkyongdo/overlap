@@ -1,9 +1,9 @@
 # 0029 A weekly rhythm, and approving plans instead of each asked-for option
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-11
 - **Decision:** Four things:
-  1. **Unasked passes go out on one day a week,** the same day and hour every week. Which day is the owner's call. Not on that rhythm: the first-timers offer at sign-up ([0028](0028-pilot-gate-and-order-of-v1.md)), reminders, day-after questions, and anything a member asked for.
+  1. **Unasked passes go out on one day a week: Tuesday at about 6 pm,** local time. Not on that rhythm: reminders, day-after questions, and anything a member asked for. A plan that appears after Tuesday and happens before the next one may go out on another day, with a person's approval and inside the weekly limit.
   2. **A person approves the plan, not each asked-for option.** When a member asks ("anything Saturday?"), options drawn from plans a person has already approved go out at once. Unasked passes and every introduction still wait for a person, as now.
   3. **Approvals happen at set times,** twice a day, and the first reply says when to expect an answer.
   4. **"Felt unsafe" gets an instant fixed reply** with the emergency number, before a person reads the report.
@@ -20,19 +20,23 @@ The rhythm matters for a second reason. Matching member by member, whenever some
 
 **When unasked passes go out:**
 
-- **One day a week** (recommended). One approval sitting. Matching works per plan. Members learn when to expect overlap, and silence on other days is calm, not absence.
+- **One day a week** (chosen). One approval sitting. Matching works per plan. Members learn when to expect overlap, and silence on other days is calm, not absence.
 - **Whenever something fits** (today). The freshest match, but approval never ends and members land in different plans.
 - **Once a day.** In between; little gain over weekly at pilot size.
 
+**Which day:** Tuesday at about 6 pm (chosen), early enough to plan for Thursday to Sunday; Sunday evening; or Thursday at noon. No evidence favours one, so it is a starting point to adjust in the pilot.
+
+**A plan the rhythm would miss:** may go out on another day, with approval (chosen); or never, keeping the rhythm strict.
+
 **What a person approves when a member asks:**
 
-- **The plan, once** (recommended). The person checks that the plan is real, public and welcoming when it's added. Options from those plans go out at once, each with a reason that passes the rule checks in [0026](0026-evals-and-cost-cap.md).
+- **The plan, once** (chosen). The person checks that the plan is real, public and welcoming when it's added. Options from those plans go out at once, each with a reason that passes the rule checks in [0026](0026-evals-and-cost-cap.md).
 - **Every option** (how 0022 reads). The safest, and the reason sentence is always read by a person. But an answer to a question arrives hours late.
 - **Nothing.** Fastest. Not for the pilot: an unapproved outside plan can be anything.
 
 **"Felt unsafe":**
 
-- **An instant fixed reply, then a person the same day** (recommended). The words are fixed, so no model is involved and it works when the agent is down.
+- **An instant fixed reply, then a person the same day** (chosen). The words are fixed, so no model is involved and it works when the agent is down.
 - **A person only** (today, [0024](0024-introductions-both-say-yes.md)). One operator can't promise that at 2 am.
 
 ## Evidence
@@ -42,16 +46,16 @@ The rhythm matters for a second reason. Matching member by member, whenever some
 - What a person does during the pilot today: every pass and introduction, unclear replies, reports, a daily read of every thread, about 20 plans a week. [V], from 0020, 0024 and design 0002.
 - That a weekly rhythm raises the share of passes that get a yes, or that waiting hours for an answer drives members away: [I], not measured.
 - That a reason written without a person reading it stays inside "fit, not facts": rests on 0026's rule checks, which aren't built. [?]
+- The owner's choices on 2026-11-11: all four parts, Tuesday at about 6 pm, and the exception for a plan that would be missed.
 
 ## Consequences
 
 - **The weekly limit is unchanged:** at most 2 unasked passes in any 7 days ([0006](0006-one-pass-for-everything.md)). On one send day that means up to two together.
-- **A plan that appears after the send day and happens before the next one is missed.** Recommended: it may go out on another day, with approval and inside the limit. The owner may prefer a strict rhythm instead.
 - **Plans gain an approved state** by migration, as the MVP's `pending` did. Only approved plans can be offered without a second look.
 - **Passes record whether they were asked for** by migration. The weekly limit needs the same column to follow 0022; today the code counts every pass ([research 15](../../research/15-product-review.md), finding 3).
 - **Matching for unasked passes becomes a scheduled workflow** per city, run before the send day, and its output is one approval list.
-- **A live search of an outside source is not an approved plan.** Results from one (Ticketmaster, in design 0002) wait for a person, or aren't offered during the pilot.
+- **A live search of an outside source is not an approved plan.** Results from one (Ticketmaster, in design 0002) wait for a person.
 - **The first reply changes** in `packages/shared/src/copy.ts`, from "I'll text you when I find something that fits" to one that says when.
 - **A reason that names another person, or trips a rule check, still waits for a person** (0020).
 - **The emergency reply needs its words settled,** including that overlap is not an emergency service. For the lawyer's session before launch.
-- On acceptance, `docs/architecture.md`'s Review rule and `CLAUDE.md`'s rule 2 are updated, and design 0002 §5 gains the answer.
+- `docs/architecture.md`'s Calm and Review rules and `CLAUDE.md`'s rules 2 and 7 were updated on acceptance, and design 0002 §5 gained the answer.
