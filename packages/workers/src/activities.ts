@@ -11,6 +11,7 @@ import {
   type PersonStatus,
   type Plan,
   type PlanStatus,
+  passWorkflowId,
   type RequestStatus,
 } from "@overlap/shared";
 import { ApplicationFailure } from "@temporalio/activity";
@@ -141,7 +142,7 @@ export function createActivities(sql: Sql) {
           order by pl.starts_at limit 1
         )
         insert into passes (id, person_id, plan_id, reason, fit, workflow_id)
-        select ${passId}, r.person_id, pick.id, ${copy.reasonFromRequest(req.text)}, 'maybe', ${`pass-${passId}`}
+        select ${passId}, r.person_id, pick.id, ${copy.reasonFromRequest(req.text)}, 'maybe', ${passWorkflowId(passId)}
         from r, pick
         on conflict do nothing`;
       const [row] = await sql`select 1 from passes where id = ${passId}`;

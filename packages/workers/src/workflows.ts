@@ -7,7 +7,9 @@ import {
   type Feedback,
   followUpTime,
   nextTextingTime,
+  passWorkflowId,
   reminderTime,
+  SIGNALS,
 } from "@overlap/shared";
 import {
   ActivityFailure,
@@ -31,14 +33,11 @@ const act = proxyActivities<Activities>({
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-export const approve = defineSignal("approve");
-export const reject = defineSignal("reject");
-export const answer = defineSignal<[yes: boolean]>("answer");
-export const feedback = defineSignal<[feedback: Feedback, note?: string]>("feedback");
-export const newPlan = defineSignal("newPlan");
-
-export const passWorkflowId = (passId: string) => `pass-${passId}`;
-export const requestWorkflowId = (requestId: string) => `request-${requestId}`;
+export const approve = defineSignal(SIGNALS.approve);
+export const reject = defineSignal(SIGNALS.reject);
+export const answer = defineSignal<[yes: boolean]>(SIGNALS.answer);
+export const feedback = defineSignal<[feedback: Feedback, note?: string]>(SIGNALS.feedback);
+export const newPlan = defineSignal(SIGNALS.newPlan);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
 const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
