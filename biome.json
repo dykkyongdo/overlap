@@ -6,7 +6,12 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**/*.ts", "**/*.json", "!packages/app"]
+    "includes": [
+      "**/*.ts",
+      "**/*.json",
+      "!packages/app",
+      "!packages/agent/worker-configuration.d.ts"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
