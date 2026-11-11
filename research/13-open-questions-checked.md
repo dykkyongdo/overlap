@@ -34,8 +34,16 @@
 - Arguments go as plain JSON: `"input":["<id>"]` and `"input":[true]` reached the workflow as a string and a boolean, with no payload encoding.
 - `POST .../signal/approve` (`{}`) then `.../signal/answer` (`{"input":[true]}`) moved the pass to `accepted`, with `offer` and `youre_in` saved as dry-run texts.
 - Sending each signal twice was accepted; the workflow used the first of each, as built in M2.
-- Starting the same workflow id again returned gRPC code 6, `WorkflowExecutionAlreadyStartedFailure`, with the original run id, so a retried start can't create a second run.
+- Starting the same workflow id again returned gRPC code 6, `WorkflowExecutionAlreadyStartedFailure`, with the original run id, so a retried start can't create a second run while the first is running.
 - A misspelled signal name (`aprove`) was accepted with no error and nothing handled it, so signal names belong in one list in `shared` that both sides import.
+
+**Spike, from a Worker (2026-11-11)** [V], with `wrangler dev` (wrangler 4.153.0) calling the same dev server through `packages/agent/src/temporal.ts`:
+
+- `fetch` from the local Workers runtime to `http://localhost:7243` needed no extra setup, and the requests and responses matched curl's. Start, `approve` and `answer(true)` moved a pass to `accepted` with both dry-run texts saved.
+- With Temporal's default id reuse policy, a start with the id of a workflow that has **finished** begins a second run. Sending `workflowIdReusePolicy: WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE` makes that a 409 with `WorkflowExecutionAlreadyStartedFailure` too, so the agent's start is once only.
+- Cancel is `POST .../workflows/{id}/cancel` with `{}`. It returned 200 for a running workflow and for a closed one, and 404 `NotFoundFailure` for an id that never existed. A signal to a closed workflow is also 404 `NotFoundFailure`.
+- A cancelled `PassWorkflow` ended as `CANCELED` and its pass row stayed `suggested`: the workflow has no clean-up on cancel yet.
+- Only the local runtime is covered. A deployed Worker can't reach localhost, so this says nothing about Cloud.
 
 **What it means** [I]:
 
