@@ -41,7 +41,9 @@ describe("the words", () => {
     expect(copy.passOffer(plan, "You said you wanted an easy evening run crew.")).toBe(
       "Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?\noverlap. STOP to stop texts",
     );
-    expect(copy.reminder(plan)).toBe("Tomorrow 6pm, 5k + coffee. Meet at the Kits pool steps.");
+    expect(copy.reminder(plan)).toBe(
+      "Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps.",
+    );
   });
 
   test("times with minutes", () => {

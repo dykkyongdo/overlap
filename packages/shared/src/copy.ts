@@ -77,9 +77,10 @@ export const youreIn = (plan: Plan) =>
 
 export const noWorries = () => smsSafe("No worries. I'll keep looking.");
 
+/** A question, so they say if they can't make it (decision 0025). */
 export const reminder = (plan: Plan) =>
   smsSafe(
-    `Tomorrow ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}. Meet at ${plan.meetPoint}.`,
+    `Still on for tomorrow? ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}, meet at ${plan.meetPoint}.`,
   );
 
 export const followUp = (plan: Plan) => smsSafe(`How was ${plan.title}?`);
