@@ -83,8 +83,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(open).toHaveLength(2);
     expect(open).toEqual(
       expect.arrayContaining([
-        { passId: sent, kind: "offer" },
-        { passId: asked, kind: "follow_up" },
+        expect.objectContaining({ passId: sent, kind: "offer", title: "Plan 1" }),
+        expect.objectContaining({ passId: asked, kind: "follow_up", title: "Plan 2" }),
       ]),
     );
   });

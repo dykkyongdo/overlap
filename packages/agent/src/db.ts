@@ -9,6 +9,10 @@ export interface OpenQuestion {
   passId: string;
   /** `offer`: sent, not answered. `follow_up`: "How was it?" sent, no feedback yet. */
   kind: "offer" | "follow_up";
+  /** The plan it's about, so the model can tell which one a reply means. */
+  title: string;
+  startsAt: Date;
+  timezone: string;
 }
 
 /** The pass workflow listens for feedback this long after the follow-up (workflows.ts, step 6). */
@@ -82,13 +86,17 @@ export function createDb(sql: Sql) {
 
     async openQuestions(personId: string): Promise<OpenQuestion[]> {
       return sql<OpenQuestion[]>`
-        select id as "passId", 'offer' as kind from passes
-        where person_id = ${personId} and status = 'sent'
-        union all
-        select p.id, 'follow_up' from passes p
-        where p.person_id = ${personId} and p.status = 'accepted' and p.feedback is null
-          and exists (select 1 from messages m where m.pass_id = p.id and m.kind = 'follow_up'
-                      and m.created_at > now() - ${FEEDBACK_WINDOW}::interval)`;
+        select q."passId", q.kind, pl.title, pl.starts_at as "startsAt", pl.timezone
+        from (
+          select id as "passId", plan_id, 'offer' as kind from passes
+          where person_id = ${personId} and status = 'sent'
+          union all
+          select p.id, p.plan_id, 'follow_up' from passes p
+          where p.person_id = ${personId} and p.status = 'accepted' and p.feedback is null
+            and exists (select 1 from messages m where m.pass_id = p.id and m.kind = 'follow_up'
+                        and m.created_at > now() - ${FEEDBACK_WINDOW}::interval)
+        ) q join plans pl on pl.id = q.plan_id
+        order by pl.starts_at`;
     },
 
     /** Passes and requests whose workflows may still be running. */

@@ -330,8 +330,9 @@ describe("update_preferences and reply", () => {
 });
 
 describe("record_feedback, answer_pass and stop_texts", () => {
-  const followUp: OpenQuestion = { passId: "p1", kind: "follow_up" };
-  const offer: OpenQuestion = { passId: "p2", kind: "offer" };
+  const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
+  const followUp: OpenQuestion = { passId: "p1", kind: "follow_up", ...plan };
+  const offer: OpenQuestion = { passId: "p2", kind: "offer", ...plan };
 
   test("feedback goes to an open follow-up's workflow, with the note and see-again", async () => {
     const { ctx, calls } = turn({ open: [followUp, offer] });

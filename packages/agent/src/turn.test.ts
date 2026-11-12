@@ -24,7 +24,8 @@ function deps(
   };
 }
 
-const offer: OpenQuestion = { passId: "a", kind: "offer" };
+const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
+const offer: OpenQuestion = { passId: "a", kind: "offer", ...plan };
 
 test("yes or no to the one open offer answers its workflow", async () => {
   const d = deps("active", [offer]);
@@ -35,7 +36,7 @@ test("yes or no to the one open offer answers its workflow", async () => {
 });
 
 test("a yes with no open question, or two, signals nothing", async () => {
-  for (const open of [[], [offer, { passId: "b", kind: "follow_up" } as const]]) {
+  for (const open of [[], [offer, { passId: "b", kind: "follow_up", ...plan } as const]]) {
     const d = deps("active", open);
     expect(await runTurn("p1", ["yes"], d)).toBe("for the model");
     expect(d.signal).not.toHaveBeenCalled();
