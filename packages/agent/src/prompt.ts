@@ -51,6 +51,13 @@ const isoDay = (instant: Date, timeZone: string) => {
 const weekday = (instant: Date, timeZone: string) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, weekday: "long" }).format(instant);
 
+/**
+ * Words from outside (a member, a host, the summary written from a member's words) with no
+ * angle brackets, so nothing in them can open or close a tag the prompt uses. Swapping every
+ * bracket in one pass leaves no nesting or spacing trick to undo it.
+ */
+const plain = (s: string) => s.replace(/</g, "‹").replace(/>/g, "›");
+
 /** The one user message of a turn: everything that changes, after the cached prefix. */
 export function buildUserMessage(turn: {
   member: MemberContext;
@@ -74,7 +81,7 @@ export function buildUserMessage(turn: {
     ? turn.open
         .map(
           (q) =>
-            `- ${q.kind === "offer" ? "offer, not answered" : "asked how it went, no answer yet"}: ${q.title}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
+            `- ${q.kind === "offer" ? "offer, not answered" : "asked how it went, no answer yet"}: ${plain(q.title)}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
         )
         .join("\n")
     : "none";
@@ -82,16 +89,16 @@ export function buildUserMessage(turn: {
     ? turn.recent
         .map(
           (m) =>
-            `[${stamp(m.createdAt, tz)}] ${m.direction === "in" ? "them" : "overlap"}: ${m.body}`,
+            `[${stamp(m.createdAt, tz)}] ${m.direction === "in" ? "them" : "overlap"}: ${plain(m.body)}`,
         )
         .join("\n")
     : "none";
 
   return `Now: ${stamp(turn.now, tz)} (${tz}). Coming days: ${days.join(", ")}.
-Member: ${turn.member.firstName}, in ${turn.member.city}.
+Member: ${plain(turn.member.firstName)}, in ${turn.member.city}.
 
 What they've told you before:
-${turn.summary || "nothing yet"}
+${plain(turn.summary) || "nothing yet"}
 
 Their open questions:
 ${open}
@@ -101,6 +108,6 @@ ${recent}
 
 Their new texts:
 <member_texts>
-${turn.texts.map((t) => t.replace(/<\/?member_texts>/gi, "")).join("\n")}
+${turn.texts.map(plain).join("\n")}
 </member_texts>`;
 }
