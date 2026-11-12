@@ -1,0 +1,141 @@
+// The agent's turn with Claude (design 0001, section 6; decision 0019): one short conversation
+// per turn, a manual tool loop, and the server's checks in tools.ts on every call. The request
+// itself is in createClaude, so tests pass a scripted fake and never call the API.
+
+import Anthropic from "@anthropic-ai/sdk";
+import { SYSTEM } from "./prompt.ts";
+import { HANDLERS, TOOLS, type ToolContext, ToolRefusal } from "./tools.ts";
+
+type Message = Anthropic.Beta.BetaMessage;
+type MessageParam = Anthropic.Beta.BetaMessageParam;
+
+/** One request to Claude with this turn's messages so far. Everything else is fixed. */
+export type Claude = (messages: MessageParam[]) => Promise<Message>;
+
+/** A turn never asks Claude more than this many times; a loop that won't end is stopped. */
+const MAX_ROUNDS = 6;
+
+/**
+ * Output tokens per answer. A turn's answer is a few tool calls and a text of 320 characters at
+ * most, far below this; the room is for thinking. [I]: not measured yet (iteration 7 logs it).
+ */
+const MAX_OUTPUT_TOKENS = 16_000;
+
+/** Tokens over the whole turn, every round added up, for the cost log and cap (iteration 8). */
+export interface Usage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+export interface ModelResult {
+  /** Why the loop ended. Only `done` means Claude finished on its own. */
+  end: "done" | "refused" | "max_tokens" | "round cap" | "unexpected stop";
+  /** The tools called, in order, for the turn's log line (never their inputs). */
+  calls: string[];
+  usage: Usage;
+}
+
+/**
+ * Claude Opus 5.5 at low effort (0019). Thinking is always on for this model and is left to
+ * effort; tool_choice is auto, since forcing a tool is refused. The system prompt and tools are
+ * one cached prefix, the same for every member. A refusal is re-run on Anthropic's chosen
+ * fallback model, server side.
+ */
+export function createClaude(apiKey: string): Claude {
+  const client = new Anthropic({ apiKey });
+  // The tool list is `as const` for its tests; the SDK wants its own mutable type.
+  const tools = TOOLS as unknown as Anthropic.Beta.BetaTool[];
+  return (messages) =>
+    client.beta.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: MAX_OUTPUT_TOKENS,
+      output_config: { effort: "low" },
+      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      tools,
+      tool_choice: { type: "auto" },
+      messages,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+    });
+}
+
+/**
+ * Runs the loop: ask, run each tool call through its handler, hand the results back, until
+ * Claude ends the turn. A ToolRefusal goes back as an error result for Claude to fix; any other
+ * error fails the turn, and the alarm runs it again. A rerun makes the same writes only where
+ * the model makes the same choices: the same plan gives the same pass, and the nth reply keeps
+ * the first run's words. A rerun that picks another plan queues a second pass; both wait for a
+ * person in M4, who sees them side by side.
+ *
+ * Whatever the end, earlier rounds' tools have run: `calls` says which, so the caller never
+ * sends a second reply after a refusal.
+ */
+export async function runModel(
+  userMessage: string,
+  ctx: ToolContext,
+  claude: Claude,
+): Promise<ModelResult> {
+  const messages: MessageParam[] = [{ role: "user", content: userMessage }];
+  const calls: string[] = [];
+  const usage: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const response = await claude(messages);
+    usage.input += response.usage.input_tokens;
+    usage.output += response.usage.output_tokens;
+    usage.cacheRead += response.usage.cache_read_input_tokens ?? 0;
+    usage.cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
+
+    // Checked before anything in the content is used: a refusal or a cut-off answer does nothing.
+    if (response.stop_reason === "refusal") return { end: "refused", calls, usage };
+    if (response.stop_reason === "max_tokens") return { end: "max_tokens", calls, usage };
+
+    const uses = response.content.filter(
+      (b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use",
+    );
+    if (uses.length === 0) {
+      // Only end_turn is Claude finishing. pause_turn and stop_sequence can't happen here (no
+      // server tools, no stop sequences); if one does, the turn says so instead of "done".
+      return {
+        end: response.stop_reason === "end_turn" ? "done" : "unexpected stop",
+        calls,
+        usage,
+      };
+    }
+
+    // The whole content goes back, thinking blocks included, unchanged (preserved thinking).
+    messages.push({ role: "assistant", content: response.content });
+    const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+    // One at a time, in order: tools write, and a later call may depend on an earlier one
+    // (search_plans before queue_pass).
+    for (const use of uses) {
+      calls.push(use.name);
+      results.push(await runTool(use, ctx));
+    }
+    // All results in one message, as the API expects.
+    messages.push({ role: "user", content: results });
+  }
+  return { end: "round cap", calls, usage };
+}
+
+async function runTool(
+  use: Anthropic.Beta.BetaToolUseBlock,
+  ctx: ToolContext,
+): Promise<Anthropic.Beta.BetaToolResultBlockParam> {
+  // Own keys only: a name like "constructor" must not find Object.prototype's.
+  const handler = Object.hasOwn(HANDLERS, use.name) ? HANDLERS[use.name] : undefined;
+  if (!handler) {
+    return { type: "tool_result", tool_use_id: use.id, is_error: true, content: "No such tool." };
+  }
+  try {
+    // `as never` skips TypeScript's check of input against each handler: the strict schemas in
+    // TOOLS are the guard, since the API only sends input that matches them.
+    const result = await handler(use.input as never, ctx);
+    return { type: "tool_result", tool_use_id: use.id, content: JSON.stringify(result) };
+  } catch (error) {
+    if (!(error instanceof ToolRefusal)) throw error;
+    return { type: "tool_result", tool_use_id: use.id, is_error: true, content: error.message };
+  }
+}
