@@ -1,4 +1,4 @@
-import type { PersonStatus } from "@overlap/shared";
+import { copy, type PersonStatus } from "@overlap/shared";
 import { expect, test, vi } from "vitest";
 import type { OpenQuestion } from "./db.ts";
 import { runTurn } from "./turn.ts";
@@ -16,6 +16,8 @@ function deps(
     setStopped: vi.fn(async () => {}),
     closeOpenWork: vi.fn(async () => {}),
     restart: vi.fn(async () => {}),
+    saveReport: vi.fn(async () => {}),
+    saveReply: vi.fn(async () => {}),
   };
   return {
     db,
@@ -24,7 +26,8 @@ function deps(
   };
 }
 
-const offer: OpenQuestion = { passId: "a", kind: "offer" };
+const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
+const offer: OpenQuestion = { passId: "a", kind: "offer", ...plan };
 
 test("yes or no to the one open offer answers its workflow", async () => {
   const d = deps("active", [offer]);
@@ -35,7 +38,7 @@ test("yes or no to the one open offer answers its workflow", async () => {
 });
 
 test("a yes with no open question, or two, signals nothing", async () => {
-  for (const open of [[], [offer, { passId: "b", kind: "follow_up" } as const]]) {
+  for (const open of [[], [offer, { passId: "b", kind: "follow_up", ...plan } as const]]) {
     const d = deps("active", open);
     expect(await runTurn("p1", ["yes"], d)).toBe("for the model");
     expect(d.signal).not.toHaveBeenCalled();
@@ -74,4 +77,33 @@ test("a text that isn't a quick reply does nothing", async () => {
   expect(d.signal).not.toHaveBeenCalled();
   expect(d.db.setStopped).not.toHaveBeenCalled();
   expect(d.db.restart).not.toHaveBeenCalled();
+});
+
+test("felt unsafe: the fixed reply and a report, before anything else, without the model", async () => {
+  const d = deps("active", [offer]);
+  expect(await runTurn("p1", ["yes", "but he kept following me after"], d, ["SM1", "SM2"])).toBe(
+    "felt unsafe",
+  );
+  expect(d.db.saveReport).toHaveBeenCalledWith({ personId: "p1", kind: "felt_unsafe", sid: "SM2" });
+  expect(d.db.saveReply).toHaveBeenCalledWith({
+    personId: "p1",
+    body: copy.feltUnsafe(),
+    kind: "reply",
+    key: "unsafe:SM2",
+  });
+  expect(d.signal).not.toHaveBeenCalled();
+});
+
+test("felt unsafe and STOP: the reply first, then the stop", async () => {
+  const d = deps("active", [], { passIds: ["a"], requestIds: [] });
+  expect(await runTurn("p1", ["I feel unsafe", "STOP"], d, ["SM1", "SM2"])).toBe("stopped");
+  expect(d.db.saveReply).toHaveBeenCalled();
+  expect(d.db.setStopped).toHaveBeenCalledWith("p1");
+});
+
+test("felt unsafe from a stopped member: a report for a person, no text", async () => {
+  const d = deps("stopped");
+  expect(await runTurn("p1", ["someone grabbed me"], d, ["SM1"])).toBe("felt unsafe");
+  expect(d.db.saveReport).toHaveBeenCalled();
+  expect(d.db.saveReply).not.toHaveBeenCalled();
 });

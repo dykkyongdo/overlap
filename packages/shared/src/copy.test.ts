@@ -35,6 +35,7 @@ const allTexts = [
   copy.followUp(plan),
   copy.thanksForTelling(),
   copy.stopped(),
+  copy.feltUnsafe(),
 ];
 
 describe("the words", () => {
