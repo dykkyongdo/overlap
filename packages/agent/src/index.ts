@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import postgres from "postgres";
 import { createDb, type Db } from "./db.ts";
 import { handle } from "./inbound.ts";
-import { CAP_USD, capStatus, costUsd, createClaude, monthStart, runModel } from "./model.ts";
+import { capGate, costUsd, createClaude, monthStart, runModel } from "./model.ts";
 import { buildUserMessage } from "./prompt.ts";
 import { cancelWorkflow, signalWorkflow, startWorkflow } from "./temporal.ts";
 import { runTurn } from "./turn.ts";
@@ -115,16 +115,10 @@ export class MemberAgent extends DurableObject<Env> {
     const member = await db.memberContext(personId);
     if (!member) return "skipped, no such person";
 
-    // The monthly cap (0026): above it the fast path still works and the rest waits for a
-    // person. ponytail: "waits" is the saved text and this log line; the admin inbox comes later.
+    // The monthly cost cap (0026).
     const now = new Date();
-    const spent = this.spentThisMonth(now);
-    const cap = capStatus(spent);
-    if (cap === "over") {
-      console.warn(`COST: ${personId} is over US$${CAP_USD} this month; left for a person`);
-      return `over the cap (US$${spent.toFixed(2)} this month)`;
-    }
-    if (cap === "flag") console.warn(`COST: ${personId} at US$${spent.toFixed(2)} this month`);
+    const capped = await capGate(personId, this.spentThisMonth(now), now, db);
+    if (capped) return capped;
 
     const [open, recent] = await Promise.all([
       db.openQuestions(personId),

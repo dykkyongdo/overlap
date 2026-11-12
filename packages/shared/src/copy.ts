@@ -102,5 +102,12 @@ export const feltUnsafe = () =>
     "If you're in danger right now, call 911. overlap isn't an emergency service. A person from overlap will read this and get back to you today.",
   );
 
+/**
+ * Once a month at most, to a member over the monthly cost cap: their texts now wait for a
+ * person (decision 0026). ponytail: draft wording.
+ */
+export const personWillReply = () =>
+  smsSafe("Got it. A person from overlap will read your texts and get back to you.");
+
 export const stopped = () =>
   smsSafe("Okay, I'll stop texting you. Text START if you ever want me back.");

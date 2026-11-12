@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { fromLocal } from "@overlap/shared";
 import { expect, test } from "vitest";
-import { type Claude, capStatus, costUsd, monthStart, runModel } from "./model.ts";
+import { type Claude, capGate, capStatus, costUsd, monthStart, runModel } from "./model.ts";
 import type { ToolContext } from "./tools.ts";
 
 type Message = Anthropic.Beta.BetaMessage;
@@ -264,4 +264,26 @@ test("the month starts on the 1st, in UTC", () => {
   expect(new Date(monthStart(new Date("2026-12-01T03:00:00Z"))).toISOString()).toBe(
     "2026-12-01T00:00:00.000Z",
   );
+});
+
+test("over the cap: Claude isn't called, and they're told once a month a person will reply", async () => {
+  const saved: { body: string; kind: string; key: string }[] = [];
+  const db = {
+    saveReply: async (r: { body: string; kind: string; key: string }) => void saved.push(r),
+  };
+  const now = new Date("2026-11-12T22:00:00Z");
+
+  expect(await capGate("p1", 1.5, now, db)).toBeNull();
+  expect(await capGate("p1", 2.5, now, db)).toBeNull(); // flagged, but the turn goes on
+  expect(saved).toEqual([]);
+
+  expect(await capGate("p1", 5.01, now, db)).toBe("over the cap (US$5.01 this month)");
+  await capGate("p1", 5.2, new Date("2026-11-30T23:00:00Z"), db);
+  await capGate("p1", 5.2, new Date("2026-12-02T10:00:00Z"), db);
+  // One key per month: saveReply keeps the first of each, so the text goes once a month.
+  expect(saved.map((r) => r.key)).toEqual(["cap:p1:2026-11", "cap:p1:2026-11", "cap:p1:2026-12"]);
+  expect(saved[0]).toMatchObject({
+    kind: "reply",
+    body: "Got it. A person from overlap will read your texts and get back to you.",
+  });
 });
