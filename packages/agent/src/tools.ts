@@ -7,15 +7,19 @@
 import {
   canSendPass,
   copy,
+  FEEDBACKS,
+  type Feedback,
   fromLocal,
   hasSensitiveWord,
   passWorkflowId,
   requestWorkflowId,
+  type SignalName,
   TASK_QUEUE,
   toLocal,
   WORKFLOW_TYPES,
 } from "@overlap/shared";
-import type { Db, MemberContext } from "./db.ts";
+import type { Db, MemberContext, OpenQuestion } from "./db.ts";
+import { stopMember } from "./stop.ts";
 
 const DAY = 86_400_000;
 /** How far ahead the agent may look or keep looking (design 0001, keep_looking). */
@@ -31,6 +35,7 @@ const REPLY_CHARS = 320;
 /** No turn sends more than this many texts back. */
 const REPLIES_PER_TURN = 2;
 const SUMMARY_CHARS = 500;
+const NOTE_CHARS = 500;
 
 /** A check said no. The message goes back to the model, so it says what to do instead. */
 export class ToolRefusal extends Error {}
@@ -44,7 +49,16 @@ export interface ToolContext {
   turnKey: string;
   db: Pick<
     Db,
-    "searchPlans" | "passFacts" | "insertPass" | "insertRequest" | "saveReply" | "setAbout"
+    | "searchPlans"
+    | "passFacts"
+    | "insertPass"
+    | "insertRequest"
+    | "saveReply"
+    | "setAbout"
+    | "openQuestions"
+    | "setStopped"
+    | "openWork"
+    | "closeOpenWork"
   >;
   startWorkflow: (start: {
     workflowId: string;
@@ -52,10 +66,13 @@ export interface ToolContext {
     taskQueue: string;
     args: unknown[];
   }) => Promise<boolean>;
+  /** False when the workflow has finished: too late, not an error (temporal.ts). */
+  signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
+  cancel: (workflowId: string) => Promise<void>;
   /** Saves the profile summary in the member's Durable Object (decision 0010). */
   setSummary: (summary: string) => void;
   /** This turn's state: the plans the model has seen, and the replies it has saved. */
-  turn: { seenPlanIds: Set<string>; replies: number };
+  turn: { seenPlanIds: Set<string>; replies: number; stopped: boolean };
 }
 
 /** A uuid made from the turn and what it's for, so a retried turn writes the same row. */
@@ -245,6 +262,75 @@ export async function reply(input: { text: string; needs_review: boolean }, ctx:
     : { sent: true };
 }
 
+const QUESTION_WORDS: Record<OpenQuestion["kind"], [one: string, many: string]> = {
+  offer: ["offer", "offers"],
+  follow_up: ["follow-up", "follow-ups"],
+};
+
+/** The member's open question of this kind with this pass id, or a refusal naming the open ones. */
+async function openOne(passId: string, kind: OpenQuestion["kind"], ctx: ToolContext) {
+  const open = (await ctx.db.openQuestions(ctx.personId)).filter((q) => q.kind === kind);
+  const [one, many] = QUESTION_WORDS[kind];
+  if (!open.some((q) => q.passId === passId)) {
+    throw new ToolRefusal(
+      open.length
+        ? `pass_id must be one of their open ${many}: ${open.map((q) => q.passId).join(", ")}.`
+        : `They have no open ${one}.`,
+    );
+  }
+}
+
+/** The day-after answer: how it went, their words, and whether they'd see anyone again (0025). */
+export async function recordFeedback(
+  input: { pass_id: string; feedback: Feedback; note: string | null; see_again: boolean | null },
+  ctx: ToolContext,
+) {
+  if (!FEEDBACKS.includes(input.feedback)) {
+    throw new ToolRefusal(`feedback must be one of ${FEEDBACKS.join(", ")}.`);
+  }
+  const note = input.note?.trim() || null;
+  if (note && note.length > NOTE_CHARS) {
+    throw new ToolRefusal(`note is ${note.length} characters; keep it under ${NOTE_CHARS}.`);
+  }
+  await openOne(input.pass_id, "follow_up", ctx);
+  const heard = await ctx.signal(passWorkflowId(input.pass_id), "feedback", [
+    input.feedback,
+    note,
+    input.see_again,
+  ]);
+  // The workflow thanks them itself.
+  return heard ? { recorded: true } : { recorded: false, note: "Too late; it wasn't saved." };
+}
+
+/** A yes or no to one open offer, when the fast path couldn't tell which (design 0001). */
+export async function answerPass(input: { pass_id: string; yes: boolean }, ctx: ToolContext) {
+  await openOne(input.pass_id, "offer", ctx);
+  const heard = await ctx.signal(passWorkflowId(input.pass_id), "answer", [input.yes]);
+  // The workflow sends "You're in" or "No worries" itself, so don't reply with the same.
+  return heard
+    ? { answered: true, note: "overlap texts them the confirmation; don't repeat it." }
+    : { answered: false, note: "Too late: the plan has started or the offer ended." };
+}
+
+/**
+ * "Stop texting me" in any words: one goodbye, then the same stop as STOP. Unlike STOP, these
+ * words aren't a carrier keyword, so Twilio doesn't answer them; overlap does (design 0001).
+ * The goodbye is saved first: once the member is stopped, a retried turn ignores their texts
+ * and the model never runs again, so a goodbye saved after the stop could be lost. It is keyed
+ * on the turn, so a retry that does reach here saves it once.
+ */
+export async function stopTexts(_input: Record<string, never>, ctx: ToolContext) {
+  await ctx.db.saveReply({
+    personId: ctx.personId,
+    body: copy.stopped(),
+    kind: "reply",
+    key: `turn:${ctx.turnKey}:stopped`,
+  });
+  await stopMember(ctx.personId, ctx);
+  ctx.turn.stopped = true;
+  return { stopped: true, note: "The goodbye is sent. Nothing else to do." };
+}
+
 /** Strict schemas: every property listed and required, optional ones nullable. */
 const schema = (properties: Record<string, unknown>) => ({
   type: "object",
@@ -311,13 +397,57 @@ export const TOOLS = [
       needs_review: { type: "boolean" },
     }),
   },
+  {
+    name: "record_feedback",
+    description:
+      "Their answer to the day-after question about a plan they said yes to. Use only a pass_id from their open follow-ups. didnt_make_it if they didn't go.",
+    strict: true,
+    input_schema: schema({
+      pass_id: { type: "string" },
+      feedback: { type: "string", enum: [...FEEDBACKS] },
+      note: { type: ["string", "null"], description: "What they said about it, in their words." },
+      see_again: {
+        type: ["boolean", "null"],
+        description: "Whether they'd see any of the people again; null if they didn't say.",
+      },
+    }),
+  },
+  {
+    name: "answer_pass",
+    description:
+      "A clear yes or no to one of their open offers, when it's plain which one they mean. If it isn't, ask them with reply instead.",
+    strict: true,
+    input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
+  },
+  {
+    name: "stop_texts",
+    description:
+      "They want no more texts from overlap, in any words. Stops everything and sends one goodbye. Only when they clearly mean it.",
+    strict: true,
+    input_schema: schema({}),
+  },
 ] as const;
 
+type Handler = (input: never, ctx: ToolContext) => Promise<unknown>;
+
+/** After stop_texts, nothing else in the turn may act or text them; stop_texts may repeat. */
+const unlessStopped =
+  (handler: Handler): Handler =>
+  (input, ctx) => {
+    if (ctx.turn.stopped) {
+      return Promise.reject(new ToolRefusal("They asked to stop; nothing else to do."));
+    }
+    return handler(input, ctx);
+  };
+
 /** Each tool's handler, by name. The loop parses input against the strict schema first. */
-export const HANDLERS: Record<string, (input: never, ctx: ToolContext) => Promise<unknown>> = {
-  search_plans: searchPlans,
-  queue_pass: queuePass,
-  keep_looking: keepLooking,
-  update_preferences: updatePreferences,
-  reply,
+export const HANDLERS: Record<string, Handler> = {
+  search_plans: unlessStopped(searchPlans),
+  queue_pass: unlessStopped(queuePass),
+  keep_looking: unlessStopped(keepLooking),
+  update_preferences: unlessStopped(updatePreferences),
+  reply: unlessStopped(reply),
+  record_feedback: unlessStopped(recordFeedback),
+  answer_pass: unlessStopped(answerPass),
+  stop_texts: stopTexts,
 };

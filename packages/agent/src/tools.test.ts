@@ -1,13 +1,16 @@
 import { fromLocal, TASK_QUEUE } from "@overlap/shared";
 import { describe, expect, test } from "vitest";
-import type { PassFacts, PlanResult } from "./db.ts";
+import type { OpenQuestion, PassFacts, PlanResult } from "./db.ts";
 import {
+  answerPass,
   HANDLERS,
   idFrom,
   keepLooking,
   queuePass,
+  recordFeedback,
   reply,
   searchPlans,
+  stopTexts,
   TOOLS,
   type ToolContext,
   ToolRefusal,
@@ -30,7 +33,13 @@ const run: PlanResult = {
 
 /** A turn with fakes that record what they were asked. */
 function turn(
-  opts: { plans?: PlanResult[]; facts?: Partial<PassFacts>; passSaved?: boolean } = {},
+  opts: {
+    plans?: PlanResult[];
+    facts?: Partial<PassFacts>;
+    passSaved?: boolean;
+    open?: OpenQuestion[];
+    signalled?: boolean;
+  } = {},
 ) {
   const calls = {
     search: [] as { query: string; from: Date; to: Date }[],
@@ -40,6 +49,9 @@ function turn(
     started: [] as { workflowId: string; workflowType: string; args: unknown[] }[],
     summary: "",
     about: "",
+    signals: [] as unknown[][],
+    cancelled: [] as string[],
+    db: [] as string[],
   };
   let openRequest: string | undefined;
   const ctx: ToolContext = {
@@ -47,7 +59,7 @@ function turn(
     member: { firstName: "Sam", city: "Vancouver", timezone: TZ, about: "", status: "active" },
     now: NOW,
     turnKey: "SMturn1",
-    turn: { seenPlanIds: new Set(), replies: 0 },
+    turn: { seenPlanIds: new Set(), replies: 0, stopped: false },
     db: {
       searchPlans: async (_p, query, from, to) => {
         calls.search.push({ query, from, to });
@@ -68,10 +80,25 @@ function turn(
         openRequest ??= r.id;
         return { id: openRequest, text: "a run", ours: openRequest === r.id };
       },
-      saveReply: async (r) => void calls.replies.push(r),
+      saveReply: async (r) => {
+        calls.replies.push(r);
+        calls.db.push(`saveReply:${r.key}`);
+      },
       setAbout: async (_p, about) => {
         calls.about = about;
       },
+      openQuestions: async () => opts.open ?? [],
+      setStopped: async () => void calls.db.push("setStopped"),
+      openWork: async () => ({ passIds: ["p9"], requestIds: ["r9"] }),
+      closeOpenWork: async () => void calls.db.push("closeOpenWork"),
+    },
+    signal: async (...args) => {
+      calls.signals.push(args);
+      return opts.signalled ?? true;
+    },
+    cancel: async (id) => {
+      calls.cancelled.push(id);
+      calls.db.push(`cancel:${id}`);
     },
     startWorkflow: async (s) => {
       calls.started.push(s);
@@ -299,6 +326,99 @@ describe("update_preferences and reply", () => {
     await expect(reply({ text: "x".repeat(321), needs_review: false }, ctx)).rejects.toThrow("320");
     await expect(reply({ text: "  ", needs_review: false }, ctx)).rejects.toThrow("empty");
     expect(calls.replies).toEqual([]);
+  });
+});
+
+describe("record_feedback, answer_pass and stop_texts", () => {
+  const followUp: OpenQuestion = { passId: "p1", kind: "follow_up" };
+  const offer: OpenQuestion = { passId: "p2", kind: "offer" };
+
+  test("feedback goes to an open follow-up's workflow, with the note and see-again", async () => {
+    const { ctx, calls } = turn({ open: [followUp, offer] });
+    const input = {
+      pass_id: "p1",
+      feedback: "loved",
+      note: " a bit fast ",
+      see_again: true,
+    } as const;
+    expect(await recordFeedback(input, ctx)).toEqual({ recorded: true });
+    expect(calls.signals).toEqual([["pass-p1", "feedback", ["loved", "a bit fast", true]]]);
+
+    // An empty note and an unknown see-again are sent as null.
+    await recordFeedback({ ...input, feedback: "didnt_make_it", note: "  ", see_again: null }, ctx);
+    expect(calls.signals[1]).toEqual(["pass-p1", "feedback", ["didnt_make_it", null, null]]);
+  });
+
+  test("feedback for a pass that isn't an open follow-up is refused", async () => {
+    const { ctx, calls } = turn({ open: [followUp, offer] });
+    const input = { feedback: "fine", note: null, see_again: null } as const;
+    await expect(recordFeedback({ ...input, pass_id: "p2" }, ctx)).rejects.toThrow("p1");
+    await expect(
+      recordFeedback({ ...input, pass_id: "p1", feedback: "meh" as never }, ctx),
+    ).rejects.toThrow("feedback must be");
+    await expect(recordFeedback({ ...input, pass_id: "p1" }, turn().ctx)).rejects.toThrow(
+      "no open follow-up",
+    );
+    expect(calls.signals).toEqual([]);
+  });
+
+  test("an answer goes only to an open offer; a finished workflow is too late", async () => {
+    const { ctx, calls } = turn({ open: [followUp, offer] });
+    expect(await answerPass({ pass_id: "p2", yes: true }, ctx)).toMatchObject({ answered: true });
+    expect(calls.signals).toEqual([["pass-p2", "answer", [true]]]);
+    await expect(answerPass({ pass_id: "p1", yes: true }, ctx)).rejects.toThrow(ToolRefusal);
+
+    const late = turn({ open: [offer], signalled: false });
+    expect(await answerPass({ pass_id: "p2", yes: false }, late.ctx)).toMatchObject({
+      answered: false,
+    });
+  });
+
+  test("stop_texts says goodbye first, then stops them as STOP does, in order", async () => {
+    const { ctx, calls } = turn();
+    expect(await stopTexts({}, ctx)).toMatchObject({ stopped: true });
+    // The goodbye before the stop, so a retried turn that finds them stopped has already sent it.
+    expect(calls.db).toEqual([
+      "saveReply:turn:SMturn1:stopped",
+      "setStopped",
+      "cancel:pass-p9",
+      "cancel:request-r9",
+      "closeOpenWork",
+    ]);
+    expect(calls.replies).toEqual([
+      {
+        personId: "person-1",
+        body: "Okay, I'll stop texting you. Text START if you ever want me back.",
+        kind: "reply",
+        key: "turn:SMturn1:stopped",
+      },
+    ]);
+  });
+
+  test("after stop_texts no other tool acts or texts in that turn", async () => {
+    const { ctx, calls } = turn({ open: [offer] });
+    await HANDLERS.stop_texts?.({} as never, ctx);
+    const after = calls.db.length;
+    for (const [name, input] of [
+      ["reply", { text: "bye!", needs_review: false }],
+      ["keep_looking", { request: "a run", until: null }],
+      ["search_plans", { query: "", from: null, to: null }],
+      ["answer_pass", { pass_id: "p2", yes: true }],
+    ] as const) {
+      await expect(HANDLERS[name]?.(input as never, ctx)).rejects.toThrow(ToolRefusal);
+    }
+    expect(calls.db).toHaveLength(after);
+    expect(calls.requests).toEqual([]);
+    expect(calls.signals).toEqual([]);
+  });
+
+  test("a retried turn saves the same goodbye key and stops again harmlessly", async () => {
+    const first = turn();
+    await stopTexts({}, first.ctx);
+    const retry = turn(); // a fresh turn with the same last MessageSid
+    await stopTexts({}, retry.ctx);
+    expect(retry.calls.replies.map((r) => r.key)).toEqual(first.calls.replies.map((r) => r.key));
+    expect(retry.calls.db).toEqual(first.calls.db);
   });
 });
 
