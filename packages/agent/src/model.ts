@@ -76,6 +76,8 @@ export async function runModel(
   userMessage: string,
   ctx: ToolContext,
   claude: Claude,
+  /** Called after every round with that round's tokens, so a turn that throws still counts. */
+  onUsage: (round: Usage) => void = () => {},
 ): Promise<ModelResult> {
   const messages: MessageParam[] = [{ role: "user", content: userMessage }];
   const calls: string[] = [];
@@ -83,10 +85,17 @@ export async function runModel(
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const response = await claude(messages);
-    usage.input += response.usage.input_tokens;
-    usage.output += response.usage.output_tokens;
-    usage.cacheRead += response.usage.cache_read_input_tokens ?? 0;
-    usage.cacheWrite += response.usage.cache_creation_input_tokens ?? 0;
+    const spent: Usage = {
+      input: response.usage.input_tokens,
+      output: response.usage.output_tokens,
+      cacheRead: response.usage.cache_read_input_tokens ?? 0,
+      cacheWrite: response.usage.cache_creation_input_tokens ?? 0,
+    };
+    onUsage(spent);
+    usage.input += spent.input;
+    usage.output += spent.output;
+    usage.cacheRead += spent.cacheRead;
+    usage.cacheWrite += spent.cacheWrite;
 
     // Checked before anything in the content is used: a refusal or a cut-off answer does nothing.
     if (response.stop_reason === "refusal") return { end: "refused", calls, usage };

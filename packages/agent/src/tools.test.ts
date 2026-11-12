@@ -417,7 +417,7 @@ describe("record_feedback, answer_pass and stop_texts", () => {
   test("a retried turn saves the same goodbye key and stops again harmlessly", async () => {
     const first = turn();
     await stopTexts({}, first.ctx);
-    const retry = turn(); // a fresh turn with the same last MessageSid
+    const retry = turn(); // a fresh turn with the same first unread MessageSid
     await stopTexts({}, retry.ctx);
     expect(retry.calls.replies.map((r) => r.key)).toEqual(first.calls.replies.map((r) => r.key));
     expect(retry.calls.db).toEqual(first.calls.db);

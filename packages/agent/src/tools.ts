@@ -46,7 +46,7 @@ export interface ToolContext {
   personId: string;
   member: MemberContext;
   now: Date;
-  /** The turn's last MessageSid: the same on a retried turn, so the writes keyed on it repeat. */
+  /** The turn's first unread MessageSid: the same on a retried turn, so keyed writes repeat. */
   turnKey: string;
   db: Pick<
     Db,

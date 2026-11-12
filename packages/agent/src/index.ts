@@ -27,7 +27,7 @@ export class MemberAgent extends DurableObject<Env> {
         received_at integer not null,
         read_at integer
       )`);
-      // Tokens per Claude turn, for the monthly cost cap (decision 0026; M4 iteration 8).
+      // Tokens per Claude request, one row per round, for the monthly cost cap (decision 0026).
       ctx.storage.sql.exec(`create table if not exists usage (
         id integer primary key,
         at integer not null,
@@ -127,8 +127,9 @@ export class MemberAgent extends DurableObject<Env> {
         personId,
         member,
         now,
-        // A turn always has at least one text, so there is a last sid.
-        turnKey: sids[sids.length - 1] ?? personId,
+        // The first unread text: it stays unread until the turn succeeds, so a retry keys its
+        // writes the same way even when more texts have arrived since.
+        turnKey: sids[0] ?? personId,
         db,
         startWorkflow: (start) => startWorkflow(this.env, start),
         signal: (id, name, args) => signalWorkflow(this.env, id, name, args),
@@ -137,17 +138,19 @@ export class MemberAgent extends DurableObject<Env> {
         turn: { seenPlanIds: new Set(), replies: 0, stopped: false },
       },
       createClaude(apiKey),
+      // Saved as each round comes back, so tokens spent on a turn that later throws still count.
+      (spent) =>
+        storage.sql.exec(
+          "insert into usage (at, input, output, cache_read, cache_write) values (?, ?, ?, ?, ?)",
+          Date.now(),
+          spent.input,
+          spent.output,
+          spent.cacheRead,
+          spent.cacheWrite,
+        ),
     );
 
     const u = result.usage;
-    storage.sql.exec(
-      "insert into usage (at, input, output, cache_read, cache_write) values (?, ?, ?, ?, ?)",
-      now.getTime(),
-      u.input,
-      u.output,
-      u.cacheRead,
-      u.cacheWrite,
-    );
     return `${result.end} [${result.calls.join(", ")}] tokens in ${u.input}, out ${u.output}, cache read ${u.cacheRead}, cache write ${u.cacheWrite}`;
   }
 }
