@@ -1,6 +1,7 @@
 // Every text a member gets in slice 1, in one place ("one place for words").
-// The voice is a friend's, never SMS marketing: no reply codes, no "Reply STOP" in every text,
-// any reply works (design 0001, section 8). How to stop is said once, when someone stops.
+// The voice is a friend's, never SMS marketing: no reply codes, any reply works (design 0001,
+// section 8). Only a pass ends with who it's from and how to stop; replies in a conversation the
+// member started don't (decision 0023).
 
 import type { Plan } from "./types.ts";
 
@@ -54,10 +55,13 @@ export const nothingYet = (forWhen: string) =>
 export const requestExpired = (forWhen: string) =>
   smsSafe(`Nothing came up for ${forWhen}. Want me to keep an eye out next week?`);
 
+/** Ends every pass: who it's from and how to stop (decision 0023). */
+export const SIGN_OFF = "overlap. STOP to stop texts";
+
 /** The pass itself. `reason` is written to them, in their own words, and ends with a period. */
 export const passOffer = (plan: Plan, reason: string) =>
   smsSafe(
-    `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?`,
+    `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?\n${SIGN_OFF}`,
   );
 
 /** The reason on a pass found for an open request: their own words, cut to fit one text. */

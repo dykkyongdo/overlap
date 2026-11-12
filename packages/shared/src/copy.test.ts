@@ -39,7 +39,7 @@ const allTexts = [
 describe("the words", () => {
   test("the pass reads like a friend, matching design 0001", () => {
     expect(copy.passOffer(plan, "You said you wanted an easy evening run crew.")).toBe(
-      "Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?",
+      "Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?\noverlap. STOP to stop texts",
     );
     expect(copy.reminder(plan)).toBe("Tomorrow 6pm, 5k + coffee. Meet at the Kits pool steps.");
   });
@@ -50,6 +50,12 @@ describe("the words", () => {
       "America/Vancouver",
     );
     expect(copy.when(t, "America/Vancouver")).toBe("Sat 10:30am");
+  });
+
+  test("only the pass carries the sign-off", () => {
+    for (const text of allTexts) {
+      expect(text.endsWith(`\n${copy.SIGN_OFF}`)).toBe(text.startsWith("Thu 6pm, 5k"));
+    }
   });
 
   test("no reply codes or marketing phrasing in any text", () => {

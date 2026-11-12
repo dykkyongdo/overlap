@@ -59,7 +59,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(texts).toHaveLength(1);
     expect(texts[0]?.status).toBe("dry_run");
     expect(texts[0]?.body).toMatch(
-      /^\w{3} \d.*5k run \+ coffee at Test Beach\. You said easy evening runs\. Want in\?$/,
+      /^\w{3} \d.*5k run \+ coffee at Test Beach\. You said easy evening runs\. Want in\?\noverlap\. STOP to stop texts$/,
     );
 
     await act.setPassStatus(id, "accepted");
