@@ -5,6 +5,7 @@ import {
   FEEDBACKS,
   FITS,
   MESSAGE_STATUSES,
+  OPEN_PASS_STATUSES,
   PASS_STATUSES,
   PERSON_STATUSES,
   PLAN_STATUSES,
@@ -25,6 +26,8 @@ test.each([
   ["passes.feedback", FEEDBACKS],
   ["requests.status", REQUEST_STATUSES],
   ["messages.status", MESSAGE_STATUSES],
+  // The partial unique index behind "one open pass per plan".
+  ["passes_one_open_per_plan", OPEN_PASS_STATUSES],
 ])("%s matches the migration", (_name, values) => {
   expect(sql).toContain(checkList(values));
 });

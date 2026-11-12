@@ -173,8 +173,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await sql`update passes set sent_at = now() where person_id = ${personId}`;
     const planId = planIds[0] ?? "";
     expect(await db.passFacts(personId, planId)).toEqual({
-      status: "active",
-      sentUnasked: 1,
+      personStatus: "active",
+      passesSentInLast7Days: 1,
       hasOpenPassForPlan: false,
     });
 
@@ -217,7 +217,15 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       id: first,
       created: false,
     });
+    // Two at once: the unique index lets only one in, and both see the same request.
     await sql`update requests set status = 'found' where id = ${first}`;
+    const [a, b] = await Promise.all([
+      db.insertRequest(request(crypto.randomUUID())),
+      db.insertRequest(request(crypto.randomUUID())),
+    ]);
+    expect([a?.created, b?.created].sort()).toEqual([false, true]);
+    expect(a?.id).toBe(b?.id);
+    await sql`update requests set status = 'found' where person_id = ${personId}`;
     const second = crypto.randomUUID();
     expect(await db.insertRequest(request(second))).toEqual({ id: second, created: true });
   });

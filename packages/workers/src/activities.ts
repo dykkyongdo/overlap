@@ -149,6 +149,7 @@ export function createActivities(sql: Sql) {
           select pl.id from plans pl, r
           where pl.status = 'live' and pl.city = r.city
             and pl.starts_at > now() and pl.starts_at <= r.expires_at
+            -- Keep in step with searchPlans in packages/agent/src/db.ts.
             and to_tsvector('english', pl.title || ' ' || pl.description || ' ' || array_to_string(pl.tags, ' '))
                 @@ replace(plainto_tsquery('english', r.text)::text, '&', '|')::tsquery
             and not exists (select 1 from passes p where p.person_id = r.person_id and p.plan_id = pl.id)

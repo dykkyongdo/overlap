@@ -183,7 +183,7 @@ What this step teaches:
 | --- | --- | --- |
 | `search_plans(query, when?)` | Upcoming live plans in the member's city | City and time window are set by the server, not the model |
 | `queue_pass(plan_id, reason)` | Inserts a `suggested` pass and starts its workflow | `canSendPass`: at most 2 in 7 days, no open pass for the same plan, member active. The reason must use only the member's own words and facts about the plan |
-| `keep_looking(request, until?)` | Saves an open request and starts its `RequestWorkflow` | One open request per member per kind of plan; expires within 14 days |
+| `keep_looking(request, until?)` | Saves an open request and starts its `RequestWorkflow` | One open request per member, held by a unique index; a second ask gets the open one back. Expires within 14 days |
 | `update_preferences(note)` | Saves what the member wants more or less of | Rewrites the profile summary in the Durable Object, and a short version to `people.about` for matching |
 | `reply(text, needs_review?)` | Texts the member back | Plain characters; `needs_review` is forced on for anything about another person ([0020](../decisions/0020-reply-handling.md)) |
 

@@ -1,7 +1,7 @@
 // The agent's queries: the webhook's two, then the turn's. Locally DATABASE_URL is the docker
 // compose Postgres; in production it comes from Hyperdrive (M6).
 
-import type { PersonStatus } from "@overlap/shared";
+import { type canSendPass, OPEN_PASS_STATUSES, type PersonStatus } from "@overlap/shared";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -33,6 +33,9 @@ export interface PlanResult {
   startsAt: Date;
   timezone: string;
 }
+
+/** The facts canSendPass needs about a new pass, under its own names. `asked` is the caller's. */
+export type PassFacts = Omit<Parameters<typeof canSendPass>[0], "asked">;
 
 /** Plans the model may see in one search, and how much of a description it gets. */
 const SEARCH_LIMIT = 10;
@@ -92,7 +95,7 @@ export function createDb(sql: Sql) {
     async openWork(personId: string): Promise<{ passIds: string[]; requestIds: string[] }> {
       const passes = await sql<{ id: string }[]>`
         select id from passes
-        where person_id = ${personId} and status in ('suggested', 'approved', 'sent', 'accepted')`;
+        where person_id = ${personId} and status in ${sql(OPEN_PASS_STATUSES)}`;
       const requests = await sql<{ id: string }[]>`
         select id from requests where person_id = ${personId} and status = 'open'`;
       return { passIds: passes.map((p) => p.id), requestIds: requests.map((r) => r.id) };
@@ -124,8 +127,13 @@ export function createDb(sql: Sql) {
 
     /**
      * Live plans in the member's city starting inside [from, to], soonest first, that they
-     * haven't had a pass for. Any word of `query` may match (as RequestWorkflow's search); an
-     * empty query lists everything in the window. The caller clamps the window.
+     * haven't had a pass for. Any word of `query` may match; an empty query lists everything in
+     * the window. The caller clamps the window.
+     *
+     * Keep the match in step with queuePassForRequest in packages/workers/src/activities.ts: the
+     * same words should find the same plans whether the agent or RequestWorkflow is looking.
+     * ponytail: two copies of one expression; move it to a SQL function by migration if it
+     * changes more than once.
      */
     async searchPlans(
       personId: string,
@@ -147,18 +155,13 @@ export function createDb(sql: Sql) {
     },
 
     /** The facts canSendPass needs for a new pass to this plan. */
-    async passFacts(
-      personId: string,
-      planId: string,
-    ): Promise<{ status: PersonStatus; sentUnasked: number; hasOpenPassForPlan: boolean }> {
-      const [row] = await sql<
-        { status: PersonStatus; sentUnasked: number; hasOpenPassForPlan: boolean }[]
-      >`
-        select pe.status,
+    async passFacts(personId: string, planId: string): Promise<PassFacts> {
+      const [row] = await sql<PassFacts[]>`
+        select pe.status as "personStatus",
           (select count(*)::int from passes s where s.person_id = pe.id and not s.asked
-             and s.sent_at > now() - interval '7 days') as "sentUnasked",
+             and s.sent_at > now() - interval '7 days') as "passesSentInLast7Days",
           exists (select 1 from passes s where s.person_id = pe.id and s.plan_id = ${planId}
-             and s.status in ('suggested', 'approved', 'sent', 'accepted')) as "hasOpenPassForPlan"
+             and s.status in ${sql(OPEN_PASS_STATUSES)}) as "hasOpenPassForPlan"
         from people pe where pe.id = ${personId}`;
       if (!row) throw new Error(`no person ${personId}`);
       return row;
@@ -167,6 +170,9 @@ export function createDb(sql: Sql) {
     /**
      * A `suggested` pass the member asked for, waiting for a person's approval. False if they
      * already have an open pass for the plan (the unique index), so a retried turn adds nothing.
+     * `asked` is always true: only the agent calls this, and only when the member asked. Fit is
+     * `good` because the model doesn't grade fit; ponytail: take it as a parameter if approval
+     * or matching ever reads it.
      */
     async insertPass(pass: {
       id: string;
@@ -186,8 +192,9 @@ export function createDb(sql: Sql) {
     },
 
     /**
-     * An open request, one per member: if one is open already, it is returned instead and
-     * `created` is false, so a retried turn or a second ask never starts a second search.
+     * An open request, one per member (the partial unique index): if one is open already, it is
+     * returned instead and `created` is false, so a retried turn or a second ask never starts a
+     * second search, even when two inserts race.
      */
     async insertRequest(request: {
       id: string;
@@ -198,10 +205,9 @@ export function createDb(sql: Sql) {
     }): Promise<{ id: string; created: boolean }> {
       const [created] = await sql<{ id: string }[]>`
         insert into requests (id, person_id, text, expires_at, workflow_id)
-        select ${request.id}, ${request.personId}, ${request.text}, ${request.expiresAt},
-               ${request.workflowId}
-        where not exists (select 1 from requests where person_id = ${request.personId}
-                          and status = 'open')
+        values (${request.id}, ${request.personId}, ${request.text}, ${request.expiresAt},
+                ${request.workflowId})
+        on conflict do nothing
         returning id`;
       if (created) return { id: created.id, created: true };
       const [open] = await sql<{ id: string }[]>`
