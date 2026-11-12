@@ -119,11 +119,14 @@ PassWorkflow(passId)
      record, end
 ```
 
+**Decided since M2, and now in the code** (before M4, as section 8 decided):
+
+- The offer ends with `overlap. STOP to stop texts` ([0023](../decisions/0023-texting-in-canada.md)).
+- The reminder is a question: "Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps." ([0025](../decisions/0025-the-number-that-matters.md)).
+- The day-after text is one text, "How was 5k + coffee? Want to see any of them again?", and the feedback signal takes `didnt_make_it` and a see-again answer, stored in `passes.see_again` (migration `20261112000000_day_after_answers`, [0025](../decisions/0025-the-number-that-matters.md)).
+
 **Decided since M2 and not yet in the code:**
 
-- The offer ends with a short line naming overlap and saying how to stop, such as `overlap. STOP to stop texts` ([0023](../decisions/0023-texting-in-canada.md)).
-- The reminder is a question: "Still on for tomorrow?" ([0025](../decisions/0025-the-number-that-matters.md)).
-- The day-after text also asks "want to see any of them again?", and the feedback signal gains a "didn't make it" value and the see-again answer ([0025](../decisions/0025-the-number-that-matters.md)). The new feedback value needs a migration.
 - The first reply says when to expect an answer, and approvals happen at two set times a day ([0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)).
 - The weekly limit counts unasked passes only, so `passes` records whether a pass was asked for, by migration ([0022](../decisions/0022-find-events-and-stay-in-the-chat.md), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)). Three unasked passes in a row with no answer pause the unasked ones ([0031](../decisions/0031-pass-rules-tap-ignored-counts-english.md)).
 - `queue_pass` takes two reasons, one for the text and one for the pass page, and the text's is checked for sensitive words ([0030](../decisions/0030-sensitive-words-and-hard-limits.md)).
