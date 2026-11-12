@@ -90,7 +90,7 @@ create table messages (
   provider_sid    text,                             -- Twilio's id
   status          text not null
                   check (status in ('received', 'dry_run', 'queued', 'sent', 'failed')),
-  idempotency_key text unique,                      -- outbound only: a retry never texts twice
+  idempotency_key text unique,                      -- out: a retry never texts twice; in: in:<MessageSid>
   created_at      timestamptz not null default now()
 );
 

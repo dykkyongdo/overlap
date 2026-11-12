@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import sql from "../db/migrations/20261109000000_slice1_core.sql?raw";
+import core from "../db/migrations/20261109000000_slice1_core.sql?raw";
+import dayAfter from "../db/migrations/20261112000000_day_after_answers.sql?raw";
 import {
   FEEDBACKS,
   FITS,
@@ -12,6 +13,8 @@ import {
 
 // Each status union in types.ts must match a check constraint in the migration, so the database
 // and the code can't drift apart.
+// A later migration replaces a check, so all of them are searched.
+const sql = core + dayAfter;
 const checkList = (values: readonly string[]) => `in (${values.map((v) => `'${v}'`).join(", ")})`;
 
 test.each([

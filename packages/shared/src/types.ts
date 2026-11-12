@@ -28,7 +28,7 @@ export const OPEN_PASS_STATUSES = [
 export const FITS = ["strong", "good", "maybe"] as const;
 export type Fit = (typeof FITS)[number];
 
-export const FEEDBACKS = ["loved", "fine", "not_for_me"] as const;
+export const FEEDBACKS = ["loved", "fine", "not_for_me", "didnt_make_it"] as const;
 export type Feedback = (typeof FEEDBACKS)[number];
 
 export const REQUEST_STATUSES = ["open", "found", "expired", "cancelled"] as const;
@@ -75,6 +75,7 @@ export interface Pass {
   answeredAt: Date | null;
   feedback: Feedback | null;
   feedbackNote: string | null;
+  seeAgain: boolean | null;
 }
 
 export interface Request {
