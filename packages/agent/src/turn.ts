@@ -1,6 +1,7 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
-// M3 has only the fast path: stop, start, and a yes or no to the one open question. Everything
-// it does is safe to repeat, because a turn that throws runs again from the same texts.
+// The fast path first (stop, start, felt unsafe, a yes or no to the one open question), without
+// Claude; everything else goes to the model step (M4). Everything is safe to repeat, because a
+// turn that throws runs again from the same texts.
 
 import { feelsUnsafe, passWorkflowId, readReply, type SignalName } from "@overlap/shared";
 import type { Db } from "./db.ts";
@@ -21,6 +22,11 @@ export interface TurnDeps {
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
+  /**
+   * The Claude turn (model.ts), for everything the fast path doesn't settle. Returns its log
+   * line. Left out, the texts are only marked read.
+   */
+  model?: () => Promise<string>;
 }
 
 /** What the turn did. The object logs it as the turn's one line. */
@@ -32,7 +38,8 @@ export type TurnResult =
   | "felt unsafe"
   | "answered"
   | "too late"
-  | "for the model";
+  | "for the model"
+  | `model: ${string}`;
 
 export async function runTurn(
   personId: string,
@@ -87,7 +94,6 @@ export async function runTurn(
     }
   }
 
-  // ponytail: M4's Claude loop takes everything else (several texts, an ambiguous yes, a
-  // follow-up answer, anything that isn't a quick reply). For now they are only marked read.
-  return "for the model";
+  // Everything else: several texts, an ambiguous yes, a follow-up answer, a question.
+  return deps.model ? `model: ${await deps.model()}` : "for the model";
 }

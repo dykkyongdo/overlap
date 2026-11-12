@@ -107,3 +107,19 @@ test("felt unsafe from a stopped member: a report for a person, no text", async 
   expect(d.db.saveReport).toHaveBeenCalled();
   expect(d.db.saveReply).not.toHaveBeenCalled();
 });
+
+test("what the fast path doesn't settle goes to the model, once", async () => {
+  const d = deps("active");
+  const model = vi.fn(async () => "end_turn [search_plans, reply]");
+  expect(await runTurn("p1", ["anyone for a run thu?"], { ...d, model })).toBe(
+    "model: end_turn [search_plans, reply]",
+  );
+  expect(model).toHaveBeenCalledTimes(1);
+
+  // The fast path never asks the model.
+  const answered = deps("active", [offer]);
+  const unused = vi.fn(async () => "");
+  expect(await runTurn("p1", ["yep"], { ...answered, model: unused })).toBe("answered");
+  expect(await runTurn("p1", ["STOP"], { ...answered, model: unused })).toBe("stopped");
+  expect(unused).not.toHaveBeenCalled();
+});
