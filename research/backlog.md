@@ -52,3 +52,10 @@ v1 is English only ([0031](../docs/decisions/0031-pass-rules-tap-ignored-counts-
 - **Logged:** 2026-11-09.
 
 iMessage, WhatsApp or a native app, behind the messaging layer ([0005](../docs/decisions/0005-channel-sms-and-web.md)).
+
+## An admin inbox for what waits for a person
+
+- **Park until:** the admin is built (after M5's approval endpoint).
+- **Logged:** 2026-11-12, from the review of M4's cost cap.
+
+Three things in M4 wait for a person but only reach a log line: replies held with `needs_review` (`messages.kind = 'reply_held'`), "felt unsafe" reports (`SAFETY:`), and members over the monthly cost cap, whose texts sit in `messages` (`COST:`). Decision 0026 also wants the member list to flag anyone past US$2 this month. One inbox page that lists all three, oldest first, covers them.

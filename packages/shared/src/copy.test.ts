@@ -36,6 +36,7 @@ const allTexts = [
   copy.thanksForTelling(),
   copy.stopped(),
   copy.feltUnsafe(),
+  copy.personWillReply(),
 ];
 
 describe("the words", () => {

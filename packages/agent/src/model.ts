@@ -3,6 +3,8 @@
 // itself is in createClaude, so tests pass a scripted fake and never call the API.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { copy } from "@overlap/shared";
+import type { Db } from "./db.ts";
 import { SYSTEM } from "./prompt.ts";
 import { HANDLERS, TOOLS, type ToolContext, ToolRefusal } from "./tools.ts";
 
@@ -29,6 +31,76 @@ export interface Usage {
   cacheWrite: number;
 }
 
+/**
+ * Opus 5.5, US$ per million tokens. Input, output and cache read are 0019's [S]; a 5-minute
+ * cache write at 1.25 times input is Anthropic's pricing page [S], not in a decision.
+ */
+const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+
+/**
+ * What tokens cost, in US dollars. ponytail: priced as Opus 5.5 even when a refusal ran on the
+ * fallback model, whose price differs; refusals are rare, and the cap only needs to be close.
+ */
+export function costUsd(u: Usage): number {
+  return (
+    (u.input * PRICE.input +
+      u.output * PRICE.output +
+      u.cacheRead * PRICE.cacheRead +
+      u.cacheWrite * PRICE.cacheWrite) /
+    1_000_000
+  );
+}
+
+/** A member's monthly Claude spend: flagged for a person at US$2, stopped at US$5 (0026). */
+const FLAG_USD = 2;
+const CAP_USD = 5;
+
+export function capStatus(spentUsd: number): "ok" | "flag" | "over" {
+  if (spentUsd >= CAP_USD) return "over";
+  return spentUsd >= FLAG_USD ? "flag" : "ok";
+}
+
+/**
+ * The start of this month, in UTC. ponytail: a UTC month, not the member's own; the cap moves
+ * by a few hours at month end, which doesn't matter at US$5.
+ */
+export function monthStart(now: Date): number {
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+}
+
+/**
+ * Before a Claude turn: over the cap, the member is told once a month that a person will reply,
+ * and Claude isn't called; their texts stay in `messages` for that person (0026). Returns the
+ * turn's log line when it stops the turn, else null. The fast path runs before this, so STOP,
+ * START and "felt unsafe" always work.
+ *
+ * Checked once per turn, not per round: a member just under the cap can go over by one turn,
+ * about US$0.03 (iteration 7's run). ponytail: the admin's flag at US$2 and the inbox of waiting
+ * texts are a log line until the admin exists (research/backlog.md).
+ */
+export async function capGate(
+  personId: string,
+  spentUsd: number,
+  now: Date,
+  db: Pick<Db, "saveReply">,
+): Promise<string | null> {
+  const status = capStatus(spentUsd);
+  const spent = `US$${spentUsd.toFixed(2)} this month`;
+  if (status === "flag") console.warn(`COST: ${personId} at ${spent}`);
+  if (status !== "over") return null;
+  console.warn(
+    `COST: ${personId} is over US$${CAP_USD} at ${spent}; their texts wait for a person`,
+  );
+  const month = new Date(monthStart(now)).toISOString().slice(0, 7);
+  await db.saveReply({
+    personId,
+    body: copy.personWillReply(),
+    kind: "reply",
+    key: `cap:${personId}:${month}`,
+  });
+  return `over the cap (${spent})`;
+}
+
 export interface ModelResult {
   /** Why the loop ended. Only `done` means Claude finished on its own. */
   end: "done" | "refused" | "max_tokens" | "round cap" | "unexpected stop";
@@ -40,8 +112,9 @@ export interface ModelResult {
 /**
  * Claude Opus 5.5 at low effort (0019). Thinking is always on for this model and is left to
  * effort; tool_choice is auto, since forcing a tool is refused. The system prompt and tools are
- * one cached prefix, the same for every member. A refusal is re-run on Anthropic's chosen
- * fallback model, server side.
+ * one cached prefix, the same for every member. A second, automatic breakpoint caches the turn's
+ * conversation so far, so each later round reads the earlier ones instead of paying for them
+ * again. A refusal is re-run on Anthropic's chosen fallback model, server side.
  */
 export function createClaude(apiKey: string): Claude {
   const client = new Anthropic({ apiKey });
@@ -53,6 +126,7 @@ export function createClaude(apiKey: string): Claude {
       max_tokens: MAX_OUTPUT_TOKENS,
       output_config: { effort: "low" },
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      cache_control: { type: "ephemeral" },
       tools,
       tool_choice: { type: "auto" },
       messages,
