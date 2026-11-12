@@ -1,7 +1,7 @@
 // The agent's queries: the webhook's two, then the turn's. Locally DATABASE_URL is the docker
 // compose Postgres; in production it comes from Hyperdrive (M6).
 
-import type { PersonStatus } from "@overlap/shared";
+import { type canSendPass, OPEN_PASS_STATUSES, type PersonStatus } from "@overlap/shared";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -13,6 +13,41 @@ export interface OpenQuestion {
 
 /** The pass workflow listens for feedback this long after the follow-up (workflows.ts, step 6). */
 const FEEDBACK_WINDOW = "4 days";
+
+/** Who the agent is talking to: what it needs for the prompt and to scope every tool. */
+export interface MemberContext {
+  firstName: string;
+  city: string;
+  timezone: string;
+  about: string;
+  status: PersonStatus;
+}
+
+/** A plan as the model sees it: structured fields only, never raw host text (research 11, 4). */
+export interface PlanResult {
+  id: string;
+  title: string;
+  description: string;
+  tags: string[];
+  venue: string;
+  startsAt: Date;
+  timezone: string;
+}
+
+/** The facts canSendPass needs about a new pass, under its own names. `asked` is the caller's. */
+export type PassFacts = Omit<Parameters<typeof canSendPass>[0], "asked">;
+
+/** Plans the model may see in one search, and how much of a description it gets. */
+const SEARCH_LIMIT = 10;
+const DESCRIPTION_CHARS = 300;
+
+/** One line of the conversation, for the prompt's recent history. */
+export interface RecentMessage {
+  direction: "in" | "out";
+  kind: string;
+  body: string;
+  createdAt: Date;
+}
 
 export interface InboundText {
   personId: string;
@@ -60,7 +95,7 @@ export function createDb(sql: Sql) {
     async openWork(personId: string): Promise<{ passIds: string[]; requestIds: string[] }> {
       const passes = await sql<{ id: string }[]>`
         select id from passes
-        where person_id = ${personId} and status in ('suggested', 'approved', 'sent', 'accepted')`;
+        where person_id = ${personId} and status in ${sql(OPEN_PASS_STATUSES)}`;
       const requests = await sql<{ id: string }[]>`
         select id from requests where person_id = ${personId} and status = 'open'`;
       return { passIds: passes.map((p) => p.id), requestIds: requests.map((r) => r.id) };
@@ -81,6 +116,146 @@ export function createDb(sql: Sql) {
       await sql`
         update requests set status = 'cancelled'
         where person_id = ${personId} and status = 'open'`;
+    },
+
+    async memberContext(personId: string): Promise<MemberContext | undefined> {
+      const [row] = await sql<MemberContext[]>`
+        select first_name as "firstName", city, timezone, about, status
+        from people where id = ${personId}`;
+      return row;
+    },
+
+    /**
+     * Live plans in the member's city starting inside [from, to], soonest first, that they
+     * haven't had a pass for. Any word of `query` may match; an empty query lists everything in
+     * the window. The caller clamps the window.
+     *
+     * Keep the match in step with queuePassForRequest in packages/workers/src/activities.ts: the
+     * same words should find the same plans whether the agent or RequestWorkflow is looking.
+     * ponytail: two copies of one expression; move it to a SQL function by migration if it
+     * changes more than once.
+     */
+    async searchPlans(
+      personId: string,
+      query: string,
+      from: Date,
+      to: Date,
+    ): Promise<PlanResult[]> {
+      return sql<PlanResult[]>`
+        select pl.id, pl.title, left(pl.description, ${DESCRIPTION_CHARS}) as description,
+               pl.tags, pl.venue, pl.starts_at as "startsAt", pl.timezone
+        from plans pl join people pe on pe.id = ${personId} and pe.city = pl.city
+        where pl.status = 'live' and pl.starts_at >= ${from} and pl.starts_at <= ${to}
+          and (${query.trim()} = '' or
+               to_tsvector('english', pl.title || ' ' || pl.description || ' ' || array_to_string(pl.tags, ' '))
+               @@ replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery)
+          and not exists (select 1 from passes p where p.person_id = pe.id and p.plan_id = pl.id)
+        order by pl.starts_at
+        limit ${SEARCH_LIMIT}`;
+    },
+
+    /** The facts canSendPass needs for a new pass to this plan. */
+    async passFacts(personId: string, planId: string): Promise<PassFacts> {
+      const [row] = await sql<PassFacts[]>`
+        select pe.status as "personStatus",
+          (select count(*)::int from passes s where s.person_id = pe.id and not s.asked
+             and s.sent_at > now() - interval '7 days') as "passesSentInLast7Days",
+          exists (select 1 from passes s where s.person_id = pe.id and s.plan_id = ${planId}
+             and s.status in ${sql(OPEN_PASS_STATUSES)}) as "hasOpenPassForPlan"
+        from people pe where pe.id = ${personId}`;
+      if (!row) throw new Error(`no person ${personId}`);
+      return row;
+    },
+
+    /**
+     * A `suggested` pass the member asked for, waiting for a person's approval. False if they
+     * already have an open pass for the plan (the unique index), so a retried turn adds nothing.
+     * `asked` is always true: only the agent calls this, and only when the member asked. Fit is
+     * `good` because the model doesn't grade fit; ponytail: take it as a parameter if approval
+     * or matching ever reads it.
+     */
+    async insertPass(pass: {
+      id: string;
+      personId: string;
+      planId: string;
+      reason: string;
+      textReason: string | null;
+      workflowId: string;
+    }): Promise<boolean> {
+      const rows = await sql`
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)
+        values (${pass.id}, ${pass.personId}, ${pass.planId}, ${pass.reason}, ${pass.textReason},
+                'good', ${pass.workflowId}, true)
+        on conflict do nothing
+        returning id`;
+      return rows.length === 1;
+    },
+
+    /**
+     * An open request, one per member (the partial unique index): if one is open already, it is
+     * returned instead and `created` is false, so a retried turn or a second ask never starts a
+     * second search, even when two inserts race.
+     */
+    async insertRequest(request: {
+      id: string;
+      personId: string;
+      text: string;
+      expiresAt: Date;
+      workflowId: string;
+    }): Promise<{ id: string; created: boolean }> {
+      const [created] = await sql<{ id: string }[]>`
+        insert into requests (id, person_id, text, expires_at, workflow_id)
+        values (${request.id}, ${request.personId}, ${request.text}, ${request.expiresAt},
+                ${request.workflowId})
+        on conflict do nothing
+        returning id`;
+      if (created) return { id: created.id, created: true };
+      const [open] = await sql<{ id: string }[]>`
+        select id from requests where person_id = ${request.personId} and status = 'open'
+        order by created_at desc limit 1`;
+      if (!open) throw new Error(`no open request for ${request.personId}`);
+      return { id: open.id, created: false };
+    },
+
+    /**
+     * Saves a reply as a dry run (sending is M6), once per key: a retried turn writes nothing
+     * new. Not filtered on status, unlike the workflows' texts, because the turn has already
+     * checked it and the one text a stopping member gets is the goodbye.
+     */
+    async saveReply(reply: {
+      personId: string;
+      body: string;
+      kind: "reply" | "reply_held";
+      key: string;
+    }): Promise<void> {
+      await sql`
+        insert into messages (person_id, phone, direction, body, kind, status, idempotency_key)
+        select id, phone, 'out', ${reply.body}, ${reply.kind}, 'dry_run', ${reply.key}
+        from people where id = ${reply.personId}
+        on conflict (idempotency_key) do nothing`;
+    },
+
+    /**
+     * The last `limit` texts in and out, oldest first, leaving out this turn's own texts (by
+     * Twilio sid), which the prompt shows separately. Held replies weren't sent, so they're out.
+     */
+    async recentMessages(
+      personId: string,
+      excludeSids: string[],
+      limit = 10,
+    ): Promise<RecentMessage[]> {
+      const rows = await sql<RecentMessage[]>`
+        select direction, kind, body, created_at as "createdAt" from messages
+        where person_id = ${personId} and kind <> 'reply_held'
+          and (provider_sid is null or provider_sid <> all(${excludeSids}::text[]))
+        order by created_at desc, id desc
+        limit ${limit}`;
+      return rows.reverse();
+    },
+
+    /** The short summary matching reads (design 0001, section 6, `update_preferences`). */
+    async setAbout(personId: string, about: string): Promise<void> {
+      await sql`update people set about = ${about}, updated_at = now() where id = ${personId}`;
     },
 
     /** START: only a stopped member comes back. */
