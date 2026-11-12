@@ -11,6 +11,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
   const sql = postgres(url ?? "", { onnotice: () => {} });
   const db = createDb(sql);
   const phone = `+1604556${String(Date.now()).slice(-4)}`;
+  // Its own city: the workers' tests run at the same time on the same database, and their
+  // request search would find this file's plans in Vancouver.
+  const CITY = "Agent Test City";
 
   async function clear() {
     await sql`delete from messages where phone = ${phone}`;
@@ -28,10 +31,10 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await clear();
     const [person] = await sql<{ id: string }[]>`
       insert into people (phone, first_name, city, timezone)
-      values (${phone}, 'Ari', 'Vancouver', 'America/Vancouver') returning id`;
+      values (${phone}, 'Ari', ${CITY}, 'America/Vancouver') returning id`;
     const plans = await sql<{ id: string }[]>`
       insert into plans (title, city, timezone, venue, meet_point, starts_at)
-      select 'Plan ' || n, 'Vancouver', 'America/Vancouver', 'Agent Test Park', 'the gate',
+      select 'Plan ' || n, ${CITY}, 'America/Vancouver', 'Agent Test Park', 'the gate',
              now() + interval '3 days'
       from generate_series(1, 5) n returning id`;
     if (!person) throw new Error("seed failed");
@@ -128,7 +131,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await db.setAbout(personId, "new to Vancouver, likes evening runs");
     expect(await db.memberContext(personId)).toEqual({
       firstName: "Ari",
-      city: "Vancouver",
+      city: CITY,
       timezone: "America/Vancouver",
       about: "new to Vancouver, likes evening runs",
       status: "active",

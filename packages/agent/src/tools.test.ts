@@ -80,7 +80,10 @@ function turn(
         openRequest ??= r.id;
         return { id: openRequest, text: "a run", ours: openRequest === r.id };
       },
-      saveReply: async (r) => void calls.replies.push(r),
+      saveReply: async (r) => {
+        calls.replies.push(r);
+        calls.db.push(`saveReply:${r.key}`);
+      },
       setAbout: async (_p, about) => {
         calls.about = about;
       },
@@ -93,7 +96,10 @@ function turn(
       calls.signals.push(args);
       return opts.signalled ?? true;
     },
-    cancel: async (id) => void calls.cancelled.push(id),
+    cancel: async (id) => {
+      calls.cancelled.push(id);
+      calls.db.push(`cancel:${id}`);
+    },
     startWorkflow: async (s) => {
       calls.started.push(s);
       return true;
@@ -368,11 +374,17 @@ describe("record_feedback, answer_pass and stop_texts", () => {
     });
   });
 
-  test("stop_texts stops them as STOP does, says goodbye once, and nothing replies after", async () => {
+  test("stop_texts says goodbye first, then stops them as STOP does, in order", async () => {
     const { ctx, calls } = turn();
     expect(await stopTexts({}, ctx)).toMatchObject({ stopped: true });
-    expect(calls.db).toEqual(["setStopped", "closeOpenWork"]);
-    expect(calls.cancelled).toEqual(["pass-p9", "request-r9"]);
+    // The goodbye before the stop, so a retried turn that finds them stopped has already sent it.
+    expect(calls.db).toEqual([
+      "saveReply:turn:SMturn1:stopped",
+      "setStopped",
+      "cancel:pass-p9",
+      "cancel:request-r9",
+      "closeOpenWork",
+    ]);
     expect(calls.replies).toEqual([
       {
         personId: "person-1",
@@ -381,7 +393,32 @@ describe("record_feedback, answer_pass and stop_texts", () => {
         key: "turn:SMturn1:stopped",
       },
     ]);
-    await expect(reply({ text: "bye!", needs_review: false }, ctx)).rejects.toThrow("stop");
+  });
+
+  test("after stop_texts no other tool acts or texts in that turn", async () => {
+    const { ctx, calls } = turn({ open: [offer] });
+    await HANDLERS.stop_texts?.({} as never, ctx);
+    const after = calls.db.length;
+    for (const [name, input] of [
+      ["reply", { text: "bye!", needs_review: false }],
+      ["keep_looking", { request: "a run", until: null }],
+      ["search_plans", { query: "", from: null, to: null }],
+      ["answer_pass", { pass_id: "p2", yes: true }],
+    ] as const) {
+      await expect(HANDLERS[name]?.(input as never, ctx)).rejects.toThrow(ToolRefusal);
+    }
+    expect(calls.db).toHaveLength(after);
+    expect(calls.requests).toEqual([]);
+    expect(calls.signals).toEqual([]);
+  });
+
+  test("a retried turn saves the same goodbye key and stops again harmlessly", async () => {
+    const first = turn();
+    await stopTexts({}, first.ctx);
+    const retry = turn(); // a fresh turn with the same last MessageSid
+    await stopTexts({}, retry.ctx);
+    expect(retry.calls.replies.map((r) => r.key)).toEqual(first.calls.replies.map((r) => r.key));
+    expect(retry.calls.db).toEqual(first.calls.db);
   });
 });
 

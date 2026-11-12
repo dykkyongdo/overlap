@@ -43,8 +43,9 @@ export async function runTurn(
     return "restarted";
   }
 
-  // STOP anywhere in the turn wins. No text from us: Twilio's Advanced Opt-Out answers STOP and
-  // blocks sends itself (decision 0023).
+  // STOP anywhere in the turn wins. No text from us for the STOP keyword: Twilio's Advanced
+  // Opt-Out answers it and blocks sends itself (decision 0023). Other wording goes to the model,
+  // whose stop_texts tool does send a goodbye.
   if (replies.includes("stop")) {
     await stopMember(personId, deps);
     return "stopped";

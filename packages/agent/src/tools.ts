@@ -241,7 +241,6 @@ export async function updatePreferences(input: { summary: string }, ctx: ToolCon
 }
 
 export async function reply(input: { text: string; needs_review: boolean }, ctx: ToolContext) {
-  if (ctx.turn.stopped) throw new ToolRefusal("They asked to stop; the goodbye is already sent.");
   if (ctx.turn.replies >= REPLIES_PER_TURN) {
     throw new ToolRefusal(`Already ${REPLIES_PER_TURN} replies this turn; say it in those.`);
   }
@@ -263,14 +262,20 @@ export async function reply(input: { text: string; needs_review: boolean }, ctx:
     : { sent: true };
 }
 
+const QUESTION_WORDS: Record<OpenQuestion["kind"], [one: string, many: string]> = {
+  offer: ["offer", "offers"],
+  follow_up: ["follow-up", "follow-ups"],
+};
+
 /** The member's open question of this kind with this pass id, or a refusal naming the open ones. */
 async function openOne(passId: string, kind: OpenQuestion["kind"], ctx: ToolContext) {
   const open = (await ctx.db.openQuestions(ctx.personId)).filter((q) => q.kind === kind);
+  const [one, many] = QUESTION_WORDS[kind];
   if (!open.some((q) => q.passId === passId)) {
     throw new ToolRefusal(
       open.length
-        ? `pass_id must be one of their open ${kind === "offer" ? "offers" : "follow-ups"}: ${open.map((q) => q.passId).join(", ")}.`
-        : `They have no open ${kind === "offer" ? "offer" : "follow-up"}.`,
+        ? `pass_id must be one of their open ${many}: ${open.map((q) => q.passId).join(", ")}.`
+        : `They have no open ${one}.`,
     );
   }
 }
@@ -308,18 +313,21 @@ export async function answerPass(input: { pass_id: string; yes: boolean }, ctx: 
 }
 
 /**
- * "Stop texting me" in any words: the same stop as STOP, then one goodbye. Unlike STOP, these
+ * "Stop texting me" in any words: one goodbye, then the same stop as STOP. Unlike STOP, these
  * words aren't a carrier keyword, so Twilio doesn't answer them; overlap does (design 0001).
+ * The goodbye is saved first: once the member is stopped, a retried turn ignores their texts
+ * and the model never runs again, so a goodbye saved after the stop could be lost. It is keyed
+ * on the turn, so a retry that does reach here saves it once.
  */
 export async function stopTexts(_input: Record<string, never>, ctx: ToolContext) {
-  await stopMember(ctx.personId, ctx);
-  ctx.turn.stopped = true;
   await ctx.db.saveReply({
     personId: ctx.personId,
     body: copy.stopped(),
     kind: "reply",
     key: `turn:${ctx.turnKey}:stopped`,
   });
+  await stopMember(ctx.personId, ctx);
+  ctx.turn.stopped = true;
   return { stopped: true, note: "The goodbye is sent. Nothing else to do." };
 }
 
@@ -420,14 +428,26 @@ export const TOOLS = [
   },
 ] as const;
 
+type Handler = (input: never, ctx: ToolContext) => Promise<unknown>;
+
+/** After stop_texts, nothing else in the turn may act or text them; stop_texts may repeat. */
+const unlessStopped =
+  (handler: Handler): Handler =>
+  (input, ctx) => {
+    if (ctx.turn.stopped) {
+      return Promise.reject(new ToolRefusal("They asked to stop; nothing else to do."));
+    }
+    return handler(input, ctx);
+  };
+
 /** Each tool's handler, by name. The loop parses input against the strict schema first. */
-export const HANDLERS: Record<string, (input: never, ctx: ToolContext) => Promise<unknown>> = {
-  search_plans: searchPlans,
-  queue_pass: queuePass,
-  keep_looking: keepLooking,
-  update_preferences: updatePreferences,
-  reply,
-  record_feedback: recordFeedback,
-  answer_pass: answerPass,
+export const HANDLERS: Record<string, Handler> = {
+  search_plans: unlessStopped(searchPlans),
+  queue_pass: unlessStopped(queuePass),
+  keep_looking: unlessStopped(keepLooking),
+  update_preferences: unlessStopped(updatePreferences),
+  reply: unlessStopped(reply),
+  record_feedback: unlessStopped(recordFeedback),
+  answer_pass: unlessStopped(answerPass),
   stop_texts: stopTexts,
 };
