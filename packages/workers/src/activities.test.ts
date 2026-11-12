@@ -153,6 +153,27 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(text?.body).not.toContain("sober");
   });
 
+  test("a request with a sensitive word keeps it off the text, and on the pass page", async () => {
+    const { personId } = await seed();
+    const words = "I'm 8 months sober, anyone up for a run thursday?";
+    const [request] = await sql<{ id: string }[]>`
+      insert into requests (person_id, text, expires_at)
+      values (${personId}, ${words}, ${new Date(startsAt.getTime() + 86_400_000)}) returning id`;
+    const passId = crypto.randomUUID();
+    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(true);
+
+    const [pass] = await sql<{ reason: string; textReason: string | null }[]>`
+      select reason, text_reason from passes where id = ${passId}`;
+    expect(pass?.reason).toBe(copy.reasonFromRequest(words));
+    expect(pass?.textReason).toBe(copy.reasonKeptLooking());
+    await act.sendPassText(passId, "offer");
+    const [text] = await sql<
+      { body: string }[]
+    >`select body from messages where pass_id = ${passId}`;
+    expect(text?.body).toContain(copy.reasonKeptLooking());
+    expect(text?.body).not.toContain("sober");
+  });
+
   test("the time maths and Postgres agree on a local time", async () => {
     const t = fromLocal(
       { year: 2026, month: 11, day: 12, hour: 18, minute: 0 },

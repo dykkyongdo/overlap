@@ -7,6 +7,7 @@ import {
   canSendPass,
   copy,
   type Feedback,
+  hasSensitiveWord,
   type PassStatus,
   type PersonStatus,
   type Plan,
@@ -136,6 +137,9 @@ export function createActivities(sql: Sql) {
         { text: string }[]
       >`select text from requests where id = ${requestId}`;
       if (!req) throw gone(`request ${requestId}`);
+      // Their words go on the pass page; the text says nothing sensitive (decision 0030).
+      const reason = copy.reasonFromRequest(req.text);
+      const textReason = hasSensitiveWord(reason) ? copy.reasonKeptLooking() : null;
       await sql`
         with r as (
           select r.person_id, r.text, r.expires_at, pe.city
@@ -150,8 +154,8 @@ export function createActivities(sql: Sql) {
             and not exists (select 1 from passes p where p.person_id = r.person_id and p.plan_id = pl.id)
           order by pl.starts_at limit 1
         )
-        insert into passes (id, person_id, plan_id, reason, fit, workflow_id, asked)
-        select ${passId}, r.person_id, pick.id, ${copy.reasonFromRequest(req.text)}, 'maybe', ${passWorkflowId(passId)}, true
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)
+        select ${passId}, r.person_id, pick.id, ${reason}, ${textReason}, 'maybe', ${passWorkflowId(passId)}, true
         from r, pick
         on conflict do nothing`;
       const [row] = await sql`select 1 from passes where id = ${passId}`;

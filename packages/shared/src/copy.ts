@@ -72,6 +72,9 @@ export const reasonFromRequest = (request: string) => {
   );
 };
 
+/** The text's reason when their request names something sensitive (decision 0030). */
+export const reasonKeptLooking = () => smsSafe("You asked me to keep an eye out for this.");
+
 export const youreIn = (plan: Plan) =>
   smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${plan.meetPoint}.`);
 
