@@ -103,12 +103,13 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(await act.queuePassForRequest(requestId, passId)).toBe(true);
     expect(await act.queuePassForRequest(requestId, passId)).toBe(true); // a retry
     expect(await act.queuePassForRequest(requestId, crypto.randomUUID())).toBe(false); // offered already
-    const passes = await sql<{ reason: string; workflowId: string }[]>`
-      select reason, workflow_id from passes where person_id = ${personId}`;
+    const passes = await sql<{ reason: string; workflowId: string; asked: boolean }[]>`
+      select reason, workflow_id, asked from passes where person_id = ${personId}`;
     expect(passes).toEqual([
       {
         reason: copy.reasonFromRequest("anyone up for a run thursday evening?"),
         workflowId: `pass-${passId}`,
+        asked: true, // they asked, so it doesn't count against the weekly limit
       },
     ]);
 
@@ -118,6 +119,59 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(
       await sql`select 1 from messages where idempotency_key = ${`request:${requestId}:expired`}`,
     ).toHaveLength(1);
+  });
+
+  test("the weekly limit counts unasked passes only, and the text uses text_reason", async () => {
+    const { personId, planId } = await seed();
+    // Two unasked passes already sent this week, each for its own plan.
+    for (const title of ["Games night", "Book swap"]) {
+      await sql`
+        with pl as (
+          insert into plans (title, city, timezone, venue, meet_point, starts_at)
+          values (${title}, 'Vancouver', 'America/Vancouver', 'Test Beach', 'the door', ${startsAt})
+          returning id
+        )
+        insert into passes (person_id, plan_id, reason, fit, status, sent_at)
+        select ${personId}, pl.id, 'x', 'good', 'sent', now() from pl`;
+    }
+    const insert = (asked: boolean) => sql<{ id: string }[]>`
+      insert into passes (person_id, plan_id, reason, text_reason, fit, asked)
+      values (${personId}, ${planId}, 'You said eight months sober.', 'You said easy evening runs.',
+              'good', ${asked})
+      returning id`;
+
+    const [unasked] = await insert(false);
+    expect(await act.canSend(unasked?.id ?? "")).toEqual({ ok: false, reason: "weekly_limit" });
+    await sql`delete from passes where id = ${unasked?.id ?? ""}`;
+
+    const [asked] = await insert(true);
+    const id = asked?.id ?? "";
+    expect(await act.canSend(id)).toEqual({ ok: true });
+    await act.sendPassText(id, "offer");
+    const [text] = await sql<{ body: string }[]>`select body from messages where pass_id = ${id}`;
+    expect(text?.body).toContain("You said easy evening runs.");
+    expect(text?.body).not.toContain("sober");
+  });
+
+  test("a request with a sensitive word keeps it off the text, and on the pass page", async () => {
+    const { personId } = await seed();
+    const words = "I'm 8 months sober, anyone up for a run thursday?";
+    const [request] = await sql<{ id: string }[]>`
+      insert into requests (person_id, text, expires_at)
+      values (${personId}, ${words}, ${new Date(startsAt.getTime() + 86_400_000)}) returning id`;
+    const passId = crypto.randomUUID();
+    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(true);
+
+    const [pass] = await sql<{ reason: string; textReason: string | null }[]>`
+      select reason, text_reason from passes where id = ${passId}`;
+    expect(pass?.reason).toBe(copy.reasonFromRequest(words));
+    expect(pass?.textReason).toBe(copy.reasonKeptLooking());
+    await act.sendPassText(passId, "offer");
+    const [text] = await sql<
+      { body: string }[]
+    >`select body from messages where pass_id = ${passId}`;
+    expect(text?.body).toContain(copy.reasonKeptLooking());
+    expect(text?.body).not.toContain("sober");
   });
 
   test("the time maths and Postgres agree on a local time", async () => {

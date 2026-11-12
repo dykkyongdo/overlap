@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   canSendPass,
   followUpTime,
+  hasSensitiveWord,
   MAX_PASSES_PER_WEEK,
   nextTextingTime,
   reminderTime,
@@ -17,6 +18,7 @@ describe("canSendPass", () => {
     personStatus: "active",
     passesSentInLast7Days: 0,
     hasOpenPassForPlan: false,
+    asked: false,
   } as const;
 
   test("an active member under the limit can get a pass", () => {
@@ -42,6 +44,18 @@ describe("canSendPass", () => {
     expect(canSendPass({ ...ok, personStatus: "stopped" })).toEqual({
       ok: false,
       reason: "not_active",
+    });
+  });
+
+  test("a pass they asked for doesn't count against the limit, but the other rules hold", () => {
+    expect(canSendPass({ ...ok, asked: true, passesSentInLast7Days: 5 })).toEqual({ ok: true });
+    expect(canSendPass({ ...ok, asked: true, personStatus: "stopped" })).toEqual({
+      ok: false,
+      reason: "not_active",
+    });
+    expect(canSendPass({ ...ok, asked: true, hasOpenPassForPlan: true })).toEqual({
+      ok: false,
+      reason: "already_offered",
     });
   });
 
@@ -102,5 +116,36 @@ describe("followUpTime", () => {
       hour: 10,
       minute: 0,
     });
+  });
+});
+
+describe("hasSensitiveWord", () => {
+  test("finds each kind, whatever the case", () => {
+    for (const text of [
+      "You said you're eight months sober.",
+      "You wanted queer-friendly people.",
+      "You said your anxiety makes big groups hard.",
+      "You mentioned church on Sundays.",
+      "You said you're new to Canada on a work visa.",
+      "You said money is tight right now.",
+      "You use a Wheelchair.",
+      "You said you were laid off.",
+    ]) {
+      expect(hasSensitiveWord(text), text).toBe(true);
+    }
+  });
+
+  test("leaves ordinary reasons alone, and doesn't match inside words", () => {
+    for (const text of [
+      "You said easy evening runs.",
+      "You said you wanted an easy evening run crew.",
+      "You asked for something Thursday after work.",
+      "You like bikes and big hills.",
+      "A bi-weekly 5k race, budget friendly.",
+      "You said you love transit maps.", // "trans" inside "transit"
+      "Free, and a short walk from Main St.",
+    ]) {
+      expect(hasSensitiveWord(text), text).toBe(false);
+    }
   });
 });

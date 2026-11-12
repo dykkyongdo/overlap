@@ -28,6 +28,7 @@ const allTexts = [
     plan,
     copy.reasonFromRequest("anyone up for a run thursday evening? something easy, not too fast"),
   ),
+  copy.passOffer(plan, copy.reasonKeptLooking()),
   copy.youreIn(plan),
   copy.noWorries(),
   copy.reminder(plan),
