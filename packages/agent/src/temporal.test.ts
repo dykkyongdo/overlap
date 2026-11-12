@@ -29,7 +29,7 @@ test("start posts the type, queue and plain-JSON args, and rejects duplicate ids
       input: ["a b"],
       workflowIdReusePolicy: "WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE",
     },
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "temporal-namespace": "default" },
   });
 });
 
@@ -42,7 +42,7 @@ test("a start that already happened counts as success", async () => {
   await expect(startWorkflow(env, start)).rejects.toThrow("409");
 });
 
-test("signal posts its args to the signal's route, with the key only when set", async () => {
+test("signal posts its args to the signal's route, with the key when set and the namespace", async () => {
   const f = respond(200);
   expect(await signalWorkflow({ ...env, TEMPORAL_API_KEY: "k" }, "pass-1", "answer", [true])).toBe(
     true,
@@ -50,7 +50,7 @@ test("signal posts its args to the signal's route, with the key only when set", 
   expect(sent(f)).toMatchObject({
     url: `${BASE}/pass-1/signal/answer`,
     body: { input: [true] },
-    headers: { authorization: "Bearer k" },
+    headers: { authorization: "Bearer k", "temporal-namespace": "default" },
   });
 });
 

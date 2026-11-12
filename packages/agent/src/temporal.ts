@@ -12,7 +12,12 @@ export interface TemporalEnv {
 }
 
 async function post(env: TemporalEnv, path: string, body: unknown): Promise<Response> {
-  const headers: Record<string, string> = { "content-type": "application/json" };
+  // Temporal Cloud answers 403 without the namespace header, even with a good key (research 13);
+  // the dev server ignores it.
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "temporal-namespace": env.TEMPORAL_NAMESPACE,
+  };
   if (env.TEMPORAL_API_KEY) headers.authorization = `Bearer ${env.TEMPORAL_API_KEY}`;
   const ns = encodeURIComponent(env.TEMPORAL_NAMESPACE);
   return fetch(`${env.TEMPORAL_URL}/api/v1/namespaces/${ns}/workflows/${path}`, {
