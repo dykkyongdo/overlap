@@ -148,13 +148,22 @@ test("a refused call goes back as an error for Claude to fix", async () => {
   expect(saved.passes).toBe(0);
 });
 
-test("an unknown tool is an error result, not a crash", async () => {
+test("an unknown tool, or one only Object.prototype has, is an error result, not a crash", async () => {
   const { ctx } = context();
   const { claude, sent } = scripted(
-    answer("tool_use", [use("t1", "send_to_everyone", {})]),
+    answer("tool_use", [
+      use("t1", "send_to_everyone", {}),
+      use("t2", "constructor", {}),
+      use("t3", "__proto__", {}),
+    ]),
     answer("end_turn", []),
   );
-  expect((await runModel("hi", ctx, claude)).calls).toEqual(["send_to_everyone"]);
+  expect((await runModel("hi", ctx, claude)).calls).toEqual([
+    "send_to_everyone",
+    "constructor",
+    "__proto__",
+  ]);
+  expect(resultsIn(sent[1], 2).map((r) => r.is_error)).toEqual([true, true, true]);
   expect(resultsIn(sent[1], 2)[0]).toMatchObject({
     is_error: true,
   });
@@ -193,4 +202,22 @@ test("an error that isn't a refusal fails the turn, so the alarm runs it again",
     answer("tool_use", [use("t1", "reply", { text: "hi", needs_review: false })]),
   );
   await expect(runModel("hi", ctx, claude)).rejects.toThrow("database down");
+});
+
+test("a refusal after a reply reports the reply, so the caller sends nothing more", async () => {
+  const { ctx, saved } = context();
+  const { claude } = scripted(
+    answer("tool_use", [use("t1", "reply", { text: "On it.", needs_review: false })]),
+    answer("refusal", []),
+  );
+  const result = await runModel("hi", ctx, claude);
+  expect(result).toMatchObject({ end: "refused", calls: ["reply"] });
+  expect(saved.replies).toEqual(["On it."]);
+  expect(ctx.turn.replies).toBe(1);
+});
+
+test("only end_turn is done; another stop with no tool call is unexpected", async () => {
+  const { ctx } = context();
+  const { claude } = scripted(answer("pause_turn", []));
+  expect((await runModel("hi", ctx, claude)).end).toBe("unexpected stop");
 });

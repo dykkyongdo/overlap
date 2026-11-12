@@ -15,6 +15,12 @@ export type Claude = (messages: MessageParam[]) => Promise<Message>;
 /** A turn never asks Claude more than this many times; a loop that won't end is stopped. */
 const MAX_ROUNDS = 6;
 
+/**
+ * Output tokens per answer. A turn's answer is a few tool calls and a text of 320 characters at
+ * most, far below this; the room is for thinking. [I]: not measured yet (iteration 7 logs it).
+ */
+const MAX_OUTPUT_TOKENS = 16_000;
+
 /** Tokens over the whole turn, every round added up, for the cost log and cap (iteration 8). */
 export interface Usage {
   input: number;
@@ -25,7 +31,7 @@ export interface Usage {
 
 export interface ModelResult {
   /** Why the loop ended. Only `done` means Claude finished on its own. */
-  end: "done" | "refused" | "max_tokens" | "round cap";
+  end: "done" | "refused" | "max_tokens" | "round cap" | "unexpected stop";
   /** The tools called, in order, for the turn's log line (never their inputs). */
   calls: string[];
   usage: Usage;
@@ -44,7 +50,7 @@ export function createClaude(apiKey: string): Claude {
   return (messages) =>
     client.beta.messages.create({
       model: "claude-opus-5-5",
-      max_tokens: 16000,
+      max_tokens: MAX_OUTPUT_TOKENS,
       output_config: { effort: "low" },
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       tools,
@@ -58,7 +64,13 @@ export function createClaude(apiKey: string): Claude {
 /**
  * Runs the loop: ask, run each tool call through its handler, hand the results back, until
  * Claude ends the turn. A ToolRefusal goes back as an error result for Claude to fix; any other
- * error fails the turn, and the alarm runs it again (every write is keyed on the turn).
+ * error fails the turn, and the alarm runs it again. A rerun makes the same writes only where
+ * the model makes the same choices: the same plan gives the same pass, and the nth reply keeps
+ * the first run's words. A rerun that picks another plan queues a second pass; both wait for a
+ * person in M4, who sees them side by side.
+ *
+ * Whatever the end, earlier rounds' tools have run: `calls` says which, so the caller never
+ * sends a second reply after a refusal.
  */
 export async function runModel(
   userMessage: string,
@@ -83,7 +95,15 @@ export async function runModel(
     const uses = response.content.filter(
       (b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use",
     );
-    if (uses.length === 0) return { end: "done", calls, usage };
+    if (uses.length === 0) {
+      // Only end_turn is Claude finishing. pause_turn and stop_sequence can't happen here (no
+      // server tools, no stop sequences); if one does, the turn says so instead of "done".
+      return {
+        end: response.stop_reason === "end_turn" ? "done" : "unexpected stop",
+        calls,
+        usage,
+      };
+    }
 
     // The whole content goes back, thinking blocks included, unchanged (preserved thinking).
     messages.push({ role: "assistant", content: response.content });
@@ -104,12 +124,14 @@ async function runTool(
   use: Anthropic.Beta.BetaToolUseBlock,
   ctx: ToolContext,
 ): Promise<Anthropic.Beta.BetaToolResultBlockParam> {
-  const handler = HANDLERS[use.name];
+  // Own keys only: a name like "constructor" must not find Object.prototype's.
+  const handler = Object.hasOwn(HANDLERS, use.name) ? HANDLERS[use.name] : undefined;
   if (!handler) {
     return { type: "tool_result", tool_use_id: use.id, is_error: true, content: "No such tool." };
   }
   try {
-    // Strict schemas: the API only sends input that matches the tool's schema.
+    // `as never` skips TypeScript's check of input against each handler: the strict schemas in
+    // TOOLS are the guard, since the API only sends input that matches them.
     const result = await handler(use.input as never, ctx);
     return { type: "tool_result", tool_use_id: use.id, content: JSON.stringify(result) };
   } catch (error) {
