@@ -8,7 +8,8 @@
     "types": "wrangler types",
     "fake-inbound": "node scripts/fake-inbound.ts",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "golden": "node scripts/golden.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "catalog:",
