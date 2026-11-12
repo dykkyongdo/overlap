@@ -39,7 +39,7 @@ function fakes(plan: PassPlan) {
   const log = {
     texts: [] as { kind: PassText | "request_expired"; at: number }[],
     statuses: [] as string[],
-    feedback: undefined as [string, string | null] | undefined,
+    feedback: undefined as [string, string | null, boolean | null] | undefined,
     searches: 0,
     published: false,
     queuedPass: undefined as string | undefined,
@@ -51,8 +51,8 @@ function fakes(plan: PassPlan) {
     canSend: async () => ({ ok: true }),
     setPassStatus: async (_id, status) => void log.statuses.push(status),
     sendPassText: async (_id, kind) => void log.texts.push({ kind, at: await at() }),
-    recordFeedback: async (_id, f, note) => {
-      log.feedback = [f, note];
+    recordFeedback: async (_id, f, note, seeAgain) => {
+      log.feedback = [f, note, seeAgain];
     },
     getRequest: async () => ({ expiresAt: plan.startsAt }),
     queuePassForRequest: async (_id, passId) => {
@@ -105,14 +105,14 @@ test("approve, yes, reminder, follow-up and feedback", async () => {
     });
     await h.signal(approve);
     await h.signal(answer, true);
-    await h.signal(feedback, "loved", "a bit fast though");
+    await h.signal(feedback, "loved", "a bit fast though", true);
     return h.result();
   });
 
   expect(result).toBe("done");
   expect(kinds(log)).toEqual(["offer", "youre_in", "reminder", "follow_up", "thanks"]);
   expect(log.statuses).toEqual(["approved", "sent", "accepted"]);
-  expect(log.feedback).toEqual(["loved", "a bit fast though"]);
+  expect(log.feedback).toEqual(["loved", "a bit fast though", true]);
   // 10 am the day before and the day after, Vancouver time.
   const start = new Date(plan.startsAt);
   expect(sentAt(log, "reminder")).toBeCloseTo(localDayAt(start, TZ, -1, 10).getTime(), -5);

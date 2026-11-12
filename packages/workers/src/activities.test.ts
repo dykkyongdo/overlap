@@ -63,13 +63,14 @@ describe.skipIf(!url)("activities against Postgres", () => {
     );
 
     await act.setPassStatus(id, "accepted");
-    await act.recordFeedback(id, "loved", "a bit fast though");
+    await act.recordFeedback(id, "loved", "a bit fast though", true);
     const [row] =
-      await sql`select status, sent_at, answered_at, feedback, feedback_note from passes where id = ${id}`;
+      await sql`select status, sent_at, answered_at, feedback, feedback_note, see_again from passes where id = ${id}`;
     expect(row).toMatchObject({
       status: "accepted",
       feedback: "loved",
       feedbackNote: "a bit fast though",
+      seeAgain: true,
     });
     expect(row?.sentAt).toBeInstanceOf(Date);
     expect(row?.answeredAt).toBeInstanceOf(Date);

@@ -83,7 +83,9 @@ export const reminder = (plan: Plan) =>
     `Still on for tomorrow? ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}, meet at ${plan.meetPoint}.`,
   );
 
-export const followUp = (plan: Plan) => smsSafe(`How was ${plan.title}?`);
+/** One text, two questions: how it went, and whether they'd see anyone again (decision 0025). */
+export const followUp = (plan: Plan) =>
+  smsSafe(`How was ${plan.title}? Want to see any of them again?`);
 
 export const thanksForTelling = () =>
   smsSafe("Thanks for telling me. It helps me find the next one.");

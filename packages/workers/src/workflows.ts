@@ -36,7 +36,10 @@ const HOUR = 3_600_000;
 export const approve = defineSignal(SIGNALS.approve);
 export const reject = defineSignal(SIGNALS.reject);
 export const answer = defineSignal<[yes: boolean]>(SIGNALS.answer);
-export const feedback = defineSignal<[feedback: Feedback, note?: string]>(SIGNALS.feedback);
+/** How it went, their words, and whether they'd see anyone again (null: they didn't say). */
+export const feedback = defineSignal<
+  [feedback: Feedback, note?: string | null, seeAgain?: boolean | null]
+>(SIGNALS.feedback);
 export const newPlan = defineSignal(SIGNALS.newPlan);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
@@ -88,7 +91,7 @@ async function pass(passId: string): Promise<string> {
   // Signals can arrive at any point; each is kept until the step that needs it, first one wins.
   let approved: boolean | undefined;
   let yes: boolean | undefined;
-  let heard: { feedback: Feedback; note?: string } | undefined;
+  let heard: { feedback: Feedback; note: string | null; seeAgain: boolean | null } | undefined;
   setHandler(approve, () => {
     approved ??= true;
   });
@@ -98,8 +101,9 @@ async function pass(passId: string): Promise<string> {
   setHandler(answer, (y) => {
     yes ??= y;
   });
-  setHandler(feedback, (f, note) => {
-    if (FEEDBACKS.includes(f)) heard ??= { feedback: f, note };
+  setHandler(feedback, (f, note, seeAgain) => {
+    if (FEEDBACKS.includes(f))
+      heard ??= { feedback: f, note: note ?? null, seeAgain: seeAgain ?? null };
   });
 
   let plan = await act.getPassPlan(passId);
@@ -150,7 +154,7 @@ async function pass(passId: string): Promise<string> {
   if (!(await waitUntil(() => heard !== undefined, Date.now() + 4 * DAY)) || !heard) {
     return "no feedback";
   }
-  await act.recordFeedback(passId, heard.feedback, heard.note ?? null);
+  await act.recordFeedback(passId, heard.feedback, heard.note, heard.seeAgain);
   await act.sendPassText(passId, "thanks");
   return "done";
 }

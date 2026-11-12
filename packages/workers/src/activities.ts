@@ -103,9 +103,15 @@ export function createActivities(sql: Sql) {
       );
     },
 
-    async recordFeedback(passId: string, feedback: Feedback, note: string | null): Promise<void> {
+    async recordFeedback(
+      passId: string,
+      feedback: Feedback,
+      note: string | null,
+      seeAgain: boolean | null,
+    ): Promise<void> {
       await sql`
-        update passes set feedback = ${feedback}, feedback_note = ${note}, updated_at = now()
+        update passes
+        set feedback = ${feedback}, feedback_note = ${note}, see_again = ${seeAgain}, updated_at = now()
         where id = ${passId}`;
     },
 
