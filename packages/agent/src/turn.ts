@@ -2,8 +2,9 @@
 // M3 has only the fast path: stop, start, and a yes or no to the one open question. Everything
 // it does is safe to repeat, because a turn that throws runs again from the same texts.
 
-import { passWorkflowId, readReply, requestWorkflowId, type SignalName } from "@overlap/shared";
+import { passWorkflowId, readReply, type SignalName } from "@overlap/shared";
 import type { Db } from "./db.ts";
+import { stopMember } from "./stop.ts";
 
 export interface TurnDeps {
   db: Pick<
@@ -43,14 +44,9 @@ export async function runTurn(
   }
 
   // STOP anywhere in the turn wins. No text from us: Twilio's Advanced Opt-Out answers STOP and
-  // blocks sends itself (decision 0023). Cancel first, then close the rows, so a retry still
-  // finds the workflows; cancelling one that already ended is fine.
+  // blocks sends itself (decision 0023).
   if (replies.includes("stop")) {
-    await db.setStopped(personId);
-    const { passIds, requestIds } = await db.openWork(personId);
-    for (const id of passIds) await deps.cancel(passWorkflowId(id));
-    for (const id of requestIds) await deps.cancel(requestWorkflowId(id));
-    await db.closeOpenWork(personId);
+    await stopMember(personId, deps);
     return "stopped";
   }
 
