@@ -173,8 +173,9 @@ export function createDb(sql: Sql) {
     },
 
     /**
-     * A `suggested` pass the member asked for, waiting for a person's approval. False if they
-     * already have an open pass for the plan (the unique index), so a retried turn adds nothing.
+     * A `suggested` pass the member asked for, waiting for a person's approval. True if the row
+     * with this id exists afterwards: made now, or by this turn's first run. False if another
+     * open pass for the plan got there first (the unique index), so there is nothing to start.
      * `asked` is always true: only the agent calls this, and only when the member asked. Fit is
      * `good` because the model doesn't grade fit; ponytail: take it as a parameter if approval
      * or matching ever reads it.
@@ -193,13 +194,16 @@ export function createDb(sql: Sql) {
                 'good', ${pass.workflowId}, true)
         on conflict do nothing
         returning id`;
-      return rows.length === 1;
+      if (rows.length === 1) return true;
+      const [mine] = await sql`select 1 from passes where id = ${pass.id}`;
+      return mine !== undefined;
     },
 
     /**
-     * An open request, one per member (the partial unique index): if one is open already, it is
-     * returned instead and `created` is false, so a retried turn or a second ask never starts a
-     * second search, even when two inserts race.
+     * An open request, one per member (the partial unique index). Returns the row with this id
+     * when it exists (`ours`: made now, or by this turn's first run, even if it has closed since),
+     * else the member's other open request with its words, so the caller can say which search
+     * carries on. Two inserts racing see the same open request.
      */
     async insertRequest(request: {
       id: string;
@@ -207,19 +211,19 @@ export function createDb(sql: Sql) {
       text: string;
       expiresAt: Date;
       workflowId: string;
-    }): Promise<{ id: string; created: boolean }> {
-      const [created] = await sql<{ id: string }[]>`
+    }): Promise<{ id: string; text: string; ours: boolean }> {
+      await sql`
         insert into requests (id, person_id, text, expires_at, workflow_id)
         values (${request.id}, ${request.personId}, ${request.text}, ${request.expiresAt},
                 ${request.workflowId})
-        on conflict do nothing
-        returning id`;
-      if (created) return { id: created.id, created: true };
-      const [open] = await sql<{ id: string }[]>`
-        select id from requests where person_id = ${request.personId} and status = 'open'
-        order by created_at desc limit 1`;
-      if (!open) throw new Error(`no open request for ${request.personId}`);
-      return { id: open.id, created: false };
+        on conflict do nothing`;
+      const [row] = await sql<{ id: string; text: string; ours: boolean }[]>`
+        select id, text, id = ${request.id} as ours from requests
+        where id = ${request.id} or (person_id = ${request.personId} and status = 'open')
+        order by id = ${request.id} desc limit 1`;
+      // Only if the other open request closed between the two statements; the turn retries.
+      if (!row) throw new Error(`no request for ${request.personId}`);
+      return row;
     },
 
     /**

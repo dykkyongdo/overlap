@@ -25,6 +25,7 @@ const DEFAULT_LOOKING_DAYS = 7;
 /** The reason in a pass text, so the whole offer stays one segment with the sign-off. */
 const TEXT_REASON_CHARS = 90;
 const PAGE_REASON_CHARS = 500;
+const REQUEST_CHARS = 300;
 /** Two segments at most (decision 0026). */
 const REPLY_CHARS = 320;
 /** No turn sends more than this many texts back. */
@@ -135,6 +136,9 @@ export async function queuePass(
         "the plan's facts and their other words; keep their full words in page_reason.",
     );
   }
+  // ponytail: "only their own words and facts about the plan" (design 0001, section 6) isn't
+  // checked here: a word-overlap test would refuse fair paraphrases. The prompt asks for it,
+  // the golden set checks it (0026), and a person reads both reasons before approving.
   const pageReason = required(input.page_reason, "page_reason", PAGE_REASON_CHARS);
 
   const id = await idFrom(ctx.turnKey, "pass", input.plan_id);
@@ -145,7 +149,7 @@ export async function queuePass(
   if (!can.ok) throw new ToolRefusal(`Can't queue this pass: ${can.reason}.`);
 
   const workflowId = passWorkflowId(id);
-  await ctx.db.insertPass({
+  const saved = await ctx.db.insertPass({
     id,
     personId: ctx.personId,
     planId: input.plan_id,
@@ -153,6 +157,8 @@ export async function queuePass(
     textReason,
     workflowId,
   });
+  // Another open pass for this plan got in between the check and the insert.
+  if (!saved) throw new ToolRefusal("Can't queue this pass: already_offered.");
   await ctx.startWorkflow({
     workflowId,
     workflowType: WORKFLOW_TYPES.pass,
@@ -167,7 +173,7 @@ export async function keepLooking(
   input: { request: string; until: string | null },
   ctx: ToolContext,
 ) {
-  const text = required(input.request, "request", PAGE_REASON_CHARS);
+  const text = required(input.request, "request", REQUEST_CHARS);
   const horizon = ctx.now.getTime() + HORIZON_DAYS * DAY;
   const until = input.until
     ? localDay(input.until, ctx.member.timezone, true).getTime()
@@ -176,24 +182,30 @@ export async function keepLooking(
   const expiresAt = new Date(Math.min(until, horizon));
 
   const id = await idFrom(ctx.turnKey, "request");
-  const open = await ctx.db.insertRequest({
+  const saved = await ctx.db.insertRequest({
     id,
     personId: ctx.personId,
     text,
     expiresAt,
     workflowId: requestWorkflowId(id),
   });
-  // Started either way: a retried turn finds its own request open, and starting a running
-  // workflow again changes nothing.
+  if (!saved.ours) {
+    // One search at a time: this ask wasn't saved, and the open one keeps running.
+    return {
+      looking: false,
+      still_looking_for: saved.text,
+      note: "Not saved: one search at a time. Tell them you're still looking for that one.",
+    };
+  }
+  // Started even when the row was already there: a retried turn may have crashed before this,
+  // and starting the same workflow id again is refused, not doubled.
   await ctx.startWorkflow({
-    workflowId: requestWorkflowId(open.id),
+    workflowId: requestWorkflowId(id),
     workflowType: WORKFLOW_TYPES.request,
     taskQueue: TASK_QUEUE,
-    args: [open.id],
+    args: [id],
   });
-  return open.created || open.id === id
-    ? { looking: true, until: isoDay(expiresAt, ctx.member.timezone) }
-    : { looking: true, note: "They already had a search open; it carries on." };
+  return { looking: true, until: isoDay(expiresAt, ctx.member.timezone) };
 }
 
 export async function updatePreferences(input: { summary: string }, ctx: ToolContext) {
@@ -205,7 +217,8 @@ export async function updatePreferences(input: { summary: string }, ctx: ToolCon
     );
   }
   ctx.setSummary(summary);
-  // ponytail: matching reads the same summary; a shorter version for people.about if it grows.
+  // ponytail: people.about gets the whole summary, not the "short version" design 0001 names;
+  // both are 500 characters at most. Split them if matching needs a shorter one.
   await ctx.db.setAbout(ctx.personId, summary);
   return { saved: true };
 }
@@ -216,8 +229,11 @@ export async function reply(input: { text: string; needs_review: boolean }, ctx:
   }
   const body = required(input.text, "text", REPLY_CHARS);
   const n = ctx.turn.replies++;
-  // ponytail: needs_review is the model's call; the server can't tell when a text is about
-  // someone else (0020). The admin inbox that shows held replies comes later.
+  // ponytail: needs_review is the model's call here, not forced by the server as 0020 and
+  // design 0001 say. In M4 no tool returns another member, so a reply can't carry one's name
+  // or number; what is left ("Sam was rude") is judging the member's words, which only the
+  // model can do, and the golden set checks it. The server check lands with introductions
+  // (0024), when the agent first knows other members. The admin inbox for held replies is M5+.
   await ctx.db.saveReply({
     personId: ctx.personId,
     body,

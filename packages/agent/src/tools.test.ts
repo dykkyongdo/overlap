@@ -29,7 +29,9 @@ const run: PlanResult = {
 };
 
 /** A turn with fakes that record what they were asked. */
-function turn(opts: { plans?: PlanResult[]; facts?: Partial<PassFacts> } = {}) {
+function turn(
+  opts: { plans?: PlanResult[]; facts?: Partial<PassFacts>; passSaved?: boolean } = {},
+) {
   const calls = {
     search: [] as { query: string; from: Date; to: Date }[],
     passes: [] as unknown[],
@@ -59,12 +61,12 @@ function turn(opts: { plans?: PlanResult[]; facts?: Partial<PassFacts> } = {}) {
       }),
       insertPass: async (p) => {
         calls.passes.push(p);
-        return true;
+        return opts.passSaved ?? true;
       },
       insertRequest: async (r) => {
         calls.requests.push(r);
         openRequest ??= r.id;
-        return { id: openRequest, created: openRequest === r.id };
+        return { id: openRequest, text: "a run", ours: openRequest === r.id };
       },
       saveReply: async (r) => void calls.replies.push(r),
       setAbout: async (_p, about) => {
@@ -182,6 +184,13 @@ describe("queue_pass", () => {
     }
   });
 
+  test("another pass for the plan got in first: refused, and no workflow starts", async () => {
+    const { ctx, calls } = turn({ passSaved: false });
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    await expect(queuePass(input, ctx)).rejects.toThrow("already_offered");
+    expect(calls.started).toEqual([]);
+  });
+
   test("an asked pass skips the weekly limit", async () => {
     const { ctx } = turn({ facts: { passesSentInLast7Days: 5 } });
     await searchPlans({ query: "run", from: null, to: null }, ctx);
@@ -228,14 +237,24 @@ describe("keep_looking", () => {
     ).rejects.toThrow("past");
   });
 
-  test("a second ask carries on the open search", async () => {
+  test("a second ask isn't saved, says which search carries on, and starts nothing", async () => {
     const { ctx, calls } = turn();
     await keepLooking({ request: "a run", until: null }, ctx);
     ctx.turnKey = "SMturn2";
-    expect(await keepLooking({ request: "a hike", until: null }, ctx)).toMatchObject({
-      note: expect.stringContaining("already"),
+    expect(await keepLooking({ request: "a hike", until: null }, ctx)).toEqual({
+      looking: false,
+      still_looking_for: "a run",
+      note: expect.stringContaining("one search at a time"),
     });
-    // The workflow for the open request is started again, which Temporal treats as done.
+    expect(calls.started).toHaveLength(1);
+  });
+
+  test("the same turn run again starts its own workflow again, which Temporal refuses", async () => {
+    const { ctx, calls } = turn();
+    await keepLooking({ request: "a run", until: null }, ctx);
+    expect(await keepLooking({ request: "a run", until: null }, ctx)).toMatchObject({
+      looking: true,
+    });
     expect(calls.started.map((s) => s.workflowId)).toEqual([
       calls.started[0]?.workflowId,
       calls.started[0]?.workflowId,

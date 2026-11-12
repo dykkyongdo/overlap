@@ -188,7 +188,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       workflowId: `pass-${id}`,
     };
     expect(await db.insertPass(row)).toBe(true);
-    // A retried turn makes a new id; the open pass for the plan blocks it.
+    expect(await db.insertPass(row)).toBe(true); // the same turn, run again
+    // Another id for the same plan: the open pass blocks it.
     const again = crypto.randomUUID();
     expect(await db.insertPass({ ...row, id: again, workflowId: `pass-${again}` })).toBe(false);
     const [saved] = await sql`
@@ -214,22 +215,30 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       workflowId: `request-${id}`,
     });
     const first = crypto.randomUUID();
-    expect(await db.insertRequest(request(first))).toEqual({ id: first, created: true });
-    expect(await db.insertRequest(request(crypto.randomUUID()))).toEqual({
+    expect(await db.insertRequest(request(first))).toEqual({
       id: first,
-      created: false,
+      text: "a run thursday",
+      ours: true,
     });
-    // Two at once: the unique index lets only one in, and both see the same request.
+    // Another ask gets the open one back, with its words.
+    expect(await db.insertRequest({ ...request(crypto.randomUUID()), text: "a hike" })).toEqual({
+      id: first,
+      text: "a run thursday",
+      ours: false,
+    });
+    // The same turn run again after its request closed finds its own row, not an error.
     await sql`update requests set status = 'found' where id = ${first}`;
+    expect((await db.insertRequest(request(first))).ours).toBe(true);
+    // Two at once: the unique index lets only one in, and both see the same request.
     const [a, b] = await Promise.all([
       db.insertRequest(request(crypto.randomUUID())),
       db.insertRequest(request(crypto.randomUUID())),
     ]);
-    expect([a?.created, b?.created].sort()).toEqual([false, true]);
+    expect([a?.ours, b?.ours].sort()).toEqual([false, true]);
     expect(a?.id).toBe(b?.id);
     await sql`update requests set status = 'found' where person_id = ${personId}`;
     const second = crypto.randomUUID();
-    expect(await db.insertRequest(request(second))).toEqual({ id: second, created: true });
+    expect((await db.insertRequest(request(second))).ours).toBe(true);
   });
 
   test("replies are saved once per key; recent history leaves out this turn and held replies", async () => {

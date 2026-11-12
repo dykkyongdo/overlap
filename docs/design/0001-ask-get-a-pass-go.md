@@ -286,6 +286,17 @@ This closes M3's local half. The Cloud half of the spike (section 9) passed too,
 - The webhook doesn't read Twilio's `OptOutType` yet, as decision [0023](../decisions/0023-texting-in-canada.md) says it should. A small change of its own after M3.
 - START only sets the member back to `active`; it doesn't reopen the passes and requests that STOP closed.
 
+**Settled while building M4's tools** (`packages/agent/src/tools.ts`; iteration 3, after review). Three checks in the tool table above are left to the prompt, the golden set ([0026](../decisions/0026-evals-and-cost-cap.md)) and the person approving, not the server, for now:
+
+- **"`needs_review` is forced on for anything about another person"** ([0020](../decisions/0020-reply-handling.md)): the model sets it. In M4 no tool returns another member, so a reply can't carry one's name or number. What's left ("Sam was rude to me") means judging the member's words, which only the model can do. The server check lands with introductions ([0024](../decisions/0024-introductions-both-say-yes.md)), the first time the agent knows other members.
+- **"The reason must use only the member's own words and facts about the plan"** (`queue_pass`): not checked in code, because a word-overlap test would refuse fair paraphrases. The server does check that the text's reason is short, plain and free of sensitive words ([0030](../decisions/0030-sensitive-words-and-hard-limits.md)), and a person reads both reasons before approving.
+- **`people.about` gets "a short version" of the summary:** it gets the whole summary, 500 characters at most. It gets split if matching ever needs a shorter one.
+
+And two choices the table didn't spell out:
+
+- **A second "keep looking" isn't saved.** One search at a time: the tool tells the model which search is still open, in the member's words, and starts nothing.
+- **A retried turn finishes its own work.** Pass and request ids are made from the turn's last MessageSid, so a turn run again after a crash finds its own rows and starts their workflows; Temporal refuses a second start of the same id.
+
 ## 7. Milestones
 
 Each milestone is one branch and one PR, which you write. Each teaches something specific.
