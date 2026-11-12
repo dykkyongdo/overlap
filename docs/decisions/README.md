@@ -37,6 +37,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Accepted | 2026-11-11 |
 | [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Accepted | 2026-11-11 |
 | [0031](0031-pass-rules-tap-ignored-counts-english.md) | Passes: a tap counts, three ignored passes pause, a count may be shown, and v1 is English only | Accepted | 2026-11-11 |
+| [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Proposed | 2026-11-12 |
 
 ## Earlier decisions (MVP)
 
