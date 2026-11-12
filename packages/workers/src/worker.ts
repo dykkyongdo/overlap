@@ -2,11 +2,10 @@
 // `temporal server start-dev`; on Fargate (M6) to Temporal Cloud with mTLS or an API key.
 
 import { fileURLToPath } from "node:url";
+import { TASK_QUEUE } from "@overlap/shared";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import postgres from "postgres";
 import { createActivities } from "./activities.ts";
-
-const TASK_QUEUE = "overlap";
 
 const sql = postgres(
   process.env.DATABASE_URL ?? "postgres://overlap:overlap@localhost:5433/overlap",

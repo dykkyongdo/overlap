@@ -1,7 +1,7 @@
 // The workflows against Temporal's time-skipping test server: days of waiting run in
 // milliseconds. Activities are in-memory fakes; activities.test.ts covers the SQL.
 
-import { followUpTime, localDayAt } from "@overlap/shared";
+import { followUpTime, localDayAt, WORKFLOW_TYPES } from "@overlap/shared";
 import { ApplicationFailure } from "@temporalio/activity";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import {
@@ -267,4 +267,12 @@ test("a pass deleted mid-wait ends quietly instead of retrying forever", async (
   );
   expect(result).toBe("gone");
   expect(kinds(log)).toEqual([]);
+});
+
+// The agent starts workflows by type name over HTTP; Temporal uses the export's name.
+test("the workflow names the agent uses match the exports", async () => {
+  const exports = await import("./workflows.ts");
+  expect(Object.keys(exports)).toEqual(expect.arrayContaining(Object.values(WORKFLOW_TYPES)));
+  expect(PassWorkflow.name).toBe(WORKFLOW_TYPES.pass);
+  expect(RequestWorkflow.name).toBe(WORKFLOW_TYPES.request);
 });

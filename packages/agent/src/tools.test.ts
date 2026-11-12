@@ -1,0 +1,315 @@
+import { fromLocal, TASK_QUEUE } from "@overlap/shared";
+import { describe, expect, test } from "vitest";
+import type { PassFacts, PlanResult } from "./db.ts";
+import {
+  HANDLERS,
+  idFrom,
+  keepLooking,
+  queuePass,
+  reply,
+  searchPlans,
+  TOOLS,
+  type ToolContext,
+  ToolRefusal,
+  updatePreferences,
+} from "./tools.ts";
+
+const TZ = "America/Vancouver";
+// Monday 2026-11-16, 2 pm in Vancouver.
+const NOW = fromLocal({ year: 2026, month: 11, day: 16, hour: 14, minute: 0 }, TZ);
+const THU_6PM = fromLocal({ year: 2026, month: 11, day: 19, hour: 18, minute: 0 }, TZ);
+const run: PlanResult = {
+  id: "plan-run",
+  title: "5k run + coffee",
+  description: "Easy pace.",
+  tags: ["running"],
+  venue: "Kits Beach",
+  startsAt: THU_6PM,
+  timezone: TZ,
+};
+
+/** A turn with fakes that record what they were asked. */
+function turn(
+  opts: { plans?: PlanResult[]; facts?: Partial<PassFacts>; passSaved?: boolean } = {},
+) {
+  const calls = {
+    search: [] as { query: string; from: Date; to: Date }[],
+    passes: [] as unknown[],
+    requests: [] as { id: string; expiresAt: Date }[],
+    replies: [] as { body: string; kind: string; key: string }[],
+    started: [] as { workflowId: string; workflowType: string; args: unknown[] }[],
+    summary: "",
+    about: "",
+  };
+  let openRequest: string | undefined;
+  const ctx: ToolContext = {
+    personId: "person-1",
+    member: { firstName: "Sam", city: "Vancouver", timezone: TZ, about: "", status: "active" },
+    now: NOW,
+    turnKey: "SMturn1",
+    turn: { seenPlanIds: new Set(), replies: 0 },
+    db: {
+      searchPlans: async (_p, query, from, to) => {
+        calls.search.push({ query, from, to });
+        return opts.plans ?? [run];
+      },
+      passFacts: async () => ({
+        personStatus: "active",
+        passesSentInLast7Days: 0,
+        hasOpenPassForPlan: false,
+        ...opts.facts,
+      }),
+      insertPass: async (p) => {
+        calls.passes.push(p);
+        return opts.passSaved ?? true;
+      },
+      insertRequest: async (r) => {
+        calls.requests.push(r);
+        openRequest ??= r.id;
+        return { id: openRequest, text: "a run", ours: openRequest === r.id };
+      },
+      saveReply: async (r) => void calls.replies.push(r),
+      setAbout: async (_p, about) => {
+        calls.about = about;
+      },
+    },
+    startWorkflow: async (s) => {
+      calls.started.push(s);
+      return true;
+    },
+    setSummary: (s) => {
+      calls.summary = s;
+    },
+  };
+  return { ctx, calls };
+}
+
+describe("search_plans", () => {
+  test("defaults to now through 14 days, and gives the model structured fields", async () => {
+    const { ctx, calls } = turn();
+    const out = await searchPlans({ query: "run", from: null, to: null }, ctx);
+    expect(calls.search[0]?.from).toEqual(NOW);
+    expect(calls.search[0]?.to.getTime()).toBe(NOW.getTime() + 14 * 86_400_000);
+    expect(out.plans).toEqual([
+      {
+        plan_id: "plan-run",
+        title: "5k run + coffee",
+        when: "Thu 6pm",
+        date: "2026-11-19",
+        venue: "Kits Beach",
+        tags: ["running"],
+        description: "Easy pace.",
+      },
+    ]);
+    expect(ctx.turn.seenPlanIds.has("plan-run")).toBe(true);
+  });
+
+  test("a day means the whole day in their time zone, clamped to the window", async () => {
+    const { ctx, calls } = turn();
+    await searchPlans({ query: "", from: "2026-11-19", to: "2026-11-19" }, ctx);
+    expect(calls.search[0]?.from).toEqual(
+      fromLocal({ year: 2026, month: 11, day: 19, hour: 0, minute: 0 }, TZ),
+    );
+    expect(calls.search[0]?.to.getTime()).toBe(
+      fromLocal({ year: 2026, month: 11, day: 20, hour: 0, minute: 0 }, TZ).getTime() - 1,
+    );
+
+    // Yesterday starts now; a month out stops at 14 days; a window fully past finds nothing.
+    await searchPlans({ query: "", from: "2026-11-15", to: "2026-12-31" }, ctx);
+    expect(calls.search[1]?.from).toEqual(NOW);
+    expect(calls.search[1]?.to.getTime()).toBe(NOW.getTime() + 14 * 86_400_000);
+    expect(await searchPlans({ query: "", from: "2026-11-01", to: "2026-11-02" }, ctx)).toEqual({
+      plans: [],
+    });
+    expect(calls.search).toHaveLength(2);
+  });
+
+  test("a date that isn't one is refused", async () => {
+    const { ctx } = turn();
+    await expect(searchPlans({ query: "", from: "thursday", to: null }, ctx)).rejects.toThrow(
+      ToolRefusal,
+    );
+  });
+});
+
+describe("queue_pass", () => {
+  const input = {
+    plan_id: "plan-run",
+    text_reason: "You said easy evening runs.",
+    page_reason: "You said you're eight months sober and want easy evening runs.",
+  };
+
+  test("a plan from this turn's search becomes an asked pass and starts its workflow", async () => {
+    const { ctx, calls } = turn();
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    expect(await queuePass(input, ctx)).toMatchObject({ queued: true });
+
+    const id = await idFrom("SMturn1", "pass", "plan-run");
+    expect(calls.passes).toEqual([
+      {
+        id,
+        personId: "person-1",
+        planId: "plan-run",
+        reason: input.page_reason,
+        textReason: input.text_reason,
+        workflowId: `pass-${id}`,
+      },
+    ]);
+    expect(calls.started).toEqual([
+      { workflowId: `pass-${id}`, workflowType: "PassWorkflow", taskQueue: TASK_QUEUE, args: [id] },
+    ]);
+  });
+
+  test("a plan the model didn't get from search is refused", async () => {
+    const { ctx, calls } = turn();
+    await expect(queuePass(input, ctx)).rejects.toThrow("search_plans");
+    expect(calls.passes).toEqual([]);
+  });
+
+  test("a sensitive word in the text's reason is refused; the page may keep it", async () => {
+    const { ctx, calls } = turn();
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    await expect(
+      queuePass({ ...input, text_reason: "You said you're eight months sober." }, ctx),
+    ).rejects.toThrow("sensitive");
+    expect(calls.passes).toEqual([]);
+  });
+
+  test("the rules still hold: a stopped member, a plan already offered", async () => {
+    for (const facts of [{ personStatus: "stopped" as const }, { hasOpenPassForPlan: true }]) {
+      const { ctx, calls } = turn({ facts });
+      await searchPlans({ query: "run", from: null, to: null }, ctx);
+      await expect(queuePass(input, ctx)).rejects.toThrow(ToolRefusal);
+      expect(calls.passes).toEqual([]);
+    }
+  });
+
+  test("another pass for the plan got in first: refused, and no workflow starts", async () => {
+    const { ctx, calls } = turn({ passSaved: false });
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    await expect(queuePass(input, ctx)).rejects.toThrow("already_offered");
+    expect(calls.started).toEqual([]);
+  });
+
+  test("an asked pass skips the weekly limit", async () => {
+    const { ctx } = turn({ facts: { passesSentInLast7Days: 5 } });
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    expect(await queuePass(input, ctx)).toMatchObject({ queued: true });
+  });
+
+  test("a retried turn makes the same pass id", async () => {
+    expect(await idFrom("SMturn1", "pass", "plan-run")).toBe(
+      await idFrom("SMturn1", "pass", "plan-run"),
+    );
+    expect(await idFrom("SMturn1", "pass", "plan-run")).not.toBe(
+      await idFrom("SMturn2", "pass", "plan-run"),
+    );
+    expect(await idFrom("x")).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+});
+
+describe("keep_looking", () => {
+  test("saves a request for a week by default and starts its workflow", async () => {
+    const { ctx, calls } = turn();
+    expect(await keepLooking({ request: "a run thursday", until: null }, ctx)).toEqual({
+      looking: true,
+      until: "2026-11-23",
+    });
+    const id = await idFrom("SMturn1", "request");
+    expect(calls.requests[0]).toMatchObject({
+      id,
+      expiresAt: new Date(NOW.getTime() + 7 * 86_400_000),
+    });
+    expect(calls.started[0]).toMatchObject({
+      workflowId: `request-${id}`,
+      workflowType: "RequestWorkflow",
+    });
+  });
+
+  test("until is the end of that day, at most 14 days out, never in the past", async () => {
+    const { ctx, calls } = turn();
+    await keepLooking({ request: "a run", until: "2027-01-31" }, ctx);
+    expect(calls.requests[0]?.expiresAt.getTime()).toBe(NOW.getTime() + 14 * 86_400_000);
+    await expect(
+      keepLooking({ request: "a run", until: "2026-11-01" }, turn().ctx),
+    ).rejects.toThrow("past");
+  });
+
+  test("a second ask isn't saved, says which search carries on, and starts nothing", async () => {
+    const { ctx, calls } = turn();
+    await keepLooking({ request: "a run", until: null }, ctx);
+    ctx.turnKey = "SMturn2";
+    expect(await keepLooking({ request: "a hike", until: null }, ctx)).toEqual({
+      looking: false,
+      still_looking_for: "a run",
+      note: expect.stringContaining("one search at a time"),
+    });
+    expect(calls.started).toHaveLength(1);
+  });
+
+  test("the same turn run again starts its own workflow again, which Temporal refuses", async () => {
+    const { ctx, calls } = turn();
+    await keepLooking({ request: "a run", until: null }, ctx);
+    expect(await keepLooking({ request: "a run", until: null }, ctx)).toMatchObject({
+      looking: true,
+    });
+    expect(calls.started.map((s) => s.workflowId)).toEqual([
+      calls.started[0]?.workflowId,
+      calls.started[0]?.workflowId,
+    ]);
+  });
+});
+
+describe("update_preferences and reply", () => {
+  test("the summary goes to the object and to people.about, within 500 characters", async () => {
+    const { ctx, calls } = turn();
+    await updatePreferences({ summary: "  new to Vancouver, evening runs  " }, ctx);
+    expect(calls.summary).toBe("new to Vancouver, evening runs");
+    expect(calls.about).toBe("new to Vancouver, evening runs");
+    await expect(updatePreferences({ summary: "x".repeat(501) }, ctx)).rejects.toThrow("500");
+  });
+
+  test("replies are plain, keyed per turn, at most two, and held when asked", async () => {
+    const { ctx, calls } = turn();
+    await reply({ text: "On it — I’ll look.", needs_review: false }, ctx);
+    expect(await reply({ text: "Sam? I can't say.", needs_review: true }, ctx)).toMatchObject({
+      held: true,
+    });
+    await expect(reply({ text: "third", needs_review: false }, ctx)).rejects.toThrow("2 replies");
+    expect(calls.replies).toEqual([
+      {
+        personId: "person-1",
+        body: "On it - I'll look.",
+        kind: "reply",
+        key: "turn:SMturn1:reply:0",
+      },
+      {
+        personId: "person-1",
+        body: "Sam? I can't say.",
+        kind: "reply_held",
+        key: "turn:SMturn1:reply:1",
+      },
+    ]);
+  });
+
+  test("a reply too long or empty is refused", async () => {
+    const { ctx, calls } = turn();
+    await expect(reply({ text: "x".repeat(321), needs_review: false }, ctx)).rejects.toThrow("320");
+    await expect(reply({ text: "  ", needs_review: false }, ctx)).rejects.toThrow("empty");
+    expect(calls.replies).toEqual([]);
+  });
+});
+
+test("every tool has a strict schema and a handler", () => {
+  for (const tool of TOOLS) {
+    expect(tool.strict).toBe(true);
+    expect(tool.input_schema.additionalProperties).toBe(false);
+    expect([...tool.input_schema.required].sort()).toEqual(
+      Object.keys(tool.input_schema.properties).sort(),
+    );
+    expect(HANDLERS[tool.name]).toBeTypeOf("function");
+  }
+  expect(Object.keys(HANDLERS).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+});

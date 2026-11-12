@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { passWorkflowId, requestWorkflowId, SIGNALS } from "./workflows.ts";
+import {
+  passWorkflowId,
+  requestWorkflowId,
+  SIGNALS,
+  TASK_QUEUE,
+  WORKFLOW_TYPES,
+} from "./workflows.ts";
 
 // A wire contract with running workflows: renaming one orphans them.
 test("signal names and workflow ids stay fixed", () => {
@@ -12,4 +18,6 @@ test("signal names and workflow ids stay fixed", () => {
   });
   expect(passWorkflowId("p1")).toBe("pass-p1");
   expect(requestWorkflowId("r1")).toBe("request-r1");
+  expect(TASK_QUEUE).toBe("overlap");
+  expect(WORKFLOW_TYPES).toEqual({ pass: "PassWorkflow", request: "RequestWorkflow" });
 });

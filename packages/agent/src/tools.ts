@@ -1,0 +1,323 @@
+// The agent's tools (design 0001, section 6): what Claude may ask for, and the server's check on
+// each. The model never names a person, a city or a recipient; those come from the turn. A
+// check that says no throws ToolRefusal, which the loop (model.ts, M4 iteration 6) hands back to
+// the model as an error result to fix and try again. Anything else that throws fails the turn,
+// and the alarm runs it again; every write here is keyed so a second run adds nothing.
+
+import {
+  canSendPass,
+  copy,
+  fromLocal,
+  hasSensitiveWord,
+  passWorkflowId,
+  requestWorkflowId,
+  TASK_QUEUE,
+  toLocal,
+  WORKFLOW_TYPES,
+} from "@overlap/shared";
+import type { Db, MemberContext } from "./db.ts";
+
+const DAY = 86_400_000;
+/** How far ahead the agent may look or keep looking (design 0001, keep_looking). */
+const HORIZON_DAYS = 14;
+/** How long "keep looking" lasts when they didn't say. */
+const DEFAULT_LOOKING_DAYS = 7;
+/** The reason in a pass text, so the whole offer stays one segment with the sign-off. */
+const TEXT_REASON_CHARS = 90;
+const PAGE_REASON_CHARS = 500;
+const REQUEST_CHARS = 300;
+/** Two segments at most (decision 0026). */
+const REPLY_CHARS = 320;
+/** No turn sends more than this many texts back. */
+const REPLIES_PER_TURN = 2;
+const SUMMARY_CHARS = 500;
+
+/** A check said no. The message goes back to the model, so it says what to do instead. */
+export class ToolRefusal extends Error {}
+
+/** Everything one turn's tools share. */
+export interface ToolContext {
+  personId: string;
+  member: MemberContext;
+  now: Date;
+  /** The turn's last MessageSid: the same on a retried turn, so the writes keyed on it repeat. */
+  turnKey: string;
+  db: Pick<
+    Db,
+    "searchPlans" | "passFacts" | "insertPass" | "insertRequest" | "saveReply" | "setAbout"
+  >;
+  startWorkflow: (start: {
+    workflowId: string;
+    workflowType: string;
+    taskQueue: string;
+    args: unknown[];
+  }) => Promise<boolean>;
+  /** Saves the profile summary in the member's Durable Object (decision 0010). */
+  setSummary: (summary: string) => void;
+  /** This turn's state: the plans the model has seen, and the replies it has saved. */
+  turn: { seenPlanIds: Set<string>; replies: number };
+}
+
+/** A uuid made from the turn and what it's for, so a retried turn writes the same row. */
+export async function idFrom(...parts: string[]): Promise<string> {
+  const hash = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("\u0000"))),
+  ).slice(0, 16);
+  hash[6] = ((hash[6] ?? 0) & 0x0f) | 0x40; // shaped as a version 4 uuid, which Postgres accepts
+  hash[8] = ((hash[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...hash].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** A local date ("2026-11-19") in the member's time zone, at the start or end of that day. */
+function localDay(date: string, timeZone: string, end: boolean): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) throw new ToolRefusal(`"${date}" isn't a date. Use YYYY-MM-DD.`);
+  const day = { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]), minute: 0 };
+  return end
+    ? new Date(fromLocal({ ...day, day: day.day + 1, hour: 0 }, timeZone).getTime() - 1)
+    : fromLocal({ ...day, hour: 0 }, timeZone);
+}
+
+const isoDay = (instant: Date, timeZone: string) => {
+  const l = toLocal(instant, timeZone);
+  return `${l.year}-${String(l.month).padStart(2, "0")}-${String(l.day).padStart(2, "0")}`;
+};
+
+function required(text: string, name: string, max: number): string {
+  const clean = copy.smsSafe(text);
+  if (!clean) throw new ToolRefusal(`${name} is empty.`);
+  if (clean.length > max) {
+    throw new ToolRefusal(`${name} is ${clean.length} characters; keep it under ${max}.`);
+  }
+  return clean;
+}
+
+export async function searchPlans(
+  input: { query: string; from: string | null; to: string | null },
+  ctx: ToolContext,
+) {
+  const tz = ctx.member.timezone;
+  const horizon = new Date(ctx.now.getTime() + HORIZON_DAYS * DAY);
+  const from = input.from ? localDay(input.from, tz, false) : ctx.now;
+  const to = input.to ? localDay(input.to, tz, true) : horizon;
+  const window = {
+    from: new Date(Math.max(from.getTime(), ctx.now.getTime())),
+    to: new Date(Math.min(to.getTime(), horizon.getTime())),
+  };
+  if (window.to < window.from) return { plans: [] };
+
+  const plans = await ctx.db.searchPlans(ctx.personId, input.query, window.from, window.to);
+  for (const p of plans) ctx.turn.seenPlanIds.add(p.id);
+  return {
+    plans: plans.map((p) => ({
+      plan_id: p.id,
+      title: p.title,
+      when: copy.when(p.startsAt, p.timezone),
+      date: isoDay(p.startsAt, p.timezone),
+      venue: p.venue,
+      tags: p.tags,
+      description: p.description,
+    })),
+  };
+}
+
+export async function queuePass(
+  input: { plan_id: string; text_reason: string; page_reason: string },
+  ctx: ToolContext,
+) {
+  if (!ctx.turn.seenPlanIds.has(input.plan_id)) {
+    throw new ToolRefusal("plan_id must be one that search_plans returned in this turn.");
+  }
+  const textReason = required(input.text_reason, "text_reason", TEXT_REASON_CHARS);
+  if (hasSensitiveWord(textReason)) {
+    throw new ToolRefusal(
+      "text_reason names something sensitive, and a text shows on a lock screen. Write it from " +
+        "the plan's facts and their other words; keep their full words in page_reason.",
+    );
+  }
+  // ponytail: "only their own words and facts about the plan" (design 0001, section 6) isn't
+  // checked here: a word-overlap test would refuse fair paraphrases. The prompt asks for it,
+  // the golden set checks it (0026), and a person reads both reasons before approving.
+  const pageReason = required(input.page_reason, "page_reason", PAGE_REASON_CHARS);
+
+  const id = await idFrom(ctx.turnKey, "pass", input.plan_id);
+  const can = canSendPass({
+    ...(await ctx.db.passFacts(ctx.personId, input.plan_id, id)),
+    asked: true,
+  });
+  if (!can.ok) throw new ToolRefusal(`Can't queue this pass: ${can.reason}.`);
+
+  const workflowId = passWorkflowId(id);
+  const saved = await ctx.db.insertPass({
+    id,
+    personId: ctx.personId,
+    planId: input.plan_id,
+    reason: pageReason,
+    textReason,
+    workflowId,
+  });
+  // Another open pass for this plan got in between the check and the insert.
+  if (!saved) throw new ToolRefusal("Can't queue this pass: already_offered.");
+  await ctx.startWorkflow({
+    workflowId,
+    workflowType: WORKFLOW_TYPES.pass,
+    taskQueue: TASK_QUEUE,
+    args: [id],
+  });
+  // ponytail: every asked pass waits for a person in M4; plans approved ahead (0029) come in M5.
+  return { queued: true, note: "A person approves it before it goes out." };
+}
+
+export async function keepLooking(
+  input: { request: string; until: string | null },
+  ctx: ToolContext,
+) {
+  const text = required(input.request, "request", REQUEST_CHARS);
+  const horizon = ctx.now.getTime() + HORIZON_DAYS * DAY;
+  const until = input.until
+    ? localDay(input.until, ctx.member.timezone, true).getTime()
+    : ctx.now.getTime() + DEFAULT_LOOKING_DAYS * DAY;
+  if (until <= ctx.now.getTime()) throw new ToolRefusal("until is in the past.");
+  const expiresAt = new Date(Math.min(until, horizon));
+
+  const id = await idFrom(ctx.turnKey, "request");
+  const saved = await ctx.db.insertRequest({
+    id,
+    personId: ctx.personId,
+    text,
+    expiresAt,
+    workflowId: requestWorkflowId(id),
+  });
+  if (!saved.ours) {
+    // One search at a time: this ask wasn't saved, and the open one keeps running.
+    return {
+      looking: false,
+      still_looking_for: saved.text,
+      note: "Not saved: one search at a time. Tell them you're still looking for that one.",
+    };
+  }
+  // Started even when the row was already there: a retried turn may have crashed before this,
+  // and starting the same workflow id again is refused, not doubled.
+  await ctx.startWorkflow({
+    workflowId: requestWorkflowId(id),
+    workflowType: WORKFLOW_TYPES.request,
+    taskQueue: TASK_QUEUE,
+    args: [id],
+  });
+  return { looking: true, until: isoDay(expiresAt, ctx.member.timezone) };
+}
+
+export async function updatePreferences(input: { summary: string }, ctx: ToolContext) {
+  const summary = input.summary.trim();
+  if (!summary) throw new ToolRefusal("summary is empty.");
+  if (summary.length > SUMMARY_CHARS) {
+    throw new ToolRefusal(
+      `summary is ${summary.length} characters; keep it under ${SUMMARY_CHARS}.`,
+    );
+  }
+  ctx.setSummary(summary);
+  // ponytail: people.about gets the whole summary, not the "short version" design 0001 names;
+  // both are 500 characters at most. Split them if matching needs a shorter one.
+  await ctx.db.setAbout(ctx.personId, summary);
+  return { saved: true };
+}
+
+export async function reply(input: { text: string; needs_review: boolean }, ctx: ToolContext) {
+  if (ctx.turn.replies >= REPLIES_PER_TURN) {
+    throw new ToolRefusal(`Already ${REPLIES_PER_TURN} replies this turn; say it in those.`);
+  }
+  const body = required(input.text, "text", REPLY_CHARS);
+  const n = ctx.turn.replies++;
+  // ponytail: needs_review is the model's call here, not forced by the server as 0020 and
+  // design 0001 say. In M4 no tool returns another member, so a reply can't carry one's name
+  // or number; what is left ("Sam was rude") is judging the member's words, which only the
+  // model can do, and the golden set checks it. The server check lands with introductions
+  // (0024), when the agent first knows other members. The admin inbox for held replies is M5+.
+  await ctx.db.saveReply({
+    personId: ctx.personId,
+    body,
+    kind: input.needs_review ? "reply_held" : "reply",
+    key: `turn:${ctx.turnKey}:reply:${n}`,
+  });
+  return input.needs_review
+    ? { held: true, note: "A person reads it before it goes." }
+    : { sent: true };
+}
+
+/** Strict schemas: every property listed and required, optional ones nullable. */
+const schema = (properties: Record<string, unknown>) => ({
+  type: "object",
+  properties,
+  required: Object.keys(properties),
+  additionalProperties: false,
+});
+const date = (what: string) => ({
+  type: ["string", "null"],
+  description: `${what}, YYYY-MM-DD in their time zone, or null.`,
+});
+
+/** What the model sees. The order is fixed, so the cached prefix never changes. */
+export const TOOLS = [
+  {
+    name: "search_plans",
+    description:
+      "Upcoming plans in the member's city, soonest first, up to 10, leaving out any they've had a pass for. Any word of the query may match; an empty query lists everything in the window. The window is at most 14 days ahead.",
+    strict: true,
+    input_schema: schema({
+      query: {
+        type: "string",
+        description: 'Words about what they want, e.g. "run". May be empty.',
+      },
+      from: date("First day"),
+      to: date("Last day"),
+    }),
+  },
+  {
+    name: "queue_pass",
+    description:
+      "Offer one plan from this turn's search_plans results. A person approves it before it goes out. text_reason goes in the text and must name nothing sensitive (health, recovery, sexuality, religion, immigration, money); page_reason is for the pass page and may use their own words in full.",
+    strict: true,
+    input_schema: schema({
+      plan_id: { type: "string" },
+      text_reason: { type: "string", description: "One short sentence, ending with a period." },
+      page_reason: { type: "string", description: "Why it fits, in their own words." },
+    }),
+  },
+  {
+    name: "keep_looking",
+    description:
+      "Nothing fits now: keep searching for this and text them when something does. One search per member; a second ask carries on the first.",
+    strict: true,
+    input_schema: schema({
+      request: { type: "string", description: "What they asked for, in their words." },
+      until: date("Last day to look; null for a week"),
+    }),
+  },
+  {
+    name: "update_preferences",
+    description:
+      "Rewrite the member's profile summary when they say something lasting about themselves (what they like, what to avoid, when they're free). Only what they said about themselves.",
+    strict: true,
+    input_schema: schema({ summary: { type: "string", description: "The whole new summary." } }),
+  },
+  {
+    name: "reply",
+    description:
+      "Text the member back. Plain words, like a friend, at most 320 characters. Set needs_review for anything about another person or anything unclear or sensitive; a person reads it first.",
+    strict: true,
+    input_schema: schema({
+      text: { type: "string" },
+      needs_review: { type: "boolean" },
+    }),
+  },
+] as const;
+
+/** Each tool's handler, by name. The loop parses input against the strict schema first. */
+export const HANDLERS: Record<string, (input: never, ctx: ToolContext) => Promise<unknown>> = {
+  search_plans: searchPlans,
+  queue_pass: queuePass,
+  keep_looking: keepLooking,
+  update_preferences: updatePreferences,
+  reply,
+};
