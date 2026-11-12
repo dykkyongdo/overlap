@@ -57,12 +57,13 @@ pnpm format          # fix formatting
 docker compose up -d # local Postgres 17 on port 5433 (matches RDS)
 pnpm db:up           # apply migrations (dbmate; packages/shared/db/migrations)
 pnpm db:rollback     # undo the last migration
-temporal server start-dev  # local Temporal on :7233, UI on http://localhost:8233 (brew install temporal)
+temporal server start-dev --http-port 7243  # local Temporal on :7233, its HTTP API on :7243 (the agent uses it), UI on http://localhost:8233 (brew install temporal)
 pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres; it doesn't reload, so restart it after changing workers or shared
 pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durable Objects on :8787 (local state in .wrangler/, secrets in .dev.vars)
+pnpm --filter @overlap/agent fake-inbound "yep" --from +16045550100  # plays Twilio: one signed inbound text to wrangler dev (steps in design 0001, section 6)
 ```
 
-`pnpm test` in `packages/workers` runs the workflows on Temporal's time-skipping test server (days pass in milliseconds) and, when `DATABASE_URL` is set, the activities' SQL against a migrated Postgres.
+`pnpm test` in `packages/workers` runs the workflows on Temporal's time-skipping test server (days pass in milliseconds) and, when `DATABASE_URL` is set, the activities' SQL against a migrated Postgres. `packages/agent` tests its queries the same way.
 
 Rules, words and time maths live in `packages/shared/src` as pure functions with "now" passed in, so they also run inside Temporal workflows. Workflow code (`packages/workers/src/workflows.ts`) must stay deterministic: no I/O, no `Math.random`; side effects go in activities, and every text carries an idempotency key.
 
