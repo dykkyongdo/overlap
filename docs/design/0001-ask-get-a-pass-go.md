@@ -296,7 +296,7 @@ This closes M3's local half. The Cloud half of the spike (section 9) passed too,
 And two choices the table didn't spell out:
 
 - **A second "keep looking" isn't saved.** One search at a time: the tool tells the model which search is still open, in the member's words, and starts nothing.
-- **A retried turn finishes its own work.** Pass and request ids are made from the turn's last MessageSid, so a turn run again after a crash finds its own rows and starts their workflows; Temporal refuses a second start of the same id.
+- **A retried turn finishes its own work.** Pass and request ids are made from the turn's first unread MessageSid, which stays unread until the turn succeeds, so a turn run again after a crash finds its own rows, even if more texts have arrived, and starts their workflows; Temporal refuses a second start of the same id.
 
 ## 7. Milestones
 

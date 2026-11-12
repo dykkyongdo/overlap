@@ -5,3 +5,5 @@ TEMPORAL_API_KEY=
 TWILIO_AUTH_TOKEN=
 # Keep empty: workerd doesn't implement Durable Object jurisdictions, so wrangler dev runs without one.
 MEMBER_AGENT_JURISDICTION=
+# Claude for the member's agent (M4). Use a key with a low spend limit; turns cost money.
+ANTHROPIC_API_KEY=

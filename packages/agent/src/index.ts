@@ -3,9 +3,11 @@
 
 import { DurableObject } from "cloudflare:workers";
 import postgres from "postgres";
-import { createDb } from "./db.ts";
+import { createDb, type Db } from "./db.ts";
 import { handle } from "./inbound.ts";
-import { cancelWorkflow, signalWorkflow } from "./temporal.ts";
+import { createClaude, runModel } from "./model.ts";
+import { buildUserMessage } from "./prompt.ts";
+import { cancelWorkflow, signalWorkflow, startWorkflow } from "./temporal.ts";
 import { runTurn } from "./turn.ts";
 
 /**
@@ -24,6 +26,15 @@ export class MemberAgent extends DurableObject<Env> {
         body text not null,
         received_at integer not null,
         read_at integer
+      )`);
+      // Tokens per Claude request, one row per round, for the monthly cost cap (decision 0026).
+      ctx.storage.sql.exec(`create table if not exists usage (
+        id integer primary key,
+        at integer not null,
+        input integer not null,
+        output integer not null,
+        cache_read integer not null,
+        cache_write integer not null
       )`);
     });
   }
@@ -61,15 +72,17 @@ export class MemberAgent extends DurableObject<Env> {
 
     const sql = postgres(this.env.DATABASE_URL);
     try {
+      const db = createDb(sql);
+      const texts = rows.map((r) => r.body);
+      const sids = rows.map((r) => r.message_sid);
+      const signal = (id: string, name: Parameters<typeof signalWorkflow>[2], args: unknown[]) =>
+        signalWorkflow(this.env, id, name, args);
+      const cancel = (id: string) => cancelWorkflow(this.env, id);
       const result = await runTurn(
         personId,
-        rows.map((r) => r.body),
-        {
-          db: createDb(sql),
-          signal: (id, signal, args) => signalWorkflow(this.env, id, signal, args),
-          cancel: (id) => cancelWorkflow(this.env, id),
-        },
-        rows.map((r) => r.message_sid),
+        texts,
+        { db, signal, cancel, model: () => this.modelTurn(personId, texts, sids, db) },
+        sids,
       );
       // The turn's one log line: what it did, never what they wrote.
       console.log(`turn ${personId}: ${rows.length} text(s), ${result}`);
@@ -88,6 +101,57 @@ export class MemberAgent extends DurableObject<Env> {
       .exec<{ n: number }>("select count(*) as n from inbox where read_at is null")
       .toArray();
     if (more?.n && (await storage.getAlarm()) === null) await storage.setAlarm(Date.now());
+  }
+
+  /**
+   * The Claude part of a turn: the prompt from Postgres and this object's summary, the loop,
+   * and its tokens saved here. Returns the log line: how it ended, the tools called and the
+   * tokens, never what anyone wrote.
+   */
+  private async modelTurn(personId: string, texts: string[], sids: string[], db: Db) {
+    const { storage } = this.ctx;
+    const apiKey = this.env.ANTHROPIC_API_KEY;
+    if (!apiKey) return "skipped, no ANTHROPIC_API_KEY";
+    const member = await db.memberContext(personId);
+    if (!member) return "skipped, no such person";
+
+    const now = new Date();
+    const [open, recent] = await Promise.all([
+      db.openQuestions(personId),
+      db.recentMessages(personId, sids),
+    ]);
+    const summary = storage.kv.get<string>("summary") ?? "";
+    const result = await runModel(
+      buildUserMessage({ member, summary, open, recent, texts, now }),
+      {
+        personId,
+        member,
+        now,
+        // The first unread text: it stays unread until the turn succeeds, so a retry keys its
+        // writes the same way even when more texts have arrived since.
+        turnKey: sids[0] ?? personId,
+        db,
+        startWorkflow: (start) => startWorkflow(this.env, start),
+        signal: (id, name, args) => signalWorkflow(this.env, id, name, args),
+        cancel: (id) => cancelWorkflow(this.env, id),
+        setSummary: (s) => storage.kv.put("summary", s),
+        turn: { seenPlanIds: new Set(), replies: 0, stopped: false },
+      },
+      createClaude(apiKey),
+      // Saved as each round comes back, so tokens spent on a turn that later throws still count.
+      (spent) =>
+        storage.sql.exec(
+          "insert into usage (at, input, output, cache_read, cache_write) values (?, ?, ?, ?, ?)",
+          Date.now(),
+          spent.input,
+          spent.output,
+          spent.cacheRead,
+          spent.cacheWrite,
+        ),
+    );
+
+    const u = result.usage;
+    return `${result.end} [${result.calls.join(", ")}] tokens in ${u.input}, out ${u.output}, cache read ${u.cacheRead}, cache write ${u.cacheWrite}`;
   }
 }
 

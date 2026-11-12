@@ -2,4 +2,6 @@
 // locally and in wrangler secrets in production; declared here so the generated Env stays as is.
 interface Env {
   TWILIO_AUTH_TOKEN?: string;
+  /** Claude for the member's agent (M4). Without it, turns the fast path can't settle are only read. */
+  ANTHROPIC_API_KEY?: string;
 }

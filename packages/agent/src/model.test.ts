@@ -221,3 +221,19 @@ test("only end_turn is done; another stop with no tool call is unexpected", asyn
   const { claude } = scripted(answer("pause_turn", []));
   expect((await runModel("hi", ctx, claude)).end).toBe("unexpected stop");
 });
+
+test("each round's tokens are reported as it comes back, even when the turn then fails", async () => {
+  const { ctx } = context();
+  ctx.db.saveReply = async () => {
+    throw new Error("database down");
+  };
+  const { claude } = scripted(
+    answer("tool_use", [use("t1", "search_plans", { query: "", from: null, to: null })]),
+    answer("tool_use", [use("t2", "reply", { text: "hi", needs_review: false })]),
+  );
+  const rounds: number[] = [];
+  await expect(runModel("hi", ctx, claude, (u) => rounds.push(u.input))).rejects.toThrow(
+    "database down",
+  );
+  expect(rounds).toEqual([100, 100]);
+});
