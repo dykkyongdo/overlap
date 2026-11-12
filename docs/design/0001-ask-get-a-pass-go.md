@@ -308,6 +308,12 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 5. **Workflows:** one per pass and one per request. The Durable Object is the per-member entity.
 6. **Texting style:** like a friend, never like SMS marketing. No reply codes; any reply works; obvious ones on the fast path.
 
+**Decided after M3 (2026-11-11)**, with the owner:
+
+7. **The Cloud half of the spike runs now,** before M4: the same start, signal and cancel calls against a trial Temporal Cloud namespace. If it fails, the fallback gets a decision before M6 (section 9).
+8. **The webhook reads `OptOutType` in M6,** with the real Twilio Messaging Service, which is the only thing that sends it. Until then `readReply`'s STOP list covers the same words ([0023](../decisions/0023-texting-in-canada.md)).
+9. **The three copy changes in section 5 come before M4,** in one small PR, so M4 builds on the final words. The day-after text is **one text** asking both things ("How was it? Want to see any of them again?"); `feedback` gains `didnt_make_it` and `passes` gains a nullable `see_again`, by migration ([0025](../decisions/0025-the-number-that-matters.md)). The same PR corrects the "outbound only" comment on `messages.idempotency_key`, since inbound texts use the key too.
+
 ## 9. Risks to check early
 
 - Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs, [?] for Cloud. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I] A third, added 2026-11-11 ([research 15](../../research/15-product-review.md)): run the member's agent in the Fargate worker on Postgres instead of in a Durable Object. That removes the HTTP call, Hyperdrive and the question of member data stored in the US, but it replaces parts of [0008](../decisions/0008-platform-cloudflare-and-temporal.md) and [0010](../decisions/0010-storage-hybrid.md), so it needs its own decision. [I]
