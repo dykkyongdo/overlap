@@ -67,7 +67,12 @@ export interface Pass {
   id: string;
   personId: string;
   planId: string;
+  /** For the pass page, in their own words. */
   reason: string;
+  /** For the text, with nothing sensitive (decision 0030). Null: the text uses `reason`. */
+  textReason: string | null;
+  /** They asked for it, so it doesn't count against the weekly limit (0022, 0029). */
+  asked: boolean;
   fit: Fit;
   status: PassStatus;
   workflowId: string | null;

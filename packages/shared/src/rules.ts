@@ -22,14 +22,16 @@ export type CanSendPass =
 
 export function canSendPass(facts: {
   personStatus: PersonStatus;
-  /** Passes sent to this person in the 7 days before now. */
+  /** Unasked passes sent to this person in the 7 days before now. */
   passesSentInLast7Days: number;
+  /** The member asked for it ("anything Saturday?"), so the weekly limit doesn't apply (0029). */
+  asked: boolean;
   /** Whether this person already has an open pass for this plan. */
   hasOpenPassForPlan: boolean;
 }): CanSendPass {
   if (facts.personStatus !== "active") return { ok: false, reason: "not_active" };
   if (facts.hasOpenPassForPlan) return { ok: false, reason: "already_offered" };
-  if (facts.passesSentInLast7Days >= MAX_PASSES_PER_WEEK) {
+  if (!facts.asked && facts.passesSentInLast7Days >= MAX_PASSES_PER_WEEK) {
     return { ok: false, reason: "weekly_limit" };
   }
   return { ok: true };
@@ -58,4 +60,115 @@ export function reminderTime(planStartsAt: Date, timeZone: string, now: Date): D
 /** When to ask how it went: 10 am the day after the plan, local time. */
 export function followUpTime(planStartsAt: Date, timeZone: string): Date {
   return localDayAt(planStartsAt, timeZone, 1, NUDGE_HOUR);
+}
+
+// ponytail: a word list is a floor, not a filter (decision 0030). The person approving each pass
+// is the second check, and the list grows from what they catch. Words common in plan names
+// ("race", "budget", "clean", "bi-weekly") are left out on purpose; a false alarm only makes the
+// agent write the reason again, but too many make the check useless.
+const SENSITIVE = [
+  // health and disability
+  "health",
+  "sick",
+  "illness",
+  "disease",
+  "cancer",
+  "diabetes",
+  "hiv",
+  "disability",
+  "disabled",
+  "wheelchair",
+  "chronic",
+  "pregnant",
+  "pregnancy",
+  "injury",
+  "surgery",
+  "deaf",
+  "blind",
+  "autism",
+  "autistic",
+  "adhd",
+  // mental health
+  "mental",
+  "anxiety",
+  "anxious",
+  "depression",
+  "depressed",
+  "therapy",
+  "therapist",
+  "bipolar",
+  "ptsd",
+  "trauma",
+  "grief",
+  "grieving",
+  "lonely",
+  "loneliness",
+  "suicide",
+  // sobriety and recovery
+  "sober",
+  "sobriety",
+  "recovery",
+  "alcoholic",
+  "addiction",
+  "addict",
+  "aa",
+  "rehab",
+  // sexual orientation and gender identity
+  "gay",
+  "lesbian",
+  "queer",
+  "bisexual",
+  "trans",
+  "transgender",
+  "nonbinary",
+  "non-binary",
+  "lgbt",
+  "lgbtq",
+  "lgbtq+",
+  "2slgbtq+",
+  "pride",
+  // religion
+  "religion",
+  "religious",
+  "church",
+  "christian",
+  "muslim",
+  "mosque",
+  "jewish",
+  "synagogue",
+  "temple",
+  "hindu",
+  "sikh",
+  "buddhist",
+  "faith",
+  "pray",
+  "prayer",
+  "bible",
+  // ethnicity and immigration status
+  "immigrant",
+  "immigration",
+  "refugee",
+  "visa",
+  "undocumented",
+  "asylum",
+  "ethnic",
+  "racial",
+  // money
+  "money",
+  "broke",
+  "debt",
+  "unemployed",
+  "laid off",
+  "income",
+  "afford",
+  "poor",
+];
+const SENSITIVE_PATTERN = new RegExp(
+  `(?<!\\w)(${SENSITIVE.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?!\\w)`,
+  "i",
+);
+
+/** True if a text names something sensitive, so it can't go on a lock screen (decision 0030). */
+export function hasSensitiveWord(text: string): boolean {
+  return SENSITIVE_PATTERN.test(text);
 }

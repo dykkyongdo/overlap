@@ -67,10 +67,12 @@ export function createActivities(sql: Sql) {
     },
 
     async canSend(passId: string): Promise<CanSendPass> {
-      const [row] = await sql<{ personStatus: PersonStatus; sent: number }[]>`
-        select pe.status as person_status,
+      // Only unasked passes count toward the weekly limit (0022, 0029).
+      const [row] = await sql<{ personStatus: PersonStatus; sent: number; asked: boolean }[]>`
+        select pe.status as person_status, p.asked,
           (select count(*)::int from passes s
-           where s.person_id = pe.id and s.sent_at > now() - interval '7 days') as sent
+           where s.person_id = pe.id and not s.asked
+             and s.sent_at > now() - interval '7 days') as sent
         from passes p join people pe on pe.id = p.person_id where p.id = ${passId}`;
       if (!row) throw gone(`pass ${passId}`);
       // This pass is the open one for its plan, and the unique index allows no other.
@@ -78,6 +80,7 @@ export function createActivities(sql: Sql) {
         personStatus: row.personStatus,
         passesSentInLast7Days: row.sent,
         hasOpenPassForPlan: false,
+        asked: row.asked,
       });
     },
 
@@ -91,7 +94,7 @@ export function createActivities(sql: Sql) {
 
     async sendPassText(passId: string, kind: PassText): Promise<void> {
       const [row] = await sql<(Plan & { personId: string; reason: string })[]>`
-        select pl.*, p.person_id, p.reason
+        select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason
         from passes p join plans pl on pl.id = p.plan_id where p.id = ${passId}`;
       if (!row) throw gone(`pass ${passId}`);
       await text(
@@ -147,8 +150,8 @@ export function createActivities(sql: Sql) {
             and not exists (select 1 from passes p where p.person_id = r.person_id and p.plan_id = pl.id)
           order by pl.starts_at limit 1
         )
-        insert into passes (id, person_id, plan_id, reason, fit, workflow_id)
-        select ${passId}, r.person_id, pick.id, ${copy.reasonFromRequest(req.text)}, 'maybe', ${passWorkflowId(passId)}
+        insert into passes (id, person_id, plan_id, reason, fit, workflow_id, asked)
+        select ${passId}, r.person_id, pick.id, ${copy.reasonFromRequest(req.text)}, 'maybe', ${passWorkflowId(passId)}, true
         from r, pick
         on conflict do nothing`;
       const [row] = await sql`select 1 from passes where id = ${passId}`;
