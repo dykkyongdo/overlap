@@ -1,6 +1,6 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. M0 to M2 are built and run locally (`packages/shared`, `packages/workers`); M3 to M6 are not, and nothing is deployed.
+- **Status:** Proposed build plan. M0 to M3 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`), except the Temporal Cloud half of M3's spike (section 9); M4 to M6 are not built, and nothing is deployed.
 - **Date:** 2026-11-09
 - **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.

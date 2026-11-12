@@ -4,7 +4,7 @@ What overlap is and how it's built, at a glance. Each part links to the decision
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
-**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)), with no production database, no texting number and no users. Everything below is the target for v1. Of the target, the shared rules, the first migration and the pass and request workflows are built and run locally ([design 0001](design/0001-ask-get-a-pass-go.md), M0 to M2). Nothing in the target is deployed.
+**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)), with no production database, no texting number and no users. Everything below is the target for v1. Of the target, the shared rules, the first migration, the pass and request workflows, the Twilio webhook and the member agent's fast path (obvious replies, read without Claude) are built and run locally ([design 0001](design/0001-ask-get-a-pass-go.md), M0 to M3). Claude's tool loop is not built yet. Nothing in the target is deployed.
 
 ## 1. Purpose
 
