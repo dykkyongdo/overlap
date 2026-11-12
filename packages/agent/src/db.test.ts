@@ -122,4 +122,132 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await db.restart(personId);
     expect(await db.personStatus(personId)).toBe("paused");
   });
+
+  test("member context, and the short summary for matching", async () => {
+    const { personId } = await seed();
+    await db.setAbout(personId, "new to Vancouver, likes evening runs");
+    expect(await db.memberContext(personId)).toEqual({
+      firstName: "Ari",
+      city: "Vancouver",
+      timezone: "America/Vancouver",
+      about: "new to Vancouver, likes evening runs",
+      status: "active",
+    });
+    expect(await db.memberContext(crypto.randomUUID())).toBeUndefined();
+  });
+
+  test("search: their city, the window, any word, nothing they've had a pass for", async () => {
+    const { personId, planIds } = await seed();
+    const day = 86_400_000;
+    const now = Date.now();
+    // Plan 1: a run on Thursday; plan 2: board games; plan 3: in Toronto; plan 4: too late.
+    await sql`update plans set title = '5k run + coffee', tags = '{running}',
+                description = ${"x".repeat(400)} where id = ${planIds[0] ?? ""}`;
+    await sql`update plans set title = 'Board games night' where id = ${planIds[1] ?? ""}`;
+    await sql`update plans set title = 'Run club', city = 'Toronto' where id = ${planIds[2] ?? ""}`;
+    await sql`update plans set title = 'Long run', starts_at = now() + interval '20 days'
+              where id = ${planIds[3] ?? ""}`;
+    const window = [new Date(now), new Date(now + 14 * day)] as const;
+
+    const mine = <T extends { id: string }>(plans: T[]) =>
+      plans.filter((p) => planIds.includes(p.id));
+    const runs = mine(await db.searchPlans(personId, "anyone up for a run?", ...window));
+    expect(runs.map((p) => p.title)).toEqual(["5k run + coffee"]);
+    expect(runs[0]?.description).toHaveLength(300);
+    expect(runs[0]).toMatchObject({ venue: "Agent Test Park", tags: ["running"] });
+    expect(runs[0]?.startsAt).toBeInstanceOf(Date);
+
+    // An empty query lists the window; plan 5 is untouched and in it too. Only this test's
+    // plans are compared, since a local database may hold others.
+    const all = mine(await db.searchPlans(personId, " ", ...window));
+    expect(all.map((p) => p.id).sort()).toEqual([planIds[0], planIds[1], planIds[4]].sort());
+
+    // A pass for a plan, even a closed one, hides it.
+    await pass(personId, planIds[0], "declined");
+    expect(mine(await db.searchPlans(personId, "run", ...window))).toEqual([]);
+  });
+
+  test("a pass they asked for: inserted once, and the facts for the weekly rule", async () => {
+    const { personId, planIds } = await seed();
+    await pass(personId, planIds[1], "sent");
+    await sql`update passes set sent_at = now() where person_id = ${personId}`;
+    const planId = planIds[0] ?? "";
+    expect(await db.passFacts(personId, planId)).toEqual({
+      status: "active",
+      sentUnasked: 1,
+      hasOpenPassForPlan: false,
+    });
+
+    const id = crypto.randomUUID();
+    const row = {
+      id,
+      personId,
+      planId,
+      reason: "You said you're sober and want runs.",
+      textReason: "You said easy runs.",
+      workflowId: `pass-${id}`,
+    };
+    expect(await db.insertPass(row)).toBe(true);
+    // A retried turn makes a new id; the open pass for the plan blocks it.
+    const again = crypto.randomUUID();
+    expect(await db.insertPass({ ...row, id: again, workflowId: `pass-${again}` })).toBe(false);
+    const [saved] = await sql`
+      select status, asked, text_reason, workflow_id from passes where id = ${id}`;
+    expect(saved).toEqual({
+      status: "suggested",
+      asked: true,
+      text_reason: "You said easy runs.",
+      workflow_id: `pass-${id}`,
+    });
+    expect((await db.passFacts(personId, planId)).hasOpenPassForPlan).toBe(true);
+  });
+
+  test("one open request per member", async () => {
+    const { personId } = await seed();
+    const request = (id: string) => ({
+      id,
+      personId,
+      text: "a run thursday",
+      expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      workflowId: `request-${id}`,
+    });
+    const first = crypto.randomUUID();
+    expect(await db.insertRequest(request(first))).toEqual({ id: first, created: true });
+    expect(await db.insertRequest(request(crypto.randomUUID()))).toEqual({
+      id: first,
+      created: false,
+    });
+    await sql`update requests set status = 'found' where id = ${first}`;
+    const second = crypto.randomUUID();
+    expect(await db.insertRequest(request(second))).toEqual({ id: second, created: true });
+  });
+
+  test("replies are saved once per key; recent history leaves out this turn and held replies", async () => {
+    const { personId } = await seed();
+    const inbound = (sid: string, body: string, ago: string) => sql`
+      insert into messages (person_id, phone, direction, body, kind, provider_sid, status,
+                            idempotency_key, created_at)
+      values (${personId}, ${phone}, 'in', ${body}, 'inbound', ${sid}, 'received', ${`in:${sid}`},
+              now() - ${ago}::interval)`;
+    await inbound("SMold", "hi", "2 hours");
+    await db.saveReply({ personId, body: "Hey!", kind: "reply", key: "turn:SMold:reply:0" });
+    await db.saveReply({ personId, body: "Hey again", kind: "reply", key: "turn:SMold:reply:0" });
+    await db.saveReply({
+      personId,
+      body: "about Sam",
+      kind: "reply_held",
+      key: "turn:SMold:reply:1",
+    });
+    await inbound("SMnow", "anyone for a run thu?", "1 second");
+
+    const recent = await db.recentMessages(personId, ["SMnow"]);
+    expect(recent.map((m) => [m.direction, m.kind, m.body])).toEqual([
+      ["in", "inbound", "hi"],
+      ["out", "reply", "Hey!"],
+    ]);
+    const [held] =
+      await sql`select status from messages where idempotency_key = 'turn:SMold:reply:1'`;
+    expect(held?.status).toBe("dry_run");
+    expect(await db.recentMessages(personId, [], 1)).toHaveLength(1);
+  });
 });
