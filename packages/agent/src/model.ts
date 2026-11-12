@@ -29,6 +29,40 @@ export interface Usage {
   cacheWrite: number;
 }
 
+/** Opus 5.5, US$ per million tokens; a 5-minute cache write is 1.25 times input (0019). */
+const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
+
+/**
+ * What tokens cost, in US dollars. ponytail: priced as Opus 5.5 even when a refusal ran on the
+ * fallback model, whose price differs; refusals are rare, and the cap only needs to be close.
+ */
+export function costUsd(u: Usage): number {
+  return (
+    (u.input * PRICE.input +
+      u.output * PRICE.output +
+      u.cacheRead * PRICE.cacheRead +
+      u.cacheWrite * PRICE.cacheWrite) /
+    1_000_000
+  );
+}
+
+/** A member's monthly Claude spend: flagged for a person at US$2, stopped at US$5 (0026). */
+export const FLAG_USD = 2;
+export const CAP_USD = 5;
+
+export function capStatus(spentUsd: number): "ok" | "flag" | "over" {
+  if (spentUsd >= CAP_USD) return "over";
+  return spentUsd >= FLAG_USD ? "flag" : "ok";
+}
+
+/**
+ * The start of this month, in UTC. ponytail: a UTC month, not the member's own; the cap moves
+ * by a few hours at month end, which doesn't matter at US$5.
+ */
+export function monthStart(now: Date): number {
+  return Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+}
+
 export interface ModelResult {
   /** Why the loop ended. Only `done` means Claude finished on its own. */
   end: "done" | "refused" | "max_tokens" | "round cap" | "unexpected stop";
@@ -40,8 +74,9 @@ export interface ModelResult {
 /**
  * Claude Opus 5.5 at low effort (0019). Thinking is always on for this model and is left to
  * effort; tool_choice is auto, since forcing a tool is refused. The system prompt and tools are
- * one cached prefix, the same for every member. A refusal is re-run on Anthropic's chosen
- * fallback model, server side.
+ * one cached prefix, the same for every member. A second, automatic breakpoint caches the turn's
+ * conversation so far, so each later round reads the earlier ones instead of paying for them
+ * again. A refusal is re-run on Anthropic's chosen fallback model, server side.
  */
 export function createClaude(apiKey: string): Claude {
   const client = new Anthropic({ apiKey });
@@ -53,6 +88,7 @@ export function createClaude(apiKey: string): Claude {
       max_tokens: MAX_OUTPUT_TOKENS,
       output_config: { effort: "low" },
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
+      cache_control: { type: "ephemeral" },
       tools,
       tool_choice: { type: "auto" },
       messages,

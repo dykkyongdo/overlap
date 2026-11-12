@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { fromLocal } from "@overlap/shared";
 import { expect, test } from "vitest";
-import { type Claude, runModel } from "./model.ts";
+import { type Claude, capStatus, costUsd, monthStart, runModel } from "./model.ts";
 import type { ToolContext } from "./tools.ts";
 
 type Message = Anthropic.Beta.BetaMessage;
@@ -236,4 +236,32 @@ test("each round's tokens are reported as it comes back, even when the turn then
     "database down",
   );
   expect(rounds).toEqual([100, 100]);
+});
+
+test("cost: Opus 5.5's prices, and the month's cap flags at US$2 and stops at US$5", () => {
+  // One turn from the local run on 2026-11-12: about three cents.
+  // 2659 x $4 + 694 x $20 + 11016 x $0.20, per million.
+  expect(costUsd({ input: 2659, output: 694, cacheRead: 11016, cacheWrite: 0 })).toBeCloseTo(
+    0.026719,
+    6,
+  );
+  expect(costUsd({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 1_000_000 })).toBe(9);
+  expect([0, 1.99, 2, 4.99, 5, 12].map(capStatus)).toEqual([
+    "ok",
+    "ok",
+    "flag",
+    "flag",
+    "over",
+    "over",
+  ]);
+});
+
+test("the month starts on the 1st, in UTC", () => {
+  expect(new Date(monthStart(new Date("2026-11-12T22:00:00Z"))).toISOString()).toBe(
+    "2026-11-01T00:00:00.000Z",
+  );
+  // Vancouver's evening of November 30th is already December in UTC.
+  expect(new Date(monthStart(new Date("2026-12-01T03:00:00Z"))).toISOString()).toBe(
+    "2026-12-01T00:00:00.000Z",
+  );
 });

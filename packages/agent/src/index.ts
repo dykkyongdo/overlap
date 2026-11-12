@@ -5,7 +5,7 @@ import { DurableObject } from "cloudflare:workers";
 import postgres from "postgres";
 import { createDb, type Db } from "./db.ts";
 import { handle } from "./inbound.ts";
-import { createClaude, runModel } from "./model.ts";
+import { CAP_USD, capStatus, costUsd, createClaude, monthStart, runModel } from "./model.ts";
 import { buildUserMessage } from "./prompt.ts";
 import { cancelWorkflow, signalWorkflow, startWorkflow } from "./temporal.ts";
 import { runTurn } from "./turn.ts";
@@ -115,7 +115,17 @@ export class MemberAgent extends DurableObject<Env> {
     const member = await db.memberContext(personId);
     if (!member) return "skipped, no such person";
 
+    // The monthly cap (0026): above it the fast path still works and the rest waits for a
+    // person. ponytail: "waits" is the saved text and this log line; the admin inbox comes later.
     const now = new Date();
+    const spent = this.spentThisMonth(now);
+    const cap = capStatus(spent);
+    if (cap === "over") {
+      console.warn(`COST: ${personId} is over US$${CAP_USD} this month; left for a person`);
+      return `over the cap (US$${spent.toFixed(2)} this month)`;
+    }
+    if (cap === "flag") console.warn(`COST: ${personId} at US$${spent.toFixed(2)} this month`);
+
     const [open, recent] = await Promise.all([
       db.openQuestions(personId),
       db.recentMessages(personId, sids),
@@ -151,7 +161,20 @@ export class MemberAgent extends DurableObject<Env> {
     );
 
     const u = result.usage;
-    return `${result.end} [${result.calls.join(", ")}] tokens in ${u.input}, out ${u.output}, cache read ${u.cacheRead}, cache write ${u.cacheWrite}`;
+    return `${result.end} [${result.calls.join(", ")}] tokens in ${u.input}, out ${u.output}, cache read ${u.cacheRead}, cache write ${u.cacheWrite}, US$${costUsd(u).toFixed(4)}`;
+  }
+
+  /** What this member's Claude turns have cost since the month began, from the usage table. */
+  private spentThisMonth(now: Date): number {
+    const [row] = this.ctx.storage.sql
+      .exec<{ input: number; output: number; cacheRead: number; cacheWrite: number }>(
+        `select coalesce(sum(input), 0) as input, coalesce(sum(output), 0) as output,
+                coalesce(sum(cache_read), 0) as cacheRead, coalesce(sum(cache_write), 0) as cacheWrite
+         from usage where at >= ?`,
+        monthStart(now),
+      )
+      .toArray();
+    return row ? costUsd(row) : 0;
   }
 }
 
