@@ -58,7 +58,7 @@ docker compose up -d # local Postgres 17 on port 5433 (matches RDS)
 pnpm db:up           # apply migrations (dbmate; packages/shared/db/migrations)
 pnpm db:rollback     # undo the last migration
 temporal server start-dev  # local Temporal on :7233, UI on http://localhost:8233 (brew install temporal)
-pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres
+pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres; it doesn't reload, so restart it after changing workers or shared
 pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durable Objects on :8787 (local state in .wrangler/, secrets in .dev.vars)
 ```
 

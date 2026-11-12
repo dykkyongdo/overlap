@@ -209,9 +209,77 @@ What this step teaches:
 - **The object keeps its person id** in its own storage when a text is delivered, because the alarm has no request to read it from.
 - **One log line per turn:** what it did (`answered`, `stopped`, `for the model`, …), never what the member wrote.
 
+**Settled while building M3's local tools** (`packages/agent/scripts/fake-inbound.ts`, `src/db.test.ts`; iteration 6):
+
+- **The agent package has Node's types.** `@types/node` is a devDependency and `"node"` is in its tsconfig `types`, because the fake-inbound script and the database test run in Node, and Cloudflare suggests both when `nodejs_compat` is on [S]. One tsconfig still covers the Worker code, the tests and the script. The cost: Worker code now type-checks against every Node API, including ones the Workers runtime may not have, so a wrong import shows up under `wrangler dev`, not in `pnpm typecheck`. The other option was a second tsconfig for the script and tests only; worth it if that ever bites.
+- **The turn's queries are tested against Postgres** (`src/db.test.ts`, skipped without `DATABASE_URL`, which CI sets).
+- **`pnpm worker` doesn't reload.** It runs the code it started with, so after changing `packages/workers` or `packages/shared`, stop it and start it again before a local run. A stale worker can pass a run and still not be testing the current code.
+
+**M3's "done when", run locally (2026-11-11)** [V]. With the Temporal dev server (`--http-port 7243`), `pnpm worker`, Postgres and `wrangler dev` running, and `packages/agent/.dev.vars` holding a made-up `TWILIO_AUTH_TOKEN` and an empty `MEMBER_AGENT_JURISDICTION`:
+
+| Step | Result |
+| --- | --- |
+| Seed a person, a plan three days out and a `suggested` pass; start its `PassWorkflow` and signal `approve` | The pass is `sent`; the offer is saved as a dry run |
+| `fake-inbound "yep"` | The pass is `accepted` with `answered_at` set; the workflow's "You're in" is saved as a dry run; the Worker logs `turn <person>: 1 text(s), answered` |
+| The same `MessageSid` again | Still three messages, no new turn |
+| `fake-inbound "STOP"` | The person is `stopped`; the workflow is `CANCELED`; the accepted pass stays `accepted`; nothing is sent |
+| `fake-inbound "START"` | The person is `active` again |
+| A text from a number that isn't a member | 200, nothing saved |
+
+To repeat it, from the repo root (fixed ids so every line can be copied):
+
+```sh
+# Terminal 1: the agent Worker on :8787
+pnpm --filter @overlap/agent dev
+
+# 1. Seed a person, a plan three days out and a suggested pass.
+psql postgres://overlap:overlap@localhost:5433/overlap <<'SQL'
+insert into people (id, phone, first_name, city, timezone)
+values ('00000000-0000-4000-8000-000000000001', '+16045550100', 'Sam', 'Vancouver', 'America/Vancouver');
+insert into plans (id, title, city, timezone, venue, meet_point, starts_at)
+values ('00000000-0000-4000-8000-000000000002', '5k run + coffee', 'Vancouver', 'America/Vancouver',
+        'Kits Beach', 'the pool steps', now() + interval '3 days');
+insert into passes (id, person_id, plan_id, reason, fit)
+values ('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000001',
+        '00000000-0000-4000-8000-000000000002', 'You said easy evening runs.', 'good');
+SQL
+
+# 2. Start the workflow and approve it; the offer goes out (between 9am and 9pm Vancouver time).
+temporal workflow start --type PassWorkflow --task-queue overlap \
+  --workflow-id pass-00000000-0000-4000-8000-000000000003 \
+  --input '"00000000-0000-4000-8000-000000000003"'
+temporal workflow signal --workflow-id pass-00000000-0000-4000-8000-000000000003 --name approve
+
+# 3. The member says yep, then Twilio retries the same text.
+pnpm --silent --filter @overlap/agent fake-inbound "yep" --from +16045550100 --sid SMe2e0001
+pnpm --silent --filter @overlap/agent fake-inbound "yep" --from +16045550100 --sid SMe2e0001
+psql postgres://overlap:overlap@localhost:5433/overlap \
+  -c "select status from passes where id = '00000000-0000-4000-8000-000000000003'" \
+  -c "select direction, kind, status, body from messages where phone = '+16045550100' order by created_at"
+
+# 4. STOP, then START.
+pnpm --silent --filter @overlap/agent fake-inbound "STOP" --from +16045550100
+temporal workflow describe --workflow-id pass-00000000-0000-4000-8000-000000000003 | grep -E "^\s+Status"
+pnpm --silent --filter @overlap/agent fake-inbound "START" --from +16045550100
+psql postgres://overlap:overlap@localhost:5433/overlap -At \
+  -c "select status from people where id = '00000000-0000-4000-8000-000000000001'"
+
+# 5. A number that isn't a member.
+pnpm --silent --filter @overlap/agent fake-inbound "hello?" --from +16045550111
+
+# Clean up: stop wrangler dev, then
+psql postgres://overlap:overlap@localhost:5433/overlap <<'SQL'
+delete from messages where phone in ('+16045550100', '+16045550111');
+delete from people where id = '00000000-0000-4000-8000-000000000001';  -- the pass cascades
+delete from plans where id = '00000000-0000-4000-8000-000000000002';
+SQL
+rm -rf packages/agent/.wrangler/state/v3/do
+```
+
+This closes M3's local half. The Cloud half of the spike (section 9) is still open, and M5's script will play the whole story in section 1 instead of these steps.
+
 **Not covered yet:**
 
-- The turn's six queries in `db.ts` were exercised only by the live run, not by a test against Postgres; the turn's tests use fakes.
 - The webhook doesn't read Twilio's `OptOutType` yet, as decision [0023](../decisions/0023-texting-in-canada.md) says it should. A small change of its own after M3.
 - START only sets the member back to `active`; it doesn't reopen the passes and requests that STOP closed.
 
