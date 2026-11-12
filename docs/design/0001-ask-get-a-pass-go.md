@@ -1,6 +1,6 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. M0 to M3 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`), except the Temporal Cloud half of M3's spike (section 9); M4 to M6 are not built, and nothing is deployed.
+- **Status:** Proposed build plan. M0 to M3 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9); M4 to M6 are not built, and nothing is deployed.
 - **Date:** 2026-11-09
 - **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.
@@ -276,7 +276,7 @@ SQL
 rm -rf packages/agent/.wrangler/state/v3/do
 ```
 
-This closes M3's local half. The Cloud half of the spike (section 9) is still open, and M5's script will play the whole story in section 1 instead of these steps.
+This closes M3's local half. The Cloud half of the spike (section 9) passed too, and M5's script will play the whole story in section 1 instead of these steps.
 
 **Not covered yet:**
 
@@ -316,7 +316,7 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 
 ## 9. Risks to check early
 
-- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs, [?] for Cloud. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I] A third, added 2026-11-11 ([research 15](../../research/15-product-review.md)): run the member's agent in the Fargate worker on Postgres instead of in a Durable Object. That removes the HTTP call, Hyperdrive and the question of member data stored in the US, but it replaces parts of [0008](../decisions/0008-platform-cloudflare-and-temporal.md) and [0010](../decisions/0010-storage-hybrid.md), so it needs its own decision. [I]
+- Calling Temporal Cloud from a Durable Object through the HTTP API (start and signal workflows). Temporal's Cloud docs name only gRPC, the SDKs and the CLI, so treat HTTP on Cloud as unsupported until a curl against a real namespace works ([research 13](../../research/13-open-questions-checked.md)). [V] for the docs. **Result, 2026-11-12: it works** [V], on an undocumented endpoint: `https://<region>.aws.api.temporal.io:7243` with the Bearer key and a `temporal-namespace` header. Start, signal and cancel behaved as on the dev server (research 13). The fallbacks below stay written down in case the port changes. Spike it as M3's first step, against the local dev server and a Cloud namespace, not in M6. If Cloud says no, the fallback is one of two: the agent Worker writes a row to a `signals` table through Hyperdrive and the worker process signals with the Node client, or an authenticated endpoint in the Fargate service, which needs a load balancer. Decide before M6's Terraform. [I] A third, added 2026-11-11 ([research 15](../../research/15-product-review.md)): run the member's agent in the Fargate worker on Postgres instead of in a Durable Object. That removes the HTTP call, Hyperdrive and the question of member data stored in the US, but it replaces parts of [0008](../decisions/0008-platform-cloudflare-and-temporal.md) and [0010](../decisions/0010-storage-hybrid.md), so it needs its own decision. [I]
 - Hyperdrive with RDS locally and in production; the local fallback is a direct connection string. [S]
 - Claude latency within one inbound text: the webhook answers Twilio at once, and the Durable Object does the rest, so check the Durable Object's time limits. [?]
 - The cost per agent turn against the estimate of about 1¢ ([0019](../decisions/0019-agent-model.md)). Log usage from the first call.

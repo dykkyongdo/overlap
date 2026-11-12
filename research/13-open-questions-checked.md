@@ -8,7 +8,7 @@
 
 | Question | Answer | Label |
 | --- | --- | --- |
-| Can a Worker start and signal workflows on Temporal Cloud over HTTP? | **Not documented by Temporal.** The routes exist in Temporal's API spec, but Temporal's Cloud docs name only gRPC, the SDKs and the CLI. Plan on the fallback until a spike proves otherwise | [V] docs, [?] Cloud |
+| Can a Worker start and signal workflows on Temporal Cloud over HTTP? | **Yes, on an undocumented port.** The regional host on port 7243 takes start, signal and cancel with a Bearer key and a `temporal-namespace` header (spike, 2026-11-12). Temporal's docs don't mention it | [V] |
 | Does every pass need an unsubscribe? | Yes, but the regulations let the sender's details **and** the unsubscribe sit on a linked web page when the message has no room. A mailing address is required | [V] statute text, [I] that a pass qualifies ([note 06](06-sms-in-canada.md)) |
 | Does Ticketmaster's revenue clause have an exception? | The clause says "except as set forth below" and nothing below permits revenue. Still needs asking | [V] |
 | Does Twilio's send call take an idempotency key? | No such parameter in the Messages reference | [V] |
@@ -45,11 +45,18 @@
 - A cancelled `PassWorkflow` ended as `CANCELED` and its pass row stayed `suggested`: the workflow has no clean-up on cancel yet.
 - Only the local runtime is covered. A deployed Worker can't reach localhost, so this says nothing about Cloud.
 
+**Spike, Cloud half (2026-11-12)** [V], with `curl` against a trial namespace in AWS `us-west-2`, authenticated with an API key. The working endpoint came from get-shit-done's note 15, which found it by probing Temporal Cloud on 2026-11-08; Temporal doesn't document it.
+
+- **The HTTP API is on the regional host, port 7243:** `https://us-west-2.aws.api.temporal.io:7243/api/v1/namespaces/{namespace}/...`, over HTTP/1.1, with `Authorization: Bearer <key>` **and** a `temporal-namespace: <namespace>` header. Without the header: `403 Request unauthorized.`
+- The other doors are closed: port 443 on the namespace host and on the regional host resets the connection, and port 7233 accepts the key but then answers `415 invalid gRPC request content-type "application/json"` (gRPC only).
+- On 7243 every call matched the local dev server: start 200 (`"started":true`), a second start 409 code 6, `approve` and `answer` 200 (both show in the history as signals), a signal to an unknown id 404 `NotFoundFailure`, cancel 200 `{}`, and after terminate a start under `REJECT_DUPLICATE` 409. Each call took 0.1 to 0.5 s from a laptop in Vancouver.
+- The response `content-type` is the literal `*`, so code mustn't branch on it.
+
 **What it means** [I]:
 
-- Treat HTTP on Cloud as unsupported until a curl against a real namespace returns 200. It takes ten minutes with a trial namespace and an API key, and it is the only way to close this.
-- The local half of the spike passed (above). Only the Cloud half is still open.
-- If Cloud says no, there are two fallbacks. Note 11's is an authenticated HTTP endpoint in the Fargate workers service, which needs a load balancer. A cheaper one: the agent Worker writes a row to a `signals` table in Postgres through Hyperdrive, which design 0001 already has, and the worker process reads it and signals with the Node client. No new public endpoint, at the cost of a short delay.
+- A Worker can start, signal and cancel workflows on Temporal Cloud with `fetch`, so no fallback is needed. `temporal.ts` needs only the `temporal-namespace` header.
+- The endpoint is undocumented and could change without notice, so the calls stay in one module and the first deploy checks them. Not yet tried from Cloudflare's edge, only from a laptop [?]; nor from `ca-central-1` [I: the same regional gateway].
+- If it ever stops working, there are two fallbacks. Note 11's is an authenticated HTTP endpoint in the Fargate workers service, which needs a load balancer. A cheaper one: the agent Worker writes a row to a `signals` table in Postgres through Hyperdrive, which design 0001 already has, and the worker process reads it and signals with the Node client. No new public endpoint, at the cost of a short delay.
 
 ## 2. CASL, from the Act and the regulations
 
