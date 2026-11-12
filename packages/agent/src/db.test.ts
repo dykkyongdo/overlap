@@ -200,6 +200,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       workflow_id: `pass-${id}`,
     });
     expect((await db.passFacts(personId, planId)).hasOpenPassForPlan).toBe(true);
+    // A retried turn checks its own pass out of the way.
+    expect((await db.passFacts(personId, planId, id)).hasOpenPassForPlan).toBe(false);
   });
 
   test("one open request per member", async () => {

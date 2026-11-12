@@ -154,14 +154,19 @@ export function createDb(sql: Sql) {
         limit ${SEARCH_LIMIT}`;
     },
 
-    /** The facts canSendPass needs for a new pass to this plan. */
-    async passFacts(personId: string, planId: string): Promise<PassFacts> {
+    /**
+     * The facts canSendPass needs for a new pass to this plan. `exceptPassId` is left out of
+     * "already has an open pass", so a retried turn can finish the pass it made the first time.
+     */
+    async passFacts(personId: string, planId: string, exceptPassId?: string): Promise<PassFacts> {
       const [row] = await sql<PassFacts[]>`
         select pe.status as "personStatus",
           (select count(*)::int from passes s where s.person_id = pe.id and not s.asked
              and s.sent_at > now() - interval '7 days') as "passesSentInLast7Days",
           exists (select 1 from passes s where s.person_id = pe.id and s.plan_id = ${planId}
-             and s.status in ${sql(OPEN_PASS_STATUSES)}) as "hasOpenPassForPlan"
+             and s.status in ${sql(OPEN_PASS_STATUSES)}
+             and (${exceptPassId ?? null}::uuid is null or s.id <> ${exceptPassId ?? null}::uuid))
+            as "hasOpenPassForPlan"
         from people pe where pe.id = ${personId}`;
       if (!row) throw new Error(`no person ${personId}`);
       return row;
