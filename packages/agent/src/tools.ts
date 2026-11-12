@@ -19,6 +19,7 @@ import {
   WORKFLOW_TYPES,
 } from "@overlap/shared";
 import type { Db, MemberContext, OpenQuestion } from "./db.ts";
+import { reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
 const DAY = 86_400_000;
@@ -59,6 +60,7 @@ export interface ToolContext {
     | "setStopped"
     | "openWork"
     | "closeOpenWork"
+    | "saveReport"
   >;
   startWorkflow: (start: {
     workflowId: string;
@@ -331,6 +333,16 @@ export async function stopTexts(_input: Record<string, never>, ctx: ToolContext)
   return { stopped: true, note: "The goodbye is sent. Nothing else to do." };
 }
 
+/**
+ * They feel unsafe, in words the fast path's list missed: the same fixed reply and report as
+ * the fast path (decision 0029, item 4). Keyed on the turn, so a retry reports once.
+ */
+export async function reportUnsafeTool(_input: Record<string, never>, ctx: ToolContext) {
+  ctx.turn.replies = Math.max(ctx.turn.replies, 1); // the fixed reply counts as one
+  await reportUnsafe(ctx.personId, ctx.turnKey, ctx, { reply: true });
+  return { reported: true, note: "The safety reply is sent and a person will follow up today." };
+}
+
 /** Strict schemas: every property listed and required, optional ones nullable. */
 const schema = (properties: Record<string, unknown>) => ({
   type: "object",
@@ -420,6 +432,13 @@ export const TOOLS = [
     input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
   },
   {
+    name: "report_unsafe",
+    description:
+      "They say they feel unsafe, were threatened, hurt or harassed, or are in danger, in any words. Sends fixed safety words with the emergency number and alerts a person. Use it before anything else.",
+    strict: true,
+    input_schema: schema({}),
+  },
+  {
     name: "stop_texts",
     description:
       "They want no more texts from overlap, in any words. Stops everything and sends one goodbye. Only when they clearly mean it.",
@@ -449,5 +468,6 @@ export const HANDLERS: Record<string, Handler> = {
   reply: unlessStopped(reply),
   record_feedback: unlessStopped(recordFeedback),
   answer_pass: unlessStopped(answerPass),
+  report_unsafe: reportUnsafeTool,
   stop_texts: stopTexts,
 };

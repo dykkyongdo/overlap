@@ -1,4 +1,4 @@
-import { fromLocal, TASK_QUEUE } from "@overlap/shared";
+import { copy, fromLocal, TASK_QUEUE } from "@overlap/shared";
 import { describe, expect, test } from "vitest";
 import type { OpenQuestion, PassFacts, PlanResult } from "./db.ts";
 import {
@@ -91,6 +91,7 @@ function turn(
       setStopped: async () => void calls.db.push("setStopped"),
       openWork: async () => ({ passIds: ["p9"], requestIds: ["r9"] }),
       closeOpenWork: async () => void calls.db.push("closeOpenWork"),
+      saveReport: async (r) => void calls.db.push(`report:${r.kind}:${r.sid}`),
     },
     signal: async (...args) => {
       calls.signals.push(args);
@@ -421,6 +422,18 @@ describe("record_feedback, answer_pass and stop_texts", () => {
     expect(retry.calls.replies.map((r) => r.key)).toEqual(first.calls.replies.map((r) => r.key));
     expect(retry.calls.db).toEqual(first.calls.db);
   });
+});
+
+test("report_unsafe sends the fixed words and reports once, and leaves room for one reply", async () => {
+  const { ctx, calls } = turn();
+  expect(await HANDLERS.report_unsafe?.({} as never, ctx)).toMatchObject({ reported: true });
+  // The report is saved before the reply, so a person hears of it even if the reply fails.
+  expect(calls.db).toEqual(["report:felt_unsafe:SMturn1", "saveReply:unsafe:SMturn1"]);
+  expect(calls.replies).toEqual([
+    { personId: "person-1", body: copy.feltUnsafe(), kind: "reply", key: "unsafe:SMturn1" },
+  ]);
+  await reply({ text: "I'm sorry that happened.", needs_review: false }, ctx);
+  await expect(reply({ text: "one more", needs_review: false }, ctx)).rejects.toThrow("2 replies");
 });
 
 test("every tool has a strict schema and a handler", () => {

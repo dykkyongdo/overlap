@@ -93,5 +93,14 @@ export const followUp = (plan: Plan) =>
 export const thanksForTelling = () =>
   smsSafe("Thanks for telling me. It helps me find the next one.");
 
+/**
+ * Fixed words, sent without the model, the moment a member says they feel unsafe (decision
+ * 0029, item 4). ponytail: draft wording; the lawyer's session settles it before launch (0029).
+ */
+export const feltUnsafe = () =>
+  smsSafe(
+    "If you're in danger right now, call 911. overlap isn't an emergency service. A person from overlap will read this and get back to you today.",
+  );
+
 export const stopped = () =>
   smsSafe("Okay, I'll stop texting you. Text START if you ever want me back.");

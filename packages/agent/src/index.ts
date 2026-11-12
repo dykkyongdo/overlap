@@ -53,8 +53,8 @@ export class MemberAgent extends DurableObject<Env> {
     const { storage } = this.ctx;
     const personId = storage.kv.get<string>("personId");
     const rows = storage.sql
-      .exec<{ id: number; body: string }>(
-        "select id, body from inbox where read_at is null order by id",
+      .exec<{ id: number; body: string; message_sid: string }>(
+        "select id, body, message_sid from inbox where read_at is null order by id",
       )
       .toArray();
     if (!personId || rows.length === 0) return;
@@ -69,6 +69,7 @@ export class MemberAgent extends DurableObject<Env> {
           signal: (id, signal, args) => signalWorkflow(this.env, id, signal, args),
           cancel: (id) => cancelWorkflow(this.env, id),
         },
+        rows.map((r) => r.message_sid),
       );
       // The turn's one log line: what it did, never what they wrote.
       console.log(`turn ${personId}: ${rows.length} text(s), ${result}`);

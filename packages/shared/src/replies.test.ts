@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { readReply } from "./replies.ts";
+import { feelsUnsafe, readReply } from "./replies.ts";
 
 describe("readReply", () => {
   test.each([
@@ -81,5 +81,32 @@ describe("readReply", () => {
     "👍👍",
   ])("leaves %j to the model", (text) => {
     expect(readReply(text)).toBeNull();
+  });
+});
+
+describe("feelsUnsafe", () => {
+  test("finds it anywhere in a text, whatever the case", () => {
+    for (const text of [
+      "I felt unsafe at the run",
+      "he kept following me after",
+      "I don’t feel safe there",
+      "someone GRABBED ME at the bar",
+      "honestly I was scared",
+      "call 911??",
+    ]) {
+      expect(feelsUnsafe(text), text).toBe(true);
+    }
+  });
+
+  test("leaves ordinary texts alone", () => {
+    for (const text of [
+      "yes",
+      "anyone for a run thu?",
+      "it was fine, a bit fast",
+      "safe travels!",
+      "harassment training was dull",
+    ]) {
+      expect(feelsUnsafe(text), text).toBe(false);
+    }
   });
 });

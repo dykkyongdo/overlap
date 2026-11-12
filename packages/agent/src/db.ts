@@ -270,6 +270,18 @@ export function createDb(sql: Sql) {
       return rows.reverse();
     },
 
+    /** A report for a person to read (decisions 0018, 0029), once per text. */
+    async saveReport(report: {
+      personId: string;
+      kind: "felt_unsafe";
+      sid: string;
+    }): Promise<void> {
+      await sql`
+        insert into reports (person_id, kind, message_sid)
+        values (${report.personId}, ${report.kind}, ${report.sid})
+        on conflict (kind, message_sid) do nothing`;
+    },
+
     /** The short summary matching reads (design 0001, section 6, `update_preferences`). */
     async setAbout(personId: string, about: string): Promise<void> {
       await sql`update people set about = ${about}, updated_at = now() where id = ${personId}`;

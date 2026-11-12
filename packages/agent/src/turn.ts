@@ -2,14 +2,22 @@
 // M3 has only the fast path: stop, start, and a yes or no to the one open question. Everything
 // it does is safe to repeat, because a turn that throws runs again from the same texts.
 
-import { passWorkflowId, readReply, type SignalName } from "@overlap/shared";
+import { feelsUnsafe, passWorkflowId, readReply, type SignalName } from "@overlap/shared";
 import type { Db } from "./db.ts";
+import { reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
 export interface TurnDeps {
   db: Pick<
     Db,
-    "personStatus" | "openQuestions" | "openWork" | "setStopped" | "closeOpenWork" | "restart"
+    | "personStatus"
+    | "openQuestions"
+    | "openWork"
+    | "setStopped"
+    | "closeOpenWork"
+    | "restart"
+    | "saveReport"
+    | "saveReply"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -21,6 +29,7 @@ export type TurnResult =
   | "stopped"
   | "restarted"
   | "ignored: member stopped"
+  | "felt unsafe"
   | "answered"
   | "too late"
   | "for the model";
@@ -29,12 +38,28 @@ export async function runTurn(
   personId: string,
   texts: string[],
   deps: TurnDeps,
+  /** Each text's Twilio MessageSid, in the same order; keys what the turn writes. */
+  sids: string[] = [],
 ): Promise<TurnResult> {
   const { db } = deps;
   const status = await db.personStatus(personId);
   if (!status) return "no such person";
   const replies = texts.map(readReply);
   const only = texts.length === 1 ? replies[0] : null;
+
+  // Felt unsafe, anywhere in the turn: fixed words at once and a report for a person, before
+  // anything else and without the model (decision 0029, item 4). A STOP in the same turn still
+  // stops them, after the reply.
+  const unsafe = texts.findIndex(feelsUnsafe);
+  if (unsafe >= 0) {
+    const sid = sids[unsafe] ?? `${personId}:${unsafe}`;
+    await reportUnsafe(personId, sid, deps, { reply: status !== "stopped" });
+    if (status !== "stopped" && replies.includes("stop")) {
+      await stopMember(personId, deps);
+      return "stopped";
+    }
+    return "felt unsafe";
+  }
 
   // A stopped member's texts are kept but never act, except a start word (design 0001, section 6).
   if (status === "stopped") {

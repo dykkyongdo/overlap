@@ -59,3 +59,41 @@ export function readReply(text: string): QuickReply | null {
   if (START.has(t)) return "start";
   return null;
 }
+
+// ponytail: a word list, like the sensitive-word check (decision 0030): a floor, not a judge. A
+// false alarm ("scared of heights") costs one kind fixed text and a report a person closes; a
+// miss costs far more, so the list leans wide. The model's report_unsafe tool catches other
+// wordings, when the model is up.
+const UNSAFE = [
+  "unsafe",
+  "not safe",
+  "don't feel safe",
+  "dont feel safe",
+  "in danger",
+  "scared",
+  "afraid",
+  "frightened",
+  "threatened",
+  "threatening",
+  "harass",
+  "harassed",
+  "harassing",
+  "following me",
+  "followed me",
+  "stalking",
+  "stalked",
+  "assault",
+  "assaulted",
+  "attacked",
+  "hurt me",
+  "touched me",
+  "grabbed me",
+  "groped",
+  "911",
+];
+const UNSAFE_PATTERN = new RegExp(`(?<![\\w'])(${UNSAFE.join("|")})(?![\\w'])`, "i");
+
+/** True if a text says they feel unsafe, anywhere in it (decision 0029, item 4). */
+export function feelsUnsafe(text: string): boolean {
+  return UNSAFE_PATTERN.test(text.replace(/[’‘ʼ]/g, "'"));
+}
