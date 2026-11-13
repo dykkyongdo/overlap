@@ -15,7 +15,9 @@
 > Sam gets: *"Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?"*
 > Sam replies *"yes!"*
 > Wednesday at 10am: *"Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps."*
-> Friday at 10am: *"How was the run? Want to see any of them again?"* Sam replies *"loved it, a bit fast though"*, and overlap notes both.
+> Friday at 10am: *"How was yesterday's 5k + coffee? Want to see any of them again?"* Sam replies *"loved it, a bit fast though"*, and overlap notes both.
+
+`pnpm story` (M5) plays this story with the plan three days after the day it runs, so its weekdays differ from these.
 
 That's the whole slice: overlap's core promise end to end, crossing the two seams that carry the most risk:
 
@@ -305,7 +307,7 @@ And two choices the table didn't spell out:
 **Settled while building M4's loop** (`prompt.ts`, `model.ts`, `turn.ts`, `index.ts`; iterations 5 to 9):
 
 - **Nine tools, not five.** Day-after answers, a yes or no the fast path can't place, "stop texting me" in other words and "felt unsafe" in other words all need the model to act, so `record_feedback`, `answer_pass`, `stop_texts` and `report_unsafe` joined the five. Each reuses the code the fast path already calls.
-- **Recent texts come from Postgres `messages`,** not the Durable Object. The webhook already saves every inbound text there (M3) and the workflows save every offer, reminder and "How was it?", so a second copy in the object would only drift. Held replies (`reply_held`) are left out, and so are this turn's own texts. This departs from [0010](../decisions/0010-storage-hybrid.md), which keeps the conversation out of Postgres; the departure began in M3, when inbound bodies were first saved there. Proposed decision [0033](../decisions/0033-texts-in-postgres.md) amends 0010; until it's Accepted, this bullet rests on it. [0033](../decisions/0033-texts-live-in-postgres.md) (Proposed) amends 0010 to match.
+- **Recent texts come from Postgres `messages`,** not the Durable Object. The webhook already saves every inbound text there (M3) and the workflows save every offer, reminder and "How was it?", so a second copy in the object would only drift. Held replies (`reply_held`) are left out, and so are this turn's own texts. This departs from [0010](../decisions/0010-storage-hybrid.md), which keeps the conversation out of Postgres; the departure began in M3, when inbound bodies were first saved there. Proposed decision [0033](../decisions/0033-texts-live-in-postgres.md) amends 0010; until it's Accepted, this bullet rests on it.
 - **One short conversation per turn.** The system prompt and tools are frozen, the same for every member, so they cache once for everyone; a test fails if a date or name gets in. The time, the summary, the open questions, the recent texts and the new texts go in one user message, with outside words fenced so a text can't close its tag.
 - **The loop:** `stop_reason` is checked before the content, and only `end_turn` counts as done; a refusal or a cut-off answer runs none of its tools. At most 6 rounds. A tool's `ToolRefusal` goes back as an error result for Claude to fix; any other error fails the turn, and the alarm runs it again. A refusal re-runs on Anthropic's fallback model, server side (the `server-side-fallback-2026-07-01` beta) [S].
 - **The fast path runs first, then the cost cap, then Claude** (decided item 11), so STOP, START and "felt unsafe" work even for a member over the cap or with Claude down. With no `ANTHROPIC_API_KEY` the turn is logged as skipped and nothing is sent.
@@ -338,7 +340,7 @@ And two choices the table didn't spell out:
 - **The prompt reads `people.about` until the agent has its own summary.** The run's first offer said "An easy 5k at Kits Beach Monday at 6pm, then coffee": Claude saw no summary, because a new member's Durable Object has none, though `people.about` held "Wants an easy evening run crew". Now the summary falls back to `about`, so a member's sign-up words reach the first turn. The golden set passes its summary the same way, so its cases are unchanged; a full run is still due before the next prompt change.
 - **Test plans get their own city.** The workers' request test searched every live plan in Vancouver, so a story run's plan made it fail; it now seeds `Workers Test City`, as the agent's tests already did.
 
-**M5's "done when", run locally (2026-11-13)** [V]. Postgres, `pnpm --filter @overlap/agent dev:story` and `pnpm story`, with `ADMIN_TOKEN` and `ANTHROPIC_API_KEY` in `packages/agent/.dev.vars`; no Temporal dev server, no `pnpm worker`:
+**M5's "done when", run locally (2026-11-13)** [V], on the code before the two fixes above (the `people.about` fallback and the day-after wording). Postgres, `pnpm --filter @overlap/agent dev:story` and `pnpm story`, with `ADMIN_TOKEN` and `ANTHROPIC_API_KEY` in `packages/agent/.dev.vars`; no Temporal dev server, no `pnpm worker`:
 
 | Step (Temporal's clock) | Result |
 | --- | --- |

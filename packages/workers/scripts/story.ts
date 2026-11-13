@@ -16,10 +16,14 @@
 //
 // Every step is checked in Postgres; the first miss stops the run with exit 1. What it leaves in
 // Postgres stays for a look, and the next run deletes it first.
+//
+// It drives the agent from outside, as Twilio and the owner would: it runs the agent's
+// fake-inbound script and reads ADMIN_TOKEN from packages/agent/.dev.vars, by path, and imports
+// nothing from packages/agent. A local dev script only; nothing in production runs it.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import {
   followUpTime,
@@ -48,10 +52,11 @@ const sql = postgres(
 );
 
 Runtime.install({ logger: new DefaultLogger("WARN") });
-const env = await TestWorkflowEnvironment.createTimeSkipping();
+/** Set at the bottom, inside the try, so a failed start still tears down what did start. */
+let env!: TestWorkflowEnvironment;
+let server: Server | undefined;
 /** Workflow ids the agent started through the stand-in, so a step can wait for its start. */
 const started = new Set<string>();
-const server = serveTemporal();
 
 /** Test-server time in Vancouver, for the log: "Mon 10:00". */
 async function clock() {
@@ -110,7 +115,8 @@ function adminToken(): string {
 /** A saved text of this kind to Sam, once it exists. */
 const saved = (kind: string) => async () => {
   const [row] = await sql<{ body: string }[]>`
-    select body from messages where phone = ${PHONE} and direction = 'out' and kind = ${kind}`;
+    select body from messages where phone = ${PHONE} and direction = 'out' and kind = ${kind}
+    order by created_at desc, id desc limit 1`;
   return row?.body;
 };
 
@@ -271,26 +277,27 @@ function serveTemporal() {
   }).listen(TEMPORAL_PORT);
 }
 
-const worker = await Worker.create({
-  connection: env.nativeConnection,
-  namespace: env.namespace ?? "default",
-  taskQueue: TASK_QUEUE,
-  workflowBundle: await bundleWorkflowCode({
-    workflowsPath: fileURLToPath(new URL("../src/workflows.ts", import.meta.url)),
-    logger: { log() {}, trace() {}, debug() {}, info() {}, warn() {}, error() {} },
-  }),
-  activities: createActivities(sql),
-});
-
 let failed = false;
 try {
+  env = await TestWorkflowEnvironment.createTimeSkipping();
+  server = serveTemporal();
+  const worker = await Worker.create({
+    connection: env.nativeConnection,
+    namespace: env.namespace ?? "default",
+    taskQueue: TASK_QUEUE,
+    workflowBundle: await bundleWorkflowCode({
+      workflowsPath: fileURLToPath(new URL("../src/workflows.ts", import.meta.url)),
+      logger: { log() {}, trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+    }),
+    activities: createActivities(sql),
+  });
   await worker.runUntil(story());
 } catch (error) {
   failed = true;
   console.error(`\nstory: ${(error as Error).message}`);
 } finally {
-  server.close();
-  await env.teardown();
+  server?.close();
+  await env?.teardown();
   await sql.end();
 }
 process.exit(failed ? 1 : 0);
