@@ -68,6 +68,13 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(rows).toEqual([{ direction: "in", kind: "inbound", status: "received" }]);
   });
 
+  test("a pass's status for the approval endpoint, or nothing for an unknown id", async () => {
+    const { personId, planIds } = await seed();
+    const id = await pass(personId, planIds[0], "suggested");
+    expect(await db.passStatus(id)).toBe("suggested");
+    expect(await db.passStatus("00000000-0000-4000-8000-00000000dead")).toBeUndefined();
+  });
+
   test("open questions: a sent offer and a recent unanswered follow-up, nothing else", async () => {
     const { personId, planIds } = await seed();
     const sent = await pass(personId, planIds[0], "sent");

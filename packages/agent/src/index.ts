@@ -188,11 +188,13 @@ export default {
     try {
       return await handle(request, {
         authToken: env.TWILIO_AUTH_TOKEN,
+        adminToken: env.ADMIN_TOKEN,
         db: () => {
           sql = postgres(env.DATABASE_URL);
           return createDb(sql);
         },
         deliver: (personId, text) => memberAgent(env, personId).deliver({ personId, ...text }),
+        signal: (workflowId, name) => signalWorkflow(env, workflowId, name),
       });
     } finally {
       if (sql) ctx.waitUntil(sql.end());

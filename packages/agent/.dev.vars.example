@@ -7,3 +7,6 @@ TWILIO_AUTH_TOKEN=
 MEMBER_AGENT_JURISDICTION=
 # Claude for the member's agent (M4). Use a key with a low spend limit; turns cost money.
 ANTHROPIC_API_KEY=
+# The owner's token for POST /admin/passes/:id/approve and /reject. Locally any long made-up value;
+# make one with: openssl rand -hex 32
+ADMIN_TOKEN=

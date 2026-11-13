@@ -1,7 +1,12 @@
 // The agent's queries: the webhook's two, then the turn's. Locally DATABASE_URL is the docker
 // compose Postgres; in production it comes from Hyperdrive (M6).
 
-import { type canSendPass, OPEN_PASS_STATUSES, type PersonStatus } from "@overlap/shared";
+import {
+  type canSendPass,
+  OPEN_PASS_STATUSES,
+  type PassStatus,
+  type PersonStatus,
+} from "@overlap/shared";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -76,6 +81,13 @@ export function createDb(sql: Sql) {
         values (${text.personId}, ${text.phone}, 'in', ${text.body}, 'inbound', ${text.sid},
                 'received', ${text.key})
         on conflict (idempotency_key) do nothing`;
+    },
+
+    /** The approval endpoint's check: only a `suggested` pass is waiting for a person. */
+    async passStatus(passId: string): Promise<PassStatus | undefined> {
+      const [row] = await sql<{ status: PassStatus }[]>`
+        select status from passes where id = ${passId}`;
+      return row?.status;
     },
 
     async personStatus(personId: string): Promise<PersonStatus | undefined> {
