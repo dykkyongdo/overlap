@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-10
+- **Amended:** 2026-11-13: the review time, and a local number for testing only (Consequences).
 - **Decision:** Four things, all before the first real text:
   1. **A verified toll-free number** for the pilot, not a local one. A short code waits for volume.
   2. **Every pass says who it's from and how to stop.** Each pass ends with a short line such as `overlap. STOP to stop texts`, and its pass page shows overlap's name, mailing address, a contact and an unsubscribe button. **Replies in a conversation the member started carry no such line**, so most texts stay clean. A reply that offers plans links to a page with the same details and button.
@@ -45,7 +46,8 @@ A pass encourages someone to take part in a plan, and some plans cost money, so 
 
 ## Consequences
 
-- **Start the toll-free verification early.** Its 2–3 weeks is lead time for M6.
+- **Start the toll-free verification early.** Twilio says it reviews "within three business days" [V] ([research 17](../../research/17-deploying-slice-1.md), section 4), not the 2–3 weeks above [S]; applied for in M6.
+- **Added 2026-11-13: a local number for testing only.** Until the toll-free number is verified, M6 uses a local number that can text only the owner's phone (an allow-list in the code). No member is ever texted from it; members only get the toll-free number.
 - **overlap needs a mailing address** before the first text. Which address is the owner's call.
 - **Added 2026-11-11:** overlap runs as a sole proprietorship for the pilot (the owner's choice). Since 2026-02-17 Twilio asks for a business registration number on new toll-free submissions, except from sole proprietorships [S] ([research 15](../../research/15-product-review.md)); read the form in the console before submitting. Revisit the legal form before charging money.
 - `packages/shared/src/copy.ts` gains the closing line on every pass; the tests check that every pass still fits in two segments.
