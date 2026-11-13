@@ -324,7 +324,7 @@ describe("update_preferences and reply", () => {
 
   test("a reply too long or empty is refused", async () => {
     const { ctx, calls } = turn();
-    await expect(reply({ text: "x".repeat(321), needs_review: false }, ctx)).rejects.toThrow("320");
+    await expect(reply({ text: "x".repeat(307), needs_review: false }, ctx)).rejects.toThrow("306");
     await expect(reply({ text: "  ", needs_review: false }, ctx)).rejects.toThrow("empty");
     expect(calls.replies).toEqual([]);
   });

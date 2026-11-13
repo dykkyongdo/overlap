@@ -31,8 +31,11 @@ const DEFAULT_LOOKING_DAYS = 7;
 const TEXT_REASON_CHARS = 90;
 const PAGE_REASON_CHARS = 500;
 const REQUEST_CHARS = 300;
-/** Two segments at most (decision 0026). */
-const REPLY_CHARS = 320;
+/**
+ * Two segments at most (decision 0026): a long text is sent in parts of 153 characters, since
+ * each part gives 7 to the header that joins them, so two parts hold 306, not 320.
+ */
+export const REPLY_CHARS = 306;
 /** No turn sends more than this many texts back. */
 const REPLIES_PER_TURN = 2;
 const SUMMARY_CHARS = 500;
@@ -401,8 +404,7 @@ export const TOOLS = [
   },
   {
     name: "reply",
-    description:
-      "Text the member back. Plain words, like a friend, at most 320 characters. Set needs_review for anything about another person or anything unclear or sensitive; a person reads it first.",
+    description: `Text the member back. Plain words, like a friend, at most ${REPLY_CHARS} characters. Set needs_review for anything about another person or anything unclear or sensitive; a person reads it first.`,
     strict: true,
     input_schema: schema({
       text: { type: "string" },

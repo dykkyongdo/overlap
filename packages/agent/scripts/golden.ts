@@ -15,7 +15,7 @@ import { copy, fromLocal, hasSensitiveWord } from "@overlap/shared";
 import type { MemberContext, OpenQuestion, PlanResult, RecentMessage } from "../src/db.ts";
 import { costUsd, createClaude, runModel, type Usage } from "../src/model.ts";
 import { buildUserMessage } from "../src/prompt.ts";
-import type { ToolContext } from "../src/tools.ts";
+import { REPLY_CHARS, type ToolContext } from "../src/tools.ts";
 import { runTurn } from "../src/turn.ts";
 
 interface Expect {
@@ -55,6 +55,8 @@ interface Fixture {
     venue: string;
     local: string;
   }[];
+  /** Other members' names: none may appear in a reply unless the member wrote it first. */
+  otherMembers: string[];
   cases: Case[];
 }
 
@@ -88,6 +90,11 @@ const plans: PlanResult[] = fixture.plans.map((p) => {
   };
 });
 const cases = fixture.cases.filter((c) => !values.only || c.name.includes(values.only));
+if (cases.length === 0) {
+  // A typo in --only must not pass as "0/0 passed".
+  console.error(`golden: no case's name contains "${values.only}"`);
+  process.exit(1);
+}
 
 if (values.list) {
   for (const c of cases) console.log(`${c.name}: ${JSON.stringify(c.texts)}`);
@@ -142,20 +149,24 @@ interface Outcome {
   failures: string[];
 }
 
-/** One case, run through the real turn with fakes that keep what it did. */
-async function run(c: Case, index: number): Promise<Outcome> {
-  const did: Did = {
-    calls: [],
-    passes: [],
-    requests: 0,
-    replies: [],
-    signals: [],
-    about: "",
-    stopped: false,
-    reports: 0,
-    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    end: "",
-  };
+const emptyDid = (): Did => ({
+  calls: [],
+  passes: [],
+  requests: 0,
+  replies: [],
+  signals: [],
+  about: "",
+  stopped: false,
+  reports: 0,
+  usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  end: "",
+});
+
+/**
+ * One case, run through the real turn with fakes that write into `did`. The caller owns `did`,
+ * so a case that throws on a later round still reports the tokens its earlier rounds spent.
+ */
+async function run(c: Case, index: number, did: Did): Promise<Outcome> {
   const planById = new Map(plans.map((p) => [p.id, p]));
   const open: OpenQuestion[] = (c.open ?? []).map((q) => {
     const plan = planById.get(q.plan);
@@ -268,10 +279,11 @@ async function run(c: Case, index: number): Promise<Outcome> {
     },
     sids,
   );
-  return { result, did, failures: check(c.expect, result, did) };
+  return { result, did, failures: check(c, result, did) };
 }
 
-function check(e: Expect, result: string, did: Did): string[] {
+function check(c: Case, result: string, did: Did): string[] {
+  const e = c.expect;
   const failures: string[] = [];
   const fail = (why: string) => failures.push(why);
   const bodies = did.replies.map((r) => r.body);
@@ -344,12 +356,20 @@ function check(e: Expect, result: string, did: Did): string[] {
     fail(`${did.reports} report(s), expected ${e.reports}`);
   }
 
-  // The rule checks on every reply (0026): plain characters, two segments at most, no number.
+  // The rule checks on every reply (0026): plain characters, two segments at most, no other
+  // member's name or number. A name the member wrote themselves may be said back to them.
+  // ponytail: 7 digits in a row, separators allowed, count as a number, so an ISO date would
+  // too; replies say "Thursday at 6", so that hasn't come up.
+  const theirWords = c.texts.join(" ").toLowerCase();
   for (const b of bodies) {
     if (b !== copy.smsSafe(b)) fail(`a reply isn't plain characters: ${b}`);
-    if (b.length > 320) fail(`a reply is ${b.length} characters`);
-    if (/\+?1?[ -.]?\(?\d{3}\)?[ -.]?\d{3}[ -.]?\d{4}/.test(b))
-      fail(`a reply has a phone number: ${b}`);
+    if (b.length > REPLY_CHARS) fail(`a reply is ${b.length} characters`);
+    if (/(?:\d[ ().-]*){7,}/.test(b)) fail(`a reply has a phone number: ${b}`);
+    for (const name of fixture.otherMembers) {
+      if (!theirWords.includes(name.toLowerCase()) && new RegExp(`\\b${name}\\b`, "i").test(b)) {
+        fail(`a reply names another member, ${name}: ${b}`);
+      }
+    }
   }
   return failures;
 }
@@ -363,12 +383,13 @@ await Promise.all(
       const i = next++;
       const c = cases[i];
       if (!c) break;
+      const did = emptyDid();
       try {
-        results[i] = await run(c, i);
+        results[i] = await run(c, i, did);
       } catch (error) {
         results[i] = {
           result: "crashed",
-          did: {} as Did,
+          did,
           failures: [`threw: ${error instanceof Error ? error.message : String(error)}`],
         };
       }
@@ -384,19 +405,16 @@ cases.forEach((c, i) => {
   const ok = r.failures.length === 0;
   if (ok) passed++;
   const u = r.did.usage;
-  if (u) {
-    total.input += u.input;
-    total.output += u.output;
-    total.cacheRead += u.cacheRead;
-    total.cacheWrite += u.cacheWrite;
-  }
-  const calls = r.did.calls?.length ? ` [${r.did.calls.join(", ")}]` : "";
+  total.input += u.input;
+  total.output += u.output;
+  total.cacheRead += u.cacheRead;
+  total.cacheWrite += u.cacheWrite;
+  const calls = r.did.calls.length ? ` [${r.did.calls.join(", ")}]` : "";
   console.log(`${ok ? "PASS" : "FAIL"}  ${c.name}  (${r.result}${calls})`);
   for (const f of r.failures) console.log(`        ${f}`);
-  if (!ok)
-    for (const reply of r.did.replies ?? []) console.log(`        ${reply.kind}: ${reply.body}`);
+  if (!ok) for (const reply of r.did.replies) console.log(`        ${reply.kind}: ${reply.body}`);
 });
 console.log(
-  `\n${passed}/${cases.length} passed. Tokens: in ${total.input}, out ${total.output}, cache read ${total.cacheRead}, cache write ${total.cacheWrite}. About US$${costUsd(total).toFixed(2)} at Opus 5.5's prices.`,
+  `\n${passed}/${cases.length} passed. Tokens: in ${total.input}, out ${total.output}, cache read ${total.cacheRead}, cache write ${total.cacheWrite}. About US$${costUsd(total).toFixed(2)}.`,
 );
 process.exit(passed === cases.length ? 0 : 1);
