@@ -13,7 +13,8 @@
     "test": "pnpm -r test",
     "db:up": "pnpm --filter @overlap/shared db:up",
     "db:rollback": "pnpm --filter @overlap/shared db:rollback",
-    "worker": "pnpm --filter @overlap/workers worker"
+    "worker": "pnpm --filter @overlap/workers worker",
+    "story": "pnpm --filter @overlap/workers story"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.3"

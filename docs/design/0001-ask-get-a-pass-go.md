@@ -1,6 +1,6 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. M0 to M4 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`); M4's "done when" ran on 2026-11-12 (section 6). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9). M5's approval endpoint is built; its end-to-end script is not, and neither is M6. Nothing is deployed.
+- **Status:** Proposed build plan. M0 to M5 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`); M4's "done when" ran on 2026-11-12 and M5's on 2026-11-13 (section 6). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9). M6 is not built, and nothing is deployed.
 - **Date:** 2026-11-09
 - **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set, the cost cap), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (asked-for passes, "felt unsafe"), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (sensitive words).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.
@@ -123,7 +123,7 @@ PassWorkflow(passId)
 
 - The offer ends with `overlap. STOP to stop texts` ([0023](../decisions/0023-texting-in-canada.md)).
 - The reminder is a question: "Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps." ([0025](../decisions/0025-the-number-that-matters.md)).
-- The day-after text is one text, "How was 5k + coffee? Want to see any of them again?", and the feedback signal takes `didnt_make_it` and a see-again answer, stored in `passes.see_again` (migration `20261112000000_day_after_answers`, [0025](../decisions/0025-the-number-that-matters.md)).
+- The day-after text is one text, "How was yesterday's 5k + coffee? Want to see any of them again?" (worded so since M5's run; "How was 5k + coffee?" read oddly with a plan's title dropped in), and the feedback signal takes `didnt_make_it` and a see-again answer, stored in `passes.see_again` (migration `20261112000000_day_after_answers`, [0025](../decisions/0025-the-number-that-matters.md)).
 
 **Decided since M2 and not yet in the code:**
 
@@ -284,7 +284,7 @@ SQL
 rm -rf packages/agent/.wrangler/state/v3/do
 ```
 
-This closes M3's local half. The Cloud half of the spike (section 9) passed too, and M5's script will play the whole story in section 1 instead of these steps.
+This closes M3's local half. The Cloud half of the spike (section 9) passed too, and M5's `pnpm story` now plays the whole story in section 1 (below).
 
 **Not covered yet:**
 
@@ -328,6 +328,28 @@ And two choices the table didn't spell out:
 - Asked-for passes still wait for a person, as every pass does; going out at once on an approved plan ([0029](../decisions/0029-weekly-rhythm-and-plan-approval.md), item 2) needs M5's approval endpoint, and so does the first reply saying when to expect an answer (item 3).
 - Held replies and safety reports are saved and logged; nothing shows them to a person until the admin exists.
 - Replies are dry runs until M6.
+
+**Settled while building M5** (`packages/agent/src/inbound.ts`, `packages/workers/scripts/story.ts`; 2026-11-13):
+
+- **The approval endpoint** is `POST /admin/passes/:id/approve` and `/reject`, with `Authorization: Bearer <ADMIN_TOKEN>`. The token is compared in constant time, and with no `ADMIN_TOKEN` set every call is refused (403). An id that isn't a uuid, or no such pass, is 404.
+- **The decision is recorded before the signal.** The endpoint moves the pass from `suggested` to `approved` (or `expired` for a reject) only while it is still `suggested`, then signals. So of two quick calls only the first gets 202, and a reject right after an approve can't be dropped silently by the workflow, which keeps the first signal. If the signal doesn't land (the workflow isn't running: 409; Temporal doesn't answer: 502), the pass goes back to `suggested` and the owner can try again. The workflow then writes the same status, as it does without the endpoint.
+- **`pnpm story` skips time.** The workflows and their activities run on Temporal's time-skipping test server, so the four days take seconds; the agent Worker, its Durable Object, Claude and Postgres are real. The test server has no HTTP API, so the script answers the agent's start, signal and cancel calls itself on `:7244` (`dev:story` points `wrangler dev` there). Temporal's own HTTP API was run for real in M3 and M4; this stand-in is marked `ponytail:`.
+- **Two clocks.** Only Temporal's clock skips. Before Sam's last text the script moves the plan to yesterday, or the agent would read "How was it?" about a plan four days away. The workflow has stopped reading the plan by then.
+- **The prompt reads `people.about` until the agent has its own summary.** The run's first offer said "An easy 5k at Kits Beach Monday at 6pm, then coffee": Claude saw no summary, because a new member's Durable Object has none, though `people.about` held "Wants an easy evening run crew". Now the summary falls back to `about`, so a member's sign-up words reach the first turn. The golden set passes its summary the same way, so its cases are unchanged; a full run is still due before the next prompt change.
+- **Test plans get their own city.** The workers' request test searched every live plan in Vancouver, so a story run's plan made it fail; it now seeds `Workers Test City`, as the agent's tests already did.
+
+**M5's "done when", run locally (2026-11-13)** [V]. Postgres, `pnpm --filter @overlap/agent dev:story` and `pnpm story`, with `ADMIN_TOKEN` and `ANTHROPIC_API_KEY` in `packages/agent/.dev.vars`; no Temporal dev server, no `pnpm worker`:
+
+| Step (Temporal's clock) | Result |
+| --- | --- |
+| Fri 14:32, Sam: "anyone up for a run monday evening?" | Claude: `search_plans`, `queue_pass`, `reply`. A `suggested` pass, asked for, its workflow started; the reply "Found one for Monday evening, an easy 5k with coffee after. I'll send it over once it's been checked." US$0.0297 (10 tokens in, 485 out, 9,778 read from the cache, 3,591 written) |
+| The owner approves | 202; the offer is saved at once (inside texting hours) |
+| Sam: "yes!" | The fast path, no Claude: `accepted`, "You're in. See you Mon 6pm at the Kits pool steps." |
+| Sun 10:00 | The reminder |
+| Tue 10:00 | The day-after question |
+| Sam: "loved it, a bit fast though" | Claude: `record_feedback`; `feedback = loved` with the note; the thanks. This turn's cost was cut off in the log |
+
+Nine texts in `messages`, three from Sam and six from overlap, in the order of section 1. The offer's reason and the day-after wording were fixed after this run (above); the run hasn't been repeated since.
 
 ## 7. Milestones
 
