@@ -68,6 +68,23 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(rows).toEqual([{ direction: "in", kind: "inbound", status: "received" }]);
   });
 
+  test("the approval endpoint's status, claim and undo", async () => {
+    const { personId, planIds } = await seed();
+    const id = await pass(personId, planIds[0], "suggested");
+    expect(await db.passStatus(id)).toBe("suggested");
+    expect(await db.passStatus("00000000-0000-4000-8000-00000000dead")).toBeUndefined();
+    // A claim works once, only from suggested; undoing it puts the pass back.
+    expect(await db.claimPass(id, "approved")).toBe(true);
+    expect(await db.claimPass(id, "expired")).toBe(false);
+    expect(await db.passStatus(id)).toBe("approved");
+    await db.unclaimPass(id, "approved");
+    expect(await db.passStatus(id)).toBe("suggested");
+    // Undo only touches its own claim: a pass that moved on stays where it is.
+    const sent = await pass(personId, planIds[1], "sent");
+    await db.unclaimPass(sent, "approved");
+    expect(await db.passStatus(sent)).toBe("sent");
+  });
+
   test("open questions: a sent offer and a recent unanswered follow-up, nothing else", async () => {
     const { personId, planIds } = await seed();
     const sent = await pass(personId, planIds[0], "sent");

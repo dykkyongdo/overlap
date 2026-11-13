@@ -1,7 +1,12 @@
 // The agent's queries: the webhook's two, then the turn's. Locally DATABASE_URL is the docker
 // compose Postgres; in production it comes from Hyperdrive (M6).
 
-import { type canSendPass, OPEN_PASS_STATUSES, type PersonStatus } from "@overlap/shared";
+import {
+  type canSendPass,
+  OPEN_PASS_STATUSES,
+  type PassStatus,
+  type PersonStatus,
+} from "@overlap/shared";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -76,6 +81,31 @@ export function createDb(sql: Sql) {
         values (${text.personId}, ${text.phone}, 'in', ${text.body}, 'inbound', ${text.sid},
                 'received', ${text.key})
         on conflict (idempotency_key) do nothing`;
+    },
+
+    async passStatus(passId: string): Promise<PassStatus | undefined> {
+      const [row] = await sql<{ status: PassStatus }[]>`
+        select status from passes where id = ${passId}`;
+      return row?.status;
+    },
+
+    /**
+     * The owner's decision, recorded before the workflow hears it, so a second decision finds the
+     * pass no longer `suggested`. Only from `suggested`: true if this call made the change. The
+     * workflow then writes the same status, as it does without the endpoint.
+     */
+    async claimPass(passId: string, status: "approved" | "expired"): Promise<boolean> {
+      const rows = await sql`
+        update passes set status = ${status}, updated_at = now()
+        where id = ${passId} and status = 'suggested' returning id`;
+      return rows.length > 0;
+    },
+
+    /** Undoes claimPass when the signal didn't reach the workflow, so the owner can try again. */
+    async unclaimPass(passId: string, status: "approved" | "expired"): Promise<void> {
+      await sql`
+        update passes set status = 'suggested', updated_at = now()
+        where id = ${passId} and status = ${status}`;
     },
 
     async personStatus(personId: string): Promise<PersonStatus | undefined> {
