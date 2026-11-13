@@ -2,7 +2,7 @@
 // cloudflare:workers). POST /twilio/inbound is the Twilio webhook (design 0001, section 3);
 // POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1).
 
-import { passWorkflowId, SIGNALS } from "@overlap/shared";
+import { passWorkflowId, type SIGNALS } from "@overlap/shared";
 import type { Db } from "./db.ts";
 import { isValidTwilioSignature } from "./twilio.ts";
 
@@ -14,12 +14,13 @@ export interface Deps {
   db: () => Db;
   /** Hands the text to the member's Durable Object, which ignores a sid it already has. */
   deliver: (personId: string, text: { sid: string; body: string }) => Promise<void>;
-  /** Signals a workflow; false if it has finished (temporal.ts). */
-  signal: (
-    workflowId: string,
-    name: typeof SIGNALS.approve | typeof SIGNALS.reject,
-  ) => Promise<boolean>;
+  /** Signals a workflow; false if it isn't running, not started yet or finished (temporal.ts). */
+  signal: (workflowId: string, name: Decision) => Promise<boolean>;
 }
+
+/** What the owner can do to a suggested pass: a signal name, and the status it leads to. */
+export type Decision = typeof SIGNALS.approve | typeof SIGNALS.reject;
+const LEADS_TO = { approve: "approved", reject: "expired" } as const;
 
 const EMPTY_TWIML = () => new Response("<Response/>", { headers: { "content-type": "text/xml" } });
 const ADMIN_PASS = /^\/admin\/passes\/([^/]+)\/(approve|reject)$/;
@@ -29,7 +30,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (request.method === "POST" && pathname === "/twilio/inbound") return inbound(request, deps);
   const admin = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
-  if (admin) return decide(request, deps, admin[1] ?? "", admin[2] === "approve");
+  if (admin) return decide(request, deps, admin[1] ?? "", admin[2] as Decision);
   return new Response("Not found", { status: 404 });
 }
 
@@ -52,23 +53,40 @@ async function inbound(request: Request, deps: Deps): Promise<Response> {
 }
 
 /**
- * The owner approves or rejects a `suggested` pass. Only a signal is sent: the workflow stays
- * the one writer of the pass's status, and keeps the first signal, so a second call is harmless.
+ * The owner approves or rejects a `suggested` pass. The decision is recorded first, only while
+ * the pass is still `suggested`, so of two quick calls only the first gets 202: a reject right
+ * after an approve can't be silently dropped by the workflow, which keeps the first signal. If the
+ * signal doesn't land, the record is undone and the owner can try again.
  */
-async function decide(request: Request, deps: Deps, passId: string, yes: boolean) {
-  const given = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
+async function decide(request: Request, deps: Deps, passId: string, action: Decision) {
+  const given = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!given || !deps.adminToken || !(await sameToken(given, deps.adminToken))) {
     return new Response("Forbidden", { status: 403 });
   }
   if (!UUID.test(passId)) return new Response("No such pass", { status: 404 });
 
-  const status = await deps.db().passStatus(passId);
-  if (!status) return new Response("No such pass", { status: 404 });
-  if (status !== "suggested") return new Response(`Already ${status}`, { status: 409 });
+  const db = deps.db();
+  const status = LEADS_TO[action];
+  if (!(await db.claimPass(passId, status))) {
+    const now = await db.passStatus(passId);
+    if (!now) return new Response("No such pass", { status: 404 });
+    return new Response(`Already ${now}`, { status: 409 });
+  }
 
-  const action = yes ? SIGNALS.approve : SIGNALS.reject;
-  if (!(await deps.signal(passWorkflowId(passId), action))) {
-    return new Response("Too late: its workflow has finished", { status: 409 });
+  let landed: boolean;
+  try {
+    landed = await deps.signal(passWorkflowId(passId), action);
+  } catch (error) {
+    await db.unclaimPass(passId, status);
+    console.error(`admin: ${action} pass ${passId} failed: ${error}`);
+    return new Response("Temporal didn't answer; nothing was sent. Try again.", { status: 502 });
+  }
+  if (!landed) {
+    await db.unclaimPass(passId, status);
+    return new Response(
+      "Its workflow isn't running (not started yet, or already finished); nothing was sent.",
+      { status: 409 },
+    );
   }
   console.log(`admin: ${action} pass ${passId}`);
   return new Response(`${action} sent`, { status: 202 });

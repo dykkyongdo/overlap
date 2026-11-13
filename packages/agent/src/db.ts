@@ -83,11 +83,29 @@ export function createDb(sql: Sql) {
         on conflict (idempotency_key) do nothing`;
     },
 
-    /** The approval endpoint's check: only a `suggested` pass is waiting for a person. */
     async passStatus(passId: string): Promise<PassStatus | undefined> {
       const [row] = await sql<{ status: PassStatus }[]>`
         select status from passes where id = ${passId}`;
       return row?.status;
+    },
+
+    /**
+     * The owner's decision, recorded before the workflow hears it, so a second decision finds the
+     * pass no longer `suggested`. Only from `suggested`: true if this call made the change. The
+     * workflow then writes the same status, as it does without the endpoint.
+     */
+    async claimPass(passId: string, status: "approved" | "expired"): Promise<boolean> {
+      const rows = await sql`
+        update passes set status = ${status}, updated_at = now()
+        where id = ${passId} and status = 'suggested' returning id`;
+      return rows.length > 0;
+    },
+
+    /** Undoes claimPass when the signal didn't reach the workflow, so the owner can try again. */
+    async unclaimPass(passId: string, status: "approved" | "expired"): Promise<void> {
+      await sql`
+        update passes set status = 'suggested', updated_at = now()
+        where id = ${passId} and status = ${status}`;
     },
 
     async personStatus(personId: string): Promise<PersonStatus | undefined> {
