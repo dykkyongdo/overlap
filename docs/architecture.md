@@ -103,8 +103,8 @@ flowchart LR
 | Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps their conversation and memory in its own SQLite (see Proposed [0033](decisions/0033-texts-live-in-postgres.md)), runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
-| Workflows | Temporal Cloud, with workers on ECS Fargate (`ca-central-1`) | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
-| Shared database | RDS Postgres (`ca-central-1`), reached from Cloudflare through Hyperdrive | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
+| Workflows | Temporal Cloud, with one worker task on ECS Fargate (`ca-central-1`); Worker Versioning with Auto-Upgrade, so a deploy promotes the new build and waiting workflows move to it | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
+| Shared database | RDS Postgres (`ca-central-1`) in a private subnet, reached from Cloudflare through Hyperdrive over Workers VPC: a Cloudflare Tunnel, with `cloudflared` as a second Fargate task | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
 
 The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangler dev` runs them locally, and `wrangler deploy` runs only from `deploy.yml` ([0013](decisions/0013-ci-cd-workflows.md), [0015](decisions/0015-environments.md)).
 
@@ -135,7 +135,7 @@ The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangl
 | Topic | How | Decision |
 | --- | --- | --- |
 | CI/CD | Checks on every PR; `deploy.yml` (migrations, then Cloudflare), `preview.yml` (web only), `workers-deploy.yml` (Fargate + Temporal promotion), `infra-plan.yml` | [0013](decisions/0013-ci-cd-workflows.md) |
-| Infrastructure as code | Terraform for AWS, Cloudflare and Temporal Cloud; state in S3 (`ca-central-1`); applied by a person | [0014](decisions/0014-terraform.md) |
+| Infrastructure as code | Terraform for AWS, Cloudflare (the tunnel, the VPC Service, Hyperdrive) and Temporal Cloud; state in S3 (`ca-central-1`); applied by a person. The Worker and its Durable Objects come from `wrangler deploy` | [0014](decisions/0014-terraform.md) |
 | Environments | Local, web previews, prod. Staging when there are users | [0015](decisions/0015-environments.md) |
 | Secrets | AWS Secrets Manager is the source of truth; Cloudflare secrets are set from it | [0015](decisions/0015-environments.md) |
 | Migrations | Numbered plain SQL with dbmate, run as a one-off ECS task before each rollout | [0017](decisions/0017-migrations-dbmate.md) |
