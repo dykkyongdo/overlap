@@ -38,6 +38,8 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Accepted | 2026-11-11 |
 | [0031](0031-pass-rules-tap-ignored-counts-english.md) | Passes: a tap counts, three ignored passes pause, a count may be shown, and v1 is English only | Accepted | 2026-11-11 |
 | [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Proposed | 2026-11-12 |
+| [0033](0033-texts-in-postgres.md) | Texts in and out live in Postgres `messages`; the Durable Object keeps the agent's own state (amends 0010) | Proposed | 2026-11-13 |
+| [0033](0033-texts-live-in-postgres.md) | Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state (amends 0010) | Proposed | 2026-11-13 |
 
 ## Earlier decisions (MVP)
 
