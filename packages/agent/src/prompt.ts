@@ -61,7 +61,10 @@ const plain = (s: string) => s.replace(/</g, "‹").replace(/>/g, "›");
 /** The one user message of a turn: everything that changes, after the cached prefix. */
 export function buildUserMessage(turn: {
   member: MemberContext;
-  /** The profile summary kept in the member's Durable Object; empty until the agent writes one. */
+  /**
+   * The profile summary kept in the member's Durable Object; empty until the agent writes one.
+   * Until then, `member.about` stands in: what they said at sign-up, or a summary saved before.
+   */
   summary: string;
   open: OpenQuestion[];
   recent: RecentMessage[];
@@ -98,7 +101,7 @@ export function buildUserMessage(turn: {
 Member: ${plain(turn.member.firstName)}, in ${turn.member.city}.
 
 What they've told you before:
-${plain(turn.summary) || "nothing yet"}
+${plain(turn.summary || turn.member.about) || "nothing yet"}
 
 Their open questions:
 ${open}

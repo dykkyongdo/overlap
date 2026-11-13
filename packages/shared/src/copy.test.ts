@@ -44,7 +44,9 @@ describe("the words", () => {
     expect(copy.passOffer(plan, "You said you wanted an easy evening run crew.")).toBe(
       "Thu 6pm, 5k + coffee at Kits Beach. You said you wanted an easy evening run crew. Want in?\noverlap. STOP to stop texts",
     );
-    expect(copy.followUp(plan)).toBe("How was 5k + coffee? Want to see any of them again?");
+    expect(copy.followUp(plan)).toBe(
+      "How was yesterday's 5k + coffee? Want to see any of them again?",
+    );
     expect(copy.reminder(plan)).toBe(
       "Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps.",
     );

@@ -88,7 +88,7 @@ export const reminder = (plan: Plan) =>
 
 /** One text, two questions: how it went, and whether they'd see anyone again (decision 0025). */
 export const followUp = (plan: Plan) =>
-  smsSafe(`How was ${plan.title}? Want to see any of them again?`);
+  smsSafe(`How was yesterday's ${plan.title}? Want to see any of them again?`);
 
 export const thanksForTelling = () =>
   smsSafe("Thanks for telling me. It helps me find the next one.");

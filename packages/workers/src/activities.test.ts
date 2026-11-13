@@ -24,14 +24,18 @@ describe.skipIf(!url)("activities against Postgres", () => {
     await sql.end();
   });
 
+  // Its own city: the request search matches any live plan in the member's city, so a local
+  // run's plans in Vancouver (pnpm story, a by-hand test) would be found too.
+  const CITY = "Workers Test City";
+
   async function seed() {
     await clear();
     const [person] = await sql<{ id: string }[]>`
       insert into people (phone, first_name, city, timezone)
-      values (${phone}, 'Sam', 'Vancouver', 'America/Vancouver') returning id`;
+      values (${phone}, 'Sam', ${CITY}, 'America/Vancouver') returning id`;
     const [plan] = await sql<{ id: string }[]>`
       insert into plans (title, tags, city, timezone, venue, meet_point, starts_at)
-      values ('5k run + coffee', '{running}', 'Vancouver', 'America/Vancouver', 'Test Beach',
+      values ('5k run + coffee', '{running}', ${CITY}, 'America/Vancouver', 'Test Beach',
               'the pool steps', ${startsAt}) returning id`;
     if (!person || !plan) throw new Error("seed failed");
     return { personId: person.id, planId: plan.id };
@@ -128,7 +132,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
       await sql`
         with pl as (
           insert into plans (title, city, timezone, venue, meet_point, starts_at)
-          values (${title}, 'Vancouver', 'America/Vancouver', 'Test Beach', 'the door', ${startsAt})
+          values (${title}, ${CITY}, 'America/Vancouver', 'Test Beach', 'the door', ${startsAt})
           returning id
         )
         insert into passes (person_id, plan_id, reason, fit, status, sent_at)

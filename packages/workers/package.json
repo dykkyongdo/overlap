@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "worker": "node src/worker.ts",
+    "story": "node scripts/story.ts",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
