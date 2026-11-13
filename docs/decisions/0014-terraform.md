@@ -24,3 +24,7 @@ Three platforms set up by hand in dashboards can't be reviewed, repeated or rebu
 - Terraform reads secrets by name (ARN), never by value.
 - Pin provider versions and commit `.terraform.lock.hcl`.
 - Tag everything `project = overlap`.
+
+Settled with the owner on 2026-11-13, before M6 ([research 17](../../research/17-deploying-slice-1.md), section 3):
+
+- **`wrangler deploy` owns the Worker and its Durable Objects,** from `wrangler.jsonc` and its migrations, in `deploy.yml`, with the Worker's secrets. Terraform owns the Cloudflare pieces around it: the tunnel, the Workers VPC Service and the Hyperdrive config. Two tools writing one Worker would undo each other, as with the ECS image. This replaces "Durable Object namespaces" in the first bullet above.

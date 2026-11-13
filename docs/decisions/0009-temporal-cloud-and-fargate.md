@@ -27,3 +27,7 @@ Temporal Cloud only keeps workflow history, queues, timers and signals. It never
 - AWS setup: a VPC, an ECR repository, an ECS cluster and service (Fargate, ARM), IAM roles, CloudWatch logs and Secrets Manager. Deploys come from GitHub through OIDC, with no long-lived keys.
 - Start with one task; add a second when availability matters. A restart pauses work and loses nothing, because Temporal replays.
 - Use Worker Versioning from the start, so deploys don't change code under running workflows. Make promotion of a new build automatic: if it's a manual step and someone forgets it, new runs go to a version with no worker. [I]
+
+Settled with the owner on 2026-11-13, before M6 ([research 17](../../research/17-deploying-slice-1.md), section 2):
+
+- **Worker Versioning with Auto-Upgrade and one worker.** Versioning doesn't stop deploys changing code under running workflows: only a Pinned workflow keeps its version, and only while that version's workers run until it ends, which for a pass is up to about two weeks. So workflows are Auto-Upgrade, there is one worker task, a new build gets no new workflows until the deploy promotes it and reads the promotion back, and workflow changes stay replay-safe with `patched()`, as without versioning. This replaces "so deploys don't change code under running workflows" in the last bullet above.
