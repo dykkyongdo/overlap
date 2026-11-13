@@ -1,8 +1,8 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. M0 to M3 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9); M4 to M6 are not built, and nothing is deployed.
+- **Status:** Proposed build plan. M0 to M4 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`); M4's "done when" ran on 2026-11-12 (section 6). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9). M5 and M6 are not built, and nothing is deployed.
 - **Date:** 2026-11-09
-- **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers).
+- **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set, the cost cap), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (asked-for passes, "felt unsafe"), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (sensitive words).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.
 - **Labels:** **[V]** verified at the source, **[S]** secondhand or from memory and not re-checked, **[I]** our inference, **[?]** unverified.
 
@@ -161,7 +161,7 @@ What this step teaches:
 - **A rejected pass is stored as `expired`.** There's no `rejected` status yet; add one by migration if the approval rate needs counting.
 - **A request's pass id is made in the workflow** (`uuid4()`, which replays the same), so a retried activity inserts the same pass, never a second one. The pass's workflow is a child started with `ABANDON`, so it outlives the request.
 - **STOP needs nothing in the workflow:** sending skips anyone who isn't `active`. Cancelling open workflows is M3's job.
-- **Matching for requests is a placeholder:** Postgres full-text search, any word of the request against the plan's text. Claude's search (M4) replaces it.
+- **Matching for requests is a placeholder:** Postgres full-text search, any word of the request against the plan's text. M4's `search_plans` uses the same match for the member's own questions; the workflow's placeholder stays until matching gets its own design.
 - **Two quirks of the 1.24.0 test server** [V]: a waiting activity with no worker, or a child started with `ABANDON`, stops it skipping time for later tests, so that test gets its own server. And test workers use `maxCachedWorkflows: 0`, so every step replays from history: a free determinism check, and a stopped worker's cached work doesn't stall the next one.
 
 ## 6. The member's agent
@@ -173,19 +173,23 @@ What this step teaches:
 - **Fast path first:** obvious replies ("yes", "yep", "I'm in", "sounds good", a thumbs up; "no", "can't", "pass") are matched without Claude, but only when the member has exactly one open question (a pass offer or a follow-up), so "yes" is never ambiguous. They signal the right workflow directly: free, instant, and working even if Claude is down.
 - **Stopping:** STOP and its carrier variants are always honoured (Twilio also acts on them). "Stop texting me" in any wording goes through the agent to the same action: `people.status = stopped` and open workflows cancelled. Every pass ends with a short line naming overlap and saying how to stop, and replies in a conversation the member started don't ([0023](../decisions/0023-texting-in-canada.md)).
 - **Everything else goes to Claude** (Opus 5.5, `effort: low`, prompt caching on the system prompt and tools, `strict: true` tools, `tool_choice: auto`). That includes "maybe, who else is going?", "it was ok but too fast", and reading a follow-up answer into loved, fine or not for me plus the why. [S]
-- **Memory:** two layers in the Durable Object's SQLite.
-  1. A short **profile summary** the agent rewrites as it learns, with only what the member said about themselves ("climbs, new to Vancouver, prefers evenings, not early runs").
-  2. The **last ~10 messages** word for word, so "yes, that one" makes sense.
+- **Memory:** two layers.
+  1. A short **profile summary** the agent rewrites as it learns, with only what the member said about themselves ("climbs, new to Vancouver, prefers evenings, not early runs"). It lives in the Durable Object.
+  2. The **last ~10 messages** word for word, so "yes, that one" makes sense. They come from Postgres `messages` (settled in M4, below), which already holds every text in and out, the workflow's offers and day-after questions included.
 
   The prompt is the cached system prompt and tools, then the summary, then the recent messages.
 
 | Tool | Does | The server checks |
 | --- | --- | --- |
-| `search_plans(query, when?)` | Upcoming live plans in the member's city | City and time window are set by the server, not the model |
-| `queue_pass(plan_id, reason)` | Inserts a `suggested` pass and starts its workflow | `canSendPass`: at most 2 in 7 days, no open pass for the same plan, member active. The reason must use only the member's own words and facts about the plan |
-| `keep_looking(request, until?)` | Saves an open request and starts its `RequestWorkflow` | One open request per member, held by a unique index; a second ask gets the open one back. Expires within 14 days |
-| `update_preferences(note)` | Saves what the member wants more or less of | Rewrites the profile summary in the Durable Object, and a short version to `people.about` for matching |
-| `reply(text, needs_review?)` | Texts the member back | Plain characters; `needs_review` is forced on for anything about another person ([0020](../decisions/0020-reply-handling.md)) |
+| `search_plans(query, from, to)` | Up to 10 upcoming live plans in the member's city, leaving out any they've had a pass for | City from `people`; the window is clamped to now through 14 days; remembers the plan ids it returned this turn |
+| `queue_pass(plan_id, text_reason, page_reason)` | Inserts a `suggested` pass marked `asked` and starts its workflow | The plan came from this turn's search; `canSendPass` (no open pass for the same plan, member active; an asked pass doesn't count toward 2 in 7 days). The reason must use only the member's own words and facts about the plan; `text_reason` is plain and names nothing sensitive ([0030](../decisions/0030-sensitive-words-and-hard-limits.md)) |
+| `keep_looking(request, until)` | Saves an open request and starts its `RequestWorkflow` | One open request per member, held by a unique index; a second ask gets the open one back. Expires within 14 days |
+| `update_preferences(summary)` | Saves what the member wants more or less of | Rewrites the profile summary in the Durable Object, and a short version to `people.about` for matching |
+| `reply(text, needs_review)` | Saves a reply to the member (a dry run until M6) | Plain characters, 306 at most; the model sets `needs_review` for anything about another person ([0020](../decisions/0020-reply-handling.md)), which saves it as `reply_held` |
+| `record_feedback(pass_id, feedback, note, see_again)` | Signals `feedback` on the pass's workflow | The pass is one of the member's open follow-ups |
+| `answer_pass(pass_id, yes)` | Signals `answer` on the pass's workflow | The pass is one of the member's open offers |
+| `report_unsafe()` | The fixed safety words and a report for a person the same day ([0029](../decisions/0029-weekly-rhythm-and-plan-approval.md)) | None; the fast path's "felt unsafe" calls the same code |
+| `stop_texts()` | The same stop as STOP, then one goodbye | None; after it, no other tool acts in the turn |
 
 **Carried from the review of the inbound webhook** ([PR #29](https://github.com/dykkyongdo/overlap/pull/29), 2026-11-11). Two findings were right and are built with the turn (M3, iteration 5), not in the webhook:
 
@@ -298,6 +302,33 @@ And two choices the table didn't spell out:
 - **A second "keep looking" isn't saved.** One search at a time: the tool tells the model which search is still open, in the member's words, and starts nothing.
 - **A retried turn finishes its own work.** Pass and request ids are made from the turn's first unread MessageSid, which stays unread until the turn succeeds, so a turn run again after a crash finds its own rows, even if more texts have arrived, and starts their workflows; Temporal refuses a second start of the same id.
 
+**Settled while building M4's loop** (`prompt.ts`, `model.ts`, `turn.ts`, `index.ts`; iterations 5 to 9):
+
+- **Nine tools, not five.** Day-after answers, a yes or no the fast path can't place, "stop texting me" in other words and "felt unsafe" in other words all need the model to act, so `record_feedback`, `answer_pass`, `stop_texts` and `report_unsafe` joined the five. Each reuses the code the fast path already calls.
+- **Recent texts come from Postgres `messages`,** not the Durable Object. The webhook already saves every inbound text there (M3) and the workflows save every offer, reminder and "How was it?", so a second copy in the object would only drift. Held replies (`reply_held`) are left out, and so are this turn's own texts. This departs from [0010](../decisions/0010-storage-hybrid.md), which keeps the conversation out of Postgres; the departure began in M3, when inbound bodies were first saved there.
+- **One short conversation per turn.** The system prompt and tools are frozen, the same for every member, so they cache once for everyone; a test fails if a date or name gets in. The time, the summary, the open questions, the recent texts and the new texts go in one user message, with outside words fenced so a text can't close its tag.
+- **The loop:** `stop_reason` is checked before the content, and only `end_turn` counts as done; a refusal or a cut-off answer runs none of its tools. At most 6 rounds. A tool's `ToolRefusal` goes back as an error result for Claude to fix; any other error fails the turn, and the alarm runs it again. A refusal re-runs on Anthropic's fallback model, server side.
+- **The fast path runs first, then the cost cap, then Claude** (decided item 11), so STOP, START and "felt unsafe" work even for a member over the cap or with Claude down. With no `ANTHROPIC_API_KEY` the turn is logged as skipped and nothing is sent.
+- **One log line per turn,** now with how the loop ended, the tools called and the tokens and cost, never what anyone wrote.
+
+**M4's "done when", run locally (2026-11-12)** [V]. The stack as in M3, with `ANTHROPIC_API_KEY` in `packages/agent/.dev.vars`:
+
+| Step | Result |
+| --- | --- |
+| A person and a plan, "5k run + coffee" on Thursday; `fake-inbound "anyone for a run thu?"` | `search_plans`, `queue_pass`, `reply`: one `suggested` pass with `asked = true`, its `PassWorkflow` running, one `reply` saved as a dry run |
+| A member with no fitting plan, same text, a new sid | `search_plans`, `keep_looking`, `reply`: one open request, its `RequestWorkflow` running, a "nothing yet" reply |
+| The first text again with the same sid | Nothing new |
+| A second turn | Cache reads above zero |
+| Cost | About US$0.03 a turn (2,659 tokens in, 694 out, 11,016 read from the cache: US$0.0267) |
+
+**The golden set** (decided item 12): a smoke run on 2026-11-12, of the run case and the five fast-path cases, cost about US$0.05; with the second cache breakpoint, the run case read all but 8 input tokens from the cache. The first full run of all 41 cases is still to do; its pass rate and cost go here.
+
+**Not covered yet in M4:**
+
+- Asked-for passes still wait for a person, as every pass does; going out at once on an approved plan ([0029](../decisions/0029-weekly-rhythm-and-plan-approval.md), item 2) needs M5's approval endpoint, and so does the first reply saying when to expect an answer (item 3).
+- Held replies and safety reports are saved and logged; nothing shows them to a person until the admin exists.
+- Replies are dry runs until M6.
+
 ## 7. Milestones
 
 Each milestone is one branch and one PR, which you write. Each teaches something specific.
@@ -308,7 +339,7 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 | M1 | dbmate migrations for the four tables; `shared` types; `canSendPass` and quiet hours with tests; the words of each text | Expand-then-contract migrations; rules as pure, testable functions | `dbmate up` on local Postgres; rule tests pass |
 | M2 | `PassWorkflow` and `RequestWorkflow` with their activities, tested with a time-skipping test environment; the local Temporal dev server and its UI | Determinism, timers, signals against updates, retries, idempotency, replay, workflow-per-entity design | A test drives approve, yes, reminder, follow-up and feedback in under a second; a request finds a plan published later; killing the worker mid-wait loses nothing |
 | M3 | First a spike: start and signal a workflow over Temporal's HTTP API from a local Worker, then against a Temporal Cloud namespace (section 9). Then the agent Worker: Twilio signature check, `/twilio/inbound`, `MemberAgent` with the fast path that signals the workflow | Durable Objects (addressing, ordering, SQLite), Workers talking to Temporal's HTTP API | A fake inbound "yep" moves a local workflow forward |
-| M4 | Claude's tool loop in `MemberAgent`: the five tools, server checks, the two memory layers | Tool use, strict schemas, prompt caching, the server as the rule-keeper, memory design | "anyone for a run thu?" ends with a `suggested` pass and a reply; with no fitting plan, an open request and a "nothing yet" reply |
+| M4 | Claude's tool loop in `MemberAgent`: nine tools, server checks, the two memory layers | Tool use, strict schemas, prompt caching, the server as the rule-keeper, memory design | "anyone for a run thu?" ends with a `suggested` pass and a reply; with no fitting plan, an open request and a "nothing yet" reply |
 | M5 | The approval endpoint (`POST /admin/passes/:id/approve`, an admin token) and a script that plays Sam end to end locally | The whole loop locally; dry-run texts | The story in section 1 plays out locally, with texts in `messages` |
 | M6 | Terraform (state bucket, VPC, RDS, ECR, ECS, IAM, secrets, Temporal namespace, Worker, Durable Object, Hyperdrive), `deploy.yml`, `workers-deploy.yml`, `infra/deploy-runbook.md`, a Twilio number | IaC, OIDC, Fargate, Hyperdrive, Worker Versioning and promotion | One real text from your phone runs the story in production |
 
