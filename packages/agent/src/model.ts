@@ -18,7 +18,7 @@ export type Claude = (messages: MessageParam[]) => Promise<Message>;
 const MAX_ROUNDS = 6;
 
 /**
- * Output tokens per answer. A turn's answer is a few tool calls and a text of 320 characters at
+ * Output tokens per answer. A turn's answer is a few tool calls and a text of 306 characters at
  * most, far below this; the room is for thinking. [I]: not measured yet (iteration 7 logs it).
  */
 const MAX_OUTPUT_TOKENS = 16_000;
