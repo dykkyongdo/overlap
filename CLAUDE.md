@@ -62,7 +62,7 @@ pnpm worker          # the Temporal worker (packages/workers), against the dev s
 pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durable Objects on :8787 (local state in .wrangler/, secrets in .dev.vars)
 pnpm --filter @overlap/agent fake-inbound "yep" --from +16045550100  # plays Twilio: one signed inbound text to wrangler dev (steps in design 0001, section 6)
 pnpm --filter @overlap/agent dev:story  # wrangler dev for pnpm story: its Temporal calls go to the script on :7244
-pnpm story           # Sam's story end to end (design 0001, M5): four days on Temporal's time-skipping test server, real Worker, Claude and Postgres; two Claude turns, a few cents. Needs Postgres and ADMIN_TOKEN in packages/agent/.dev.vars; no dev server or pnpm worker
+pnpm story           # Sam's story end to end (design 0001, M5): four days on Temporal's time-skipping test server, real Worker, Claude and Postgres; two Claude turns, a few cents. Needs Postgres, ADMIN_TOKEN in packages/agent/.dev.vars and `dev:story` running in another terminal; no Temporal dev server or pnpm worker
 pnpm --filter @overlap/agent golden  # the golden set (decision 0026) against the real Claude, about US$1 a run; --only <name>, --list (no Claude). Before changing the prompt, the tools or the effort level
 ```
 
