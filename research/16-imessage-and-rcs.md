@@ -26,9 +26,14 @@ There is no public iMessage API. Vendors run Mac minis, and sometimes paired iPh
 | --- | --- | --- | --- | --- | --- |
 | Sendblue | Sandbox free. "AI Agent" $100/month a line, "inbound-first". Enterprise custom | Only Enterprise lists "full outbound messaging" | "$0 SMS fallback fees"; each line sends iMessage, SMS and RCS | Not mentioned; the FAQ says number prices vary by country | [V] [pricing](https://sendblue.com/pricing) |
 | Linq | Not published; custom quote after a 7-day trial | Not stated | "RCS and SMS fallback for Android users" | Not stated | [S] [Linq](https://linqapp.com/imessage-api) |
+| Photon | Free up to 10 users; Pro $25/month up to 100 users; Business $250/month a line; Enterprise custom (added 2026-11-18) | Free and Pro: no. Business: up to 50 new contacts a line a day | Listed on every plan | Not stated | [V] [pricing](https://photon.codes/pricing) |
 | LoopMessage | Reported $59.99 or $99.99/month, plus $15/month each for a number, SMS fallback and RCS | Not stated | Paid add-on | Not stated | [S] from a competitor, [Blooio](https://blooio.com/compare/blooio-vs-loopmessage) |
 
 The price the pilot needs, outbound to Canadian numbers, isn't published by any of them [?]. A third-party blog reports outbound quotes from "$50 to $1,000+ per line" [S, anecdotal] ([getkanal](https://getkanal.com/blog/sendblue-pricing)).
+
+### Running our own Mac (added 2026-11-18)
+
+The vendors aren't the only way: the same bridge runs on a Mac of our own. BlueBubbles is free and self-hosted and needs a Mac that stays on [S] ([Linq](https://linqapp.com/blog/send-imessage-programmatically), [Sendblue](https://www.sendblue.com/blog/imessage-api-without-mac)). Photon's `imessage-kit` is MIT-licensed, macOS only, and reads the local Messages database and drives Messages by AppleScript [V] ([docs](https://photon.codes/docs/opensource/imessage-kit)); its pricing page lists no cold outreach and no SMS fallback for it [V]. Lindy went this way first, a Swift daemon on a Mac mini and then BlueBubbles, before its ban and the move to Linq [V] ([Lindy](https://lindy.ai/blog/imessage-api-three-rewrites-one-apple-ban-and-what-actually-works)). For overlap [I]: fine for a prototype with the owner as the one member; for members it makes a Mac at home part of production and puts the ban on our own Apple ID.
 
 ### What keeps a number alive
 
@@ -115,7 +120,7 @@ Additions to [note 06](06-sms-in-canada.md):
 ## Still open
 
 - **Phone test:** a Twilio RCS test sender, one pass to an iPhone (iOS 26.5+) and an Android phone on each of Bell, Rogers and TELUS. Does it arrive as RCS with the logo, and does the pass link open?
-- **Vendor quotes:** outbound iMessage to Canadian numbers from Sendblue and Linq, for about 50 members and 2 passes a week each.
+- **Vendor trial and quotes:** Photon's free tier first, with the owner as the one member; then outbound iMessage to Canadian and US numbers from Photon, Sendblue or Linq, for about 50 members and 2 passes a week each. No vendor page read says which countries it supports [?].
 - **Apple's Business Register and Messages for Business documentation,** read at the source: can an invitation start a conversation with a number the member gave us, and what did Apple ask of Poke? TechCrunch's original report on Poke's approval wasn't read (AppleInsider was blocked to our fetcher).
 - **A Linq quote and its rules** for about 50 Canadian members who text first. Do they offer SMS fallback in Canada? Linq's best-practices page has moved (404).
 - **iPhone share among newcomers and 18–35s in Vancouver,** rather than the national figure.

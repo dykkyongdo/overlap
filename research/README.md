@@ -35,7 +35,7 @@ Open questions whose answers would firm up Accepted decisions that currently res
 | Ticketmaster: does the "no revenue" clause stop a paid overlap from using Discovery (ask them) | [0022](../docs/decisions/0022-find-events-and-stay-in-the-chat.md) |
 | RCS through Twilio in Canada: how a fallback SMS is billed (prices in note 13) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | A phone test: one Twilio RCS pass to iPhone and Android on Bell, Rogers and TELUS; does the logo show and the link open (note 16) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
-| Outbound iMessage quotes for Canadian numbers from Sendblue and Linq (note 16) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
+| A trial of Photon's free tier, then outbound iMessage quotes for Canadian and US numbers from Photon, Sendblue or Linq (note 16) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | Temporal Cloud over HTTP: a curl against a real namespace (note 13 §1; fallback is a Postgres `signals` table) | [design 0001](../docs/design/0001-ask-get-a-pass-go.md) |
 | Does STOP on a Canadian toll-free number block at the carrier, as on US ones (note 13 §4) | [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | A spike: the MVP's `cacheComponents`, PPR and Server Actions on OpenNext | [0016](../docs/decisions/0016-packages-split.md) |

@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-12
-- **Decision:** In v1, overlap texts members by **iMessage when their phone has it**, through a managed iMessage vendor (Linq, unless its quote or Canadian support rules it out). Everyone else gets **SMS from the verified toll-free number** ([0023](0023-texting-in-canada.md)), with the same words. To keep the iMessage number safe:
+- **Decision:** In v1, overlap texts members by **iMessage when their phone has it**, through a managed iMessage vendor, not a Mac of our own. The vendor is open between Photon, Sendblue and Linq, and is chosen after a trial (amended 2026-11-18; this named Linq before). Everyone else gets **SMS from the verified toll-free number** ([0023](0023-texting-in-canada.md)), with the same words. To keep the iMessage number safe:
   1. **The member texts first.** Sign-up ends with a button that opens Messages with a first text already written ("Hi overlap, it's Maya"). overlap answers with its contact card. Nothing is sent by iMessage to a member who hasn't texted first; until they do, they get SMS.
   2. **Unasked passes are spread out.** The Tuesday passes ([0029](0029-weekly-rhythm-and-plan-approval.md)) go out over about 30 minutes from 6 pm, not all at once.
   3. **overlap applies to Apple Messages for Business** once the pilot has members to show, and moves iMessage there if Apple approves.
@@ -18,6 +18,7 @@ The pass is the product, and how it looks in the thread shapes whether people sa
 - **iMessage first through a managed vendor, the member texts first, SMS fallback** (chosen). The look the owner wants, for about two members in three. The path Poke and Instinct took.
 - **RCS first through Twilio, SMS fallback.** Official, no new vendor and no ban risk. It shows a card, tap buttons and a verified name. Whether business RCS shows properly on Canadian iPhones, and whether its links open there, is unconfirmed.
 - **SMS only, as decided in 0005.** Works on every phone and is the cheapest to build. Plain text and a raw link.
+- **A Mac of our own,** with BlueBubbles or Photon's open-source `imessage-kit`. Free software and no vendor, but the Mac becomes something production depends on, a ban lands on our own Apple ID with no appeal, and the open-source kit lists no SMS fallback. Fine for a prototype, not for members.
 - **iMessage only.** Turns away about a third of Canadian phones, which shrinks the pool everyone is matched from. A ban would leave overlap silent.
 - **Apple Messages for Business now.** Official, but the member has to start the conversation, and Apple approves case by case. Poke was approved only after it had users.
 
@@ -29,11 +30,14 @@ The pass is the product, and how it looks in the thread shapes whether people sa
 - Poke started on Linq, texts users first, and was approved as the first AI agent on Apple Messages for Business in June 2026; it pays Apple per user. [V] for Linq, [S] for the approval, research 16.
 - Instinct offers iMessage, WhatsApp, SMS, email and voice from its own number. It is reported to be in Apple's approval process for Messages for Business. [S], research 14 and 16.
 - Sendblue charges $100/month a line for answering texts, and full outbound is on Enterprise by quote. Linq doesn't publish prices. [V]/[S], research 16. What the pilot would cost is [?].
+- Photon: free up to 10 users and $25/month up to 100, both on a managed shared number with SMS and RCS fallback and no texting first; $250/month for a dedicated line that may text up to 50 new contacts a day. Its `imessage-kit` is MIT-licensed and runs on a Mac you control. [V] its pricing page and docs, research 16. Which countries' numbers it supports isn't stated [?].
+- Lindy built its own bridge on a Mac mini, rewrote it on BlueBubbles, was banned, and moved to Linq. [V], research 16.
 - That the pilot as designed avoids all five triggers once the member texts first: [I], the table in research 16.
 
 ## Consequences
 
-- **Accepting this waits on two things:** a Linq quote and its rules for about 50 Canadian members (does it support Canadian numbers and SMS fallback?), and the owner trying the sign-up flow (the member texts first) on a real iPhone. If Linq doesn't work out, the same rules apply to another vendor.
+- **Accepting this waits on two things:** a vendor that works for about 50 members across North America, and the owner trying the sign-up flow (the member texts first) on a real iPhone. The owner tries Photon's free tier first, as the one member, at no cost. To ask whichever vendor is chosen: does it reach Canadian and US numbers, does it fall back to SMS there, where are members' texts stored, and do Tuesday's unasked passes, sent into a thread the member started, count against its outbound limits?
+- **Slice 1 doesn't wait for this** (settled with the owner on 2026-11-18). Design 0001's M6 finishes on SMS, which is the fallback either way; iMessage gets its own design once this is Accepted.
 - **The messaging layer from 0005 is needed now,** with two channels behind it: the vendor for iMessage and Twilio for SMS. If the vendor also sends SMS, Twilio may not be needed for members' texts [?].
 - **A member id separate from the phone number** (0005) comes first. Each member records which channel last worked, and whether they've texted first.
 - **Sign-up changes.** It ends with an `sms:` link carrying the first text. Until the member sends it, they're on SMS. Design 0003 (the member journey) needs this step.
