@@ -13,10 +13,16 @@ const sql = postgres(
   { transform: postgres.camel },
 );
 
-/** The Worker Deployment that workers-deploy.yml promotes each build in. */
+/** The Worker Deployment each build joins; workers-deploy.yml must promote under this name. */
 const DEPLOYMENT_NAME = "overlap-workers";
 
 const { TEMPORAL_API_KEY: apiKey, BUILD_ID: buildId } = process.env;
+// The image sets NODE_ENV=production. Unversioned there, the worker would take tasks meant for
+// the promoted build without a word, so a missing BUILD_ID stops it instead.
+if (process.env.NODE_ENV === "production" && !buildId) {
+  throw new Error("BUILD_ID is required in production: build with --build-arg BUILD_ID=<commit>");
+}
+console.log(buildId ? `worker: build ${buildId} in ${DEPLOYMENT_NAME}` : "worker: unversioned");
 
 const worker = await Worker.create({
   connection: await NativeConnection.connect({

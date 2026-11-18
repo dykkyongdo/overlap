@@ -1,10 +1,13 @@
-# The Temporal worker for Fargate on ARM64 (decision 0009). workers-deploy.yml builds it once per
-# commit with BUILD_ID set to the commit, and the same image runs the migrations as a one-off task
-# (decision 0017) with its command replaced by:
+# The Temporal worker for Fargate on ARM64 (decision 0009). workers-deploy.yml (M6, iteration 6)
+# will build it once per commit with BUILD_ID set to the commit; a production image without one
+# won't start (worker.ts). The same image runs the migrations as a one-off task (decision 0017)
+# with its command replaced by:
 #   dbmate --migrations-dir packages/shared/db/migrations --no-dump-schema --wait up
 # dbmate reads DATABASE_URL. Build from the repo root:
 #   docker build --platform linux/arm64 -f packages/workers/Dockerfile -t overlap-workers .
 
+# Versions outside the catalog, kept by hand: dbmate matches packages/shared/package.json, and
+# Node's major matches ci.yml's node-version.
 FROM ghcr.io/amacneil/dbmate:2.37.0 AS dbmate
 
 # Debian, not Alpine: Temporal's native bridge ships for glibc only.
