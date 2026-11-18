@@ -70,11 +70,12 @@ export interface OutText {
  * Saves the text and, when live and the number is on the list, sends it once. Throws on anything
  * worth retrying (network, Twilio 5xx or 429), leaving the row `queued`. A send Twilio refuses
  * for good (a bad number, one that opted out) is marked `failed` and logged, not thrown: a retry
- * would get the same answer, and the pass or the turn carries on. ponytail: two runs of one key at the same moment could both send; Temporal
- * retries and the Durable Object's alarm never overlap, so that needs a lock only if they do.
+ * would get the same answer, and the pass or the turn carries on.
  */
 export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise<void> {
   const live = sms.mode === "live" && !text.held;
+  // ponytail: two runs of one key at the same moment could both send. Temporal retries and the
+  // Durable Object's alarm never overlap, so this needs a lock only if they ever do.
   const fresh = await sql`
     insert into messages (person_id, phone, direction, body, kind, pass_id, status, idempotency_key)
     select id, phone, 'out', ${text.body}, ${text.kind}, ${text.passId ?? null},
@@ -83,14 +84,25 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
     from people where id = ${text.personId} and (not ${text.activeOnly ?? false} or status = 'active')
     on conflict (idempotency_key) do nothing
     returning id`;
-  const [row] = await sql<{ id: string; phone: string; status: string; createdAt: Date }[]>`
-    select id, phone, status, created_at as "createdAt" from messages
-    where idempotency_key = ${text.key}`;
+  const [row] = await sql<
+    { id: string; phone: string; status: string; createdAt: Date; active: boolean }[]
+  >`
+    select m.id, m.phone, m.status, m.created_at as "createdAt",
+      coalesce(pe.status = 'active', false) as active
+    from messages m left join people pe on pe.id = m.person_id
+    where m.idempotency_key = ${text.key}`;
   if (row?.status !== "queued") {
     if (live && row?.status === "dry_run" && fresh.length) {
       console.warn(`sms: ${text.key} not sent, the number isn't on SEND_ONLY_TO`);
     }
     return; // stopped, already sent, failed, held or a dry run
+  }
+
+  // A retry of a row left `queued`: they may have sent STOP since the first attempt.
+  if (text.activeOnly && !row.active) {
+    await sql`update messages set status = 'failed' where id = ${row.id}`;
+    console.warn(`sms: ${text.key} not sent, the member stopped before the retry`);
+    return;
   }
 
   const twilio = new Twilio(sms);
@@ -103,6 +115,15 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
   await sql`update messages set status = 'failed' where id = ${row.id}`;
   console.error(`sms: ${text.key} refused by Twilio, code ${sent.code}`);
 }
+
+/**
+ * Twilio's codes for one message that a retry won't change: a bad number (21211), a region not
+ * enabled (21408), opted out (21610), unreachable (21612), not a mobile (21614). Anything else,
+ * a bad token (401) or account (404) among them, throws, so one wrong secret is loud, not silent.
+ */
+const REFUSED_FOR_GOOD = new Set([21211, 21408, 21610, 21612, 21614]);
+/** A send that went to Twilio but never reached them: a retry sends it again. */
+const DIDNT_GO = new Set(["failed", "undelivered", "canceled"]);
 
 class Twilio {
   private base: string;
@@ -117,7 +138,7 @@ class Twilio {
     return (this.sms.fetch ?? fetch)(url, { ...init, headers });
   }
 
-  /** Twilio's answer: a sid, or a code that won't change on retry. Anything else throws. */
+  /** Twilio's answer: a sid, or a code in REFUSED_FOR_GOOD. Anything else throws. */
   async send(to: string, body: string): Promise<{ sid: string } | { code: number }> {
     const form = { To: to, Body: body, MessagingServiceSid: this.sms.messagingServiceSid ?? "" };
     const res = await this.call(this.base, {
@@ -127,21 +148,27 @@ class Twilio {
     });
     const json = (await res.json()) as { sid?: string; code?: number };
     if (res.ok && json.sid) return { sid: json.sid };
-    if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-      return { code: json.code ?? res.status };
-    }
-    throw new Error(`sms: Twilio answered ${res.status}`);
+    if (json.code && REFUSED_FOR_GOOD.has(json.code)) return { code: json.code };
+    throw new Error(`sms: Twilio answered ${res.status}, code ${json.code ?? "none"}`);
   }
 
-  /** The same body to the same number since the row was made (a minute early, for clock skew). */
+  /**
+   * The same body to the same number since the row was made (a minute early, for clock skew),
+   * unless Twilio gave up on it. Trimmed, in case Twilio trims what it stores.
+   */
   async find(to: string, body: string, since: Date): Promise<{ sid: string } | undefined> {
     const res = await this.call(`${this.base}?${new URLSearchParams({ To: to, PageSize: "20" })}`);
     if (!res.ok) throw new Error(`sms: Twilio's list answered ${res.status}`);
     const { messages } = (await res.json()) as {
-      messages: { sid: string; body: string; date_created: string }[];
+      messages: { sid: string; body: string; status: string; date_created: string }[];
     };
     const after = since.getTime() - 60_000;
-    const hit = messages.find((m) => m.body === body && Date.parse(m.date_created) >= after);
+    const hit = messages.find(
+      (m) =>
+        m.body.trim() === body.trim() &&
+        Date.parse(m.date_created) >= after &&
+        !DIDNT_GO.has(m.status),
+    );
     return hit && { sid: hit.sid };
   }
 }

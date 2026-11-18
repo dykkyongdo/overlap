@@ -30,8 +30,12 @@ describe.skipIf(!url)("sendText against Postgres", () => {
   let personId = "";
 
   /** A fake Twilio: what it received, and whether to drop its answer after the next send. */
-  const twilio = { sent: [] as { to: string; body: string; sid: string }[], loseAnswer: false };
-  let refuse = false;
+  const twilio = {
+    sent: [] as { to: string; body: string; sid: string; status: string }[],
+    loseAnswer: false,
+  };
+  /** Twilio's next answer to a send, instead of a sid. */
+  let refuse: { status: number; code: number } | undefined;
   const fakeFetch: typeof fetch = async (input, init) => {
     const target = String(input);
     expect(init?.headers).toMatchObject({ authorization: `Basic ${btoa("AC1:t")}` });
@@ -42,11 +46,16 @@ describe.skipIf(!url)("sendText against Postgres", () => {
         .map((m) => ({ ...m, date_created: new Date().toUTCString() }));
       return Response.json({ messages });
     }
-    if (refuse) return Response.json({ code: 21211, status: 400 }, { status: 400 });
+    if (refuse) return Response.json(refuse, { status: refuse.status });
     const form = new URLSearchParams(String(init.body));
     expect(form.get("MessagingServiceSid")).toBe("MG1");
     const sid = `SM${twilio.sent.length + 1}`;
-    twilio.sent.push({ to: form.get("To") ?? "", body: form.get("Body") ?? "", sid });
+    twilio.sent.push({
+      to: form.get("To") ?? "",
+      body: form.get("Body") ?? "",
+      sid,
+      status: "queued",
+    });
     if (twilio.loseAnswer) {
       twilio.loseAnswer = false;
       throw new TypeError("network lost"); // it got through; we never heard
@@ -70,7 +79,7 @@ describe.skipIf(!url)("sendText against Postgres", () => {
 
   beforeEach(async () => {
     twilio.sent = [];
-    refuse = false;
+    refuse = undefined;
     await sql`delete from people where phone = ${phone}`;
     const [p] = await sql<{ id: string }[]>`
       insert into people (phone, first_name, city, timezone)
@@ -126,9 +135,43 @@ describe.skipIf(!url)("sendText against Postgres", () => {
   });
 
   test("live: a send Twilio refuses for good is marked failed, not thrown", async () => {
-    refuse = true;
+    refuse = { status: 400, code: 21211 };
     await sendText(sql, live(), { personId, kind: "reply", body: "z", key: key("refused") });
     expect(await row(key("refused"))).toEqual({ status: "failed", provider_sid: null });
+  });
+
+  test("live: a bad token or account throws and stays queued, so it's retried", async () => {
+    refuse = { status: 401, code: 20003 };
+    const text = { personId, kind: "reply", body: "t", key: key("bad-token") };
+    await expect(sendText(sql, live(), text)).rejects.toThrow("401");
+    expect((await row(text.key))?.status).toBe("queued");
+  });
+
+  test("live: a retry resends when Twilio gave up on the first attempt", async () => {
+    const text = { personId, kind: "reply", body: "Hi Sam ", key: key("undelivered") };
+    twilio.loseAnswer = true;
+    await expect(sendText(sql, live(), text)).rejects.toThrow("network lost");
+    for (const m of twilio.sent) m.status = "undelivered";
+    await sendText(sql, live(), text);
+    expect(twilio.sent).toHaveLength(2);
+    expect(await row(text.key)).toEqual({ status: "sent", provider_sid: "SM2" });
+  });
+
+  test("live: a STOP between the first attempt and the retry means no text", async () => {
+    const text = {
+      personId,
+      kind: "reminder",
+      body: "r",
+      key: key("stop-between"),
+      activeOnly: true,
+    };
+    refuse = { status: 503, code: 0 };
+    await expect(sendText(sql, live(), text)).rejects.toThrow("503");
+    refuse = undefined;
+    await sql`update people set status = 'stopped' where id = ${personId}`;
+    await sendText(sql, live(), text);
+    expect(twilio.sent).toHaveLength(0);
+    expect((await row(text.key))?.status).toBe("failed");
   });
 
   test("dry run sends nothing; activeOnly skips a stopped member", async () => {
