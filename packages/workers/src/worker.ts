@@ -3,6 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import { TASK_QUEUE } from "@overlap/shared";
+import { smsConfig } from "@overlap/shared/sms";
 import { NativeConnection, Worker } from "@temporalio/worker";
 import postgres from "postgres";
 import { createActivities } from "./activities.ts";
@@ -19,7 +20,8 @@ const worker = await Worker.create({
   namespace: process.env.TEMPORAL_NAMESPACE ?? "default",
   taskQueue: TASK_QUEUE,
   workflowsPath: fileURLToPath(new URL("./workflows.ts", import.meta.url)),
-  activities: createActivities(sql),
+  // Dry runs unless SEND_MODE=live; then only SEND_ONLY_TO's numbers are texted.
+  activities: createActivities(sql, smsConfig(process.env)),
 });
 
 // Ctrl-C or a Fargate stop: finish running activities, then exit. Waits resume on another worker.

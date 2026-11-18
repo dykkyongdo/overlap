@@ -1,4 +1,4 @@
-// The agent's queries: the webhook's two, then the turn's. Locally DATABASE_URL is the docker
+// The agent's queries: the webhook's, then the turn's. Locally DATABASE_URL is the docker
 // compose Postgres; in production it comes from Hyperdrive (M6).
 
 import {
@@ -7,6 +7,7 @@ import {
   type PassStatus,
   type PersonStatus,
 } from "@overlap/shared";
+import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -67,7 +68,8 @@ export interface InboundText {
   key: string;
 }
 
-export function createDb(sql: Sql) {
+/** Replies are dry runs unless `sms` says live (index.ts reads it from the Worker's env). */
+export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
   return {
     async findPersonByPhone(phone: string): Promise<{ id: string } | undefined> {
       const [row] = await sql<{ id: string }[]>`select id from people where phone = ${phone}`;
@@ -265,9 +267,10 @@ export function createDb(sql: Sql) {
     },
 
     /**
-     * Saves a reply as a dry run (sending is M6), once per key: a retried turn writes nothing
-     * new. Not filtered on status, unlike the workflows' texts, because the turn has already
-     * checked it and the one text a stopping member gets is the goodbye.
+     * Saves a reply and sends it if live, once per key: a retried turn sends nothing new. A held
+     * reply is saved for a person and never sent. Not filtered on status, unlike the workflows'
+     * texts, because the turn has already checked it and the one text a stopping member gets is
+     * the goodbye.
      */
     async saveReply(reply: {
       personId: string;
@@ -275,11 +278,7 @@ export function createDb(sql: Sql) {
       kind: "reply" | "reply_held";
       key: string;
     }): Promise<void> {
-      await sql`
-        insert into messages (person_id, phone, direction, body, kind, status, idempotency_key)
-        select id, phone, 'out', ${reply.body}, ${reply.kind}, 'dry_run', ${reply.key}
-        from people where id = ${reply.personId}
-        on conflict (idempotency_key) do nothing`;
+      await sendText(sql, sms, { ...reply, held: reply.kind === "reply_held" });
     },
 
     /**

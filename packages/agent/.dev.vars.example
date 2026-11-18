@@ -10,3 +10,10 @@ ANTHROPIC_API_KEY=
 # The owner's token for POST /admin/passes/:id/approve and /reject. Locally any long made-up value;
 # make one with: openssl rand -hex 32
 ADMIN_TOKEN=
+# Sending (M6). Leave SEND_MODE empty for dry runs: replies are saved in messages, nothing leaves.
+# `live` texts only the numbers in SEND_ONLY_TO (comma-separated, E.164), through the Messaging
+# Service, with the account's real TWILIO_AUTH_TOKEN above.
+SEND_MODE=
+SEND_ONLY_TO=
+TWILIO_ACCOUNT_SID=
+TWILIO_MESSAGING_SERVICE_SID=

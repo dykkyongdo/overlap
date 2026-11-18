@@ -47,17 +47,23 @@ function deps(person?: { id: string }, passStatus?: string) {
       if (status === from) status = "suggested";
     }),
     status: () => status,
+    setStopped: vi.fn(async () => {}),
+    openWork: vi.fn(async () => ({ passIds: ["a"], requestIds: [] })),
+    closeOpenWork: vi.fn(async () => {}),
+    restart: vi.fn(async () => {}),
   };
   const deliver = vi.fn(async () => {});
   const signal = vi.fn(async () => true);
+  const cancel = vi.fn(async () => {});
   const d: Deps = {
     authToken: TOKEN,
     adminToken: ADMIN,
     db: () => db as unknown as Db,
     deliver,
     signal,
+    cancel,
   };
-  return { d, db, deliver, signal };
+  return { d, db, deliver, signal, cancel };
 }
 
 const sms = { From: "+16045550100", To: "+16045550199", Body: "yes!", MessageSid: "SM1" };
@@ -109,6 +115,26 @@ test("a failed deliver rejects after the text is saved, so Twilio retries", asyn
   expect(db.saveInbound.mock.invocationCallOrder[0]).toBeLessThan(
     deliver.mock.invocationCallOrder[0] ?? 0,
   );
+});
+
+test("an opt-out Twilio matched stops or restarts them here, and never reaches the turn", async () => {
+  const stop = deps({ id: "p1" });
+  await handle(await post({ ...sms, Body: "ARRET", OptOutType: "STOP" }), stop.d);
+  expect(stop.db.saveInbound).toHaveBeenCalledOnce();
+  expect(stop.db.setStopped).toHaveBeenCalledWith("p1");
+  expect(stop.cancel).toHaveBeenCalledWith("pass-a");
+  expect(stop.deliver).not.toHaveBeenCalled();
+
+  const start = deps({ id: "p1" });
+  await handle(await post({ ...sms, Body: "START", OptOutType: "START" }), start.d);
+  expect(start.db.restart).toHaveBeenCalledWith("p1");
+  expect(start.deliver).not.toHaveBeenCalled();
+
+  const help = deps({ id: "p1" });
+  await handle(await post({ ...sms, Body: "HELP", OptOutType: "HELP" }), help.d);
+  expect(
+    [help.db.setStopped, help.db.restart, help.deliver].map((f) => f.mock.calls.length),
+  ).toEqual([0, 0, 0]);
 });
 
 test("anything but POST /twilio/inbound is 404", async () => {
