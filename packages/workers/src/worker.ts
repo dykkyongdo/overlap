@@ -1,5 +1,5 @@
 // The worker process: polls Temporal for workflow and activity tasks. Locally it talks to
-// `temporal server start-dev`; on Fargate (M6) to Temporal Cloud with mTLS or an API key.
+// `temporal server start-dev`; on Fargate to Temporal Cloud with an API key (Dockerfile).
 
 import { fileURLToPath } from "node:url";
 import { TASK_QUEUE } from "@overlap/shared";
@@ -13,12 +13,31 @@ const sql = postgres(
   { transform: postgres.camel },
 );
 
+/** The Worker Deployment that workers-deploy.yml promotes each build in. */
+const DEPLOYMENT_NAME = "overlap-workers";
+
+const { TEMPORAL_API_KEY: apiKey, BUILD_ID: buildId } = process.env;
+
 const worker = await Worker.create({
   connection: await NativeConnection.connect({
     address: process.env.TEMPORAL_ADDRESS ?? "localhost:7233",
+    // Temporal Cloud: TLS, with the key as a Bearer token. The dev server needs neither.
+    ...(apiKey ? { tls: true, apiKey } : {}),
   }),
   namespace: process.env.TEMPORAL_NAMESPACE ?? "default",
   taskQueue: TASK_QUEUE,
+  // With a BUILD_ID (the image's commit), the worker joins the Worker Deployment and gets no
+  // tasks until its build is promoted. Auto-Upgrade: a waiting pass moves to the new build, so
+  // workflow changes still need patched() (decision 0009). Without one, as locally: unversioned.
+  ...(buildId
+    ? {
+        workerDeploymentOptions: {
+          useWorkerVersioning: true,
+          version: { deploymentName: DEPLOYMENT_NAME, buildId },
+          defaultVersioningBehavior: "AUTO_UPGRADE",
+        },
+      }
+    : {}),
   workflowsPath: fileURLToPath(new URL("./workflows.ts", import.meta.url)),
   // Dry runs unless SEND_MODE=live; then only SEND_ONLY_TO's numbers are texted.
   activities: createActivities(sql, smsConfig(process.env)),

@@ -1,0 +1,11 @@
+# Only what packages/workers/Dockerfile copies needs to be here; secrets never enter a build context.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!packages/shared/package.json
+!packages/shared/src
+!packages/shared/db/migrations
+!packages/workers/package.json
+!packages/workers/src
+**/*.test.ts
