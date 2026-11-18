@@ -4,6 +4,7 @@
 
 import { passWorkflowId, type SIGNALS } from "@overlap/shared";
 import type { Db } from "./db.ts";
+import { stopMember } from "./stop.ts";
 import { isValidTwilioSignature } from "./twilio.ts";
 
 export interface Deps {
@@ -16,6 +17,8 @@ export interface Deps {
   deliver: (personId: string, text: { sid: string; body: string }) => Promise<void>;
   /** Signals a workflow; false if it isn't running, not started yet or finished (temporal.ts). */
   signal: (workflowId: string, name: Decision) => Promise<boolean>;
+  /** Cancels a workflow, for an opt-out Twilio already matched (temporal.ts). */
+  cancel: (workflowId: string) => Promise<void>;
 }
 
 /** What the owner can do to a suggested pass: a signal name, and the status it leads to. */
@@ -47,6 +50,15 @@ async function inbound(request: Request, deps: Deps): Promise<Response> {
   if (!person || !sid) return EMPTY_TWIML(); // not a member: nothing stored, nothing sent
 
   await db.saveInbound({ personId: person.id, phone, body, sid, key: `in:${sid}` });
+  // Advanced Opt-Out matched a keyword (French ones too, research 17), has already replied and
+  // blocks or unblocks sends itself, so this stops or restarts them here and the turn never sees
+  // it: a turn would answer too. HELP needs nothing more. Safe to repeat on a redelivery.
+  const optOut = params.OptOutType;
+  if (optOut) {
+    if (optOut === "STOP") await stopMember(person.id, { db, cancel: deps.cancel });
+    if (optOut === "START") await db.restart(person.id);
+    return EMPTY_TWIML();
+  }
   // Always deliver, even when the row was a repeat: a retry after "saved, deliver failed" lands.
   await deps.deliver(person.id, { sid, body });
   return EMPTY_TWIML();

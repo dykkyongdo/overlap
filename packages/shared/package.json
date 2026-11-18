@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./sms": "./src/sms.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -14,6 +15,7 @@
     "db:new": "dbmate --migrations-dir db/migrations new"
   },
   "devDependencies": {
+    "postgres": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",
     "dbmate": "2.37.0"

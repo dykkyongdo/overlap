@@ -1,6 +1,7 @@
-// Activities: every side effect the workflows need (Postgres now; Twilio later). Temporal retries
-// them on failure, so each one is safe to run twice. Texts carry an idempotency key that
-// messages.idempotency_key keeps unique, so a retry never texts anyone twice.
+// Activities: every side effect the workflows need (Postgres and Twilio). Temporal retries them on
+// failure, so each one is safe to run twice. Texts carry an idempotency key that
+// messages.idempotency_key keeps unique, and sendText claims the row before it sends, so a retry
+// never texts anyone twice.
 
 import {
   type CanSendPass,
@@ -15,6 +16,7 @@ import {
   passWorkflowId,
   type RequestStatus,
 } from "@overlap/shared";
+import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import { ApplicationFailure } from "@temporalio/activity";
 import type { Sql } from "postgres";
 
@@ -44,18 +46,14 @@ const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string) => string> = {
   thanks: () => copy.thanksForTelling(),
 };
 
-/** `sql` must be made with `transform: postgres.camel`, so rows come back as camelCase. */
-export function createActivities(sql: Sql) {
-  /**
-   * Saves an outgoing text. ponytail: dry run only (status dry_run, nothing leaves); Twilio
-   * sending comes with the deploy (M6). Skips anyone who isn't active, so STOP always wins.
-   */
+/**
+ * `sql` must be made with `transform: postgres.camel`, so rows come back as camelCase. Texts are
+ * dry runs unless `sms` says live (worker.ts reads it from the environment).
+ */
+export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
+  /** Saves an outgoing text and sends it if live. Skips anyone who isn't active: STOP wins. */
   async function text(personId: string, kind: string, body: string, key: string, passId?: string) {
-    await sql`
-      insert into messages (person_id, phone, direction, body, kind, pass_id, status, idempotency_key)
-      select id, phone, 'out', ${body}, ${kind}, ${passId ?? null}, 'dry_run', ${key}
-      from people where id = ${personId} and status = 'active'
-      on conflict (idempotency_key) do nothing`;
+    await sendText(sql, sms, { personId, kind, body, key, passId, activeOnly: true });
   }
 
   return {

@@ -14,7 +14,8 @@
   // Durable Object classes are declared once; SQLite gives each member its own database.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MemberAgent"] }],
   // Temporal's HTTP API (research 13, section 1). Locally: temporal server start-dev --http-port 7243.
-  // TEMPORAL_API_KEY, TWILIO_AUTH_TOKEN, ANTHROPIC_API_KEY and ADMIN_TOKEN are secrets:
+  // TEMPORAL_API_KEY, TWILIO_AUTH_TOKEN, ANTHROPIC_API_KEY, ADMIN_TOKEN and the sending settings
+  // (SEND_MODE, SEND_ONLY_TO, TWILIO_ACCOUNT_SID, TWILIO_MESSAGING_SERVICE_SID) are secrets:
   // .dev.vars locally, wrangler secret in production. DATABASE_URL is local Postgres
   // (docker compose); production uses Hyperdrive (M6).
   "vars": {

@@ -2,6 +2,7 @@
 // Routes live in inbound.ts; this file only wires them to Postgres and the Durable Objects.
 
 import { DurableObject } from "cloudflare:workers";
+import { smsConfig } from "@overlap/shared/sms";
 import postgres from "postgres";
 import { createDb, type Db } from "./db.ts";
 import { handle } from "./inbound.ts";
@@ -72,7 +73,7 @@ export class MemberAgent extends DurableObject<Env> {
 
     const sql = postgres(this.env.DATABASE_URL);
     try {
-      const db = createDb(sql);
+      const db = createDb(sql, smsConfig(this.env));
       const texts = rows.map((r) => r.body);
       const sids = rows.map((r) => r.message_sid);
       const signal = (id: string, name: Parameters<typeof signalWorkflow>[2], args: unknown[]) =>
@@ -191,10 +192,11 @@ export default {
         adminToken: env.ADMIN_TOKEN,
         db: () => {
           sql = postgres(env.DATABASE_URL);
-          return createDb(sql);
+          return createDb(sql); // the webhook only reads and saves; it sends nothing
         },
         deliver: (personId, text) => memberAgent(env, personId).deliver({ personId, ...text }),
         signal: (workflowId, name) => signalWorkflow(env, workflowId, name),
+        cancel: (workflowId) => cancelWorkflow(env, workflowId),
       });
     } finally {
       if (sql) ctx.waitUntil(sql.end());

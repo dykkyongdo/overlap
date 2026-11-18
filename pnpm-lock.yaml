@@ -218,6 +218,9 @@ importers:
       dbmate:
         specifier: 2.37.0
         version: 2.37.0
+      postgres:
+        specifier: 'catalog:'
+        version: 3.4.9
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -2892,7 +2895,7 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.0.5(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2))':
+  '@vitest/mocker@5.0.5(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.0.5
@@ -3523,7 +3526,7 @@ snapshots:
   vitest@5.0.5(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.0.5(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2))
+      '@vitest/mocker': 5.0.5(vite@8.3.6(@types/node@22.20.5)(esbuild@0.28.2)(terser@5.51.2))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
