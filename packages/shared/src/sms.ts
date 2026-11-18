@@ -126,9 +126,11 @@ const REFUSED_FOR_GOOD = new Set([21211, 21408, 21610, 21612, 21614]);
 const DIDNT_GO = new Set(["failed", "undelivered", "canceled"]);
 
 class Twilio {
+  private sms: SmsConfig;
   private base: string;
   private auth: string;
-  constructor(private sms: SmsConfig) {
+  constructor(sms: SmsConfig) {
+    this.sms = sms;
     this.base = `https://api.twilio.com/2010-04-01/Accounts/${sms.accountSid}/Messages.json`;
     this.auth = `Basic ${btoa(`${sms.accountSid}:${sms.authToken}`)}`;
   }
