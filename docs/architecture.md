@@ -1,6 +1,6 @@
 # Architecture
 
-What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-13.
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-18.
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
@@ -102,7 +102,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
-| Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps their conversation and memory in its own SQLite (see Proposed [0033](decisions/0033-texts-live-in-postgres.md)), runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps the agent's own state in its own SQLite (its texts are in Postgres, [0033](decisions/0033-texts-live-in-postgres.md)), runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md), [0033](decisions/0033-texts-live-in-postgres.md) |
 | Workflows | Temporal Cloud, with one worker task on ECS Fargate (`ca-central-1`); Worker Versioning with Auto-Upgrade, so a deploy promotes the new build and waiting workflows move to it | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
 | Shared database | RDS Postgres (`ca-central-1`) in a private subnet, reached from Cloudflare through Hyperdrive over Workers VPC: a Cloudflare Tunnel, with `cloudflared` as a second Fargate task | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
 
@@ -118,7 +118,7 @@ The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangl
 
 **Where data lives** ([0010](decisions/0010-storage-hybrid.md)).
 
-- **A member's Durable Object SQLite** holds only what their agent needs: their conversation, the agent's memory and their own words in full. Deleting a member deletes their object. Since M3 the texts themselves are in Postgres `messages`; Proposed [0033](decisions/0033-texts-live-in-postgres.md) would make that the rule.
+- **A member's Durable Object SQLite** holds only what their agent alone uses: the profile summary, the inbox that orders their texts into turns, and the token counts for the cost cap. Deleting a member deletes their object. Every text in and out is a row in Postgres `messages` ([0033](decisions/0033-texts-live-in-postgres.md)).
 - **Postgres** holds anything shared or queried across members. Matching reads a searchable summary of each member, never their conversation.
 - **Data residency:** Postgres, the workers and Temporal's workflow history are in Canada (`ca-central-1`). Member Durable Objects can't be pinned to Canada, so they use the `us` jurisdiction, and the privacy policy says so. BC PIPA has no rule against it and expects notice and reasonable security; only a lawyer's read before launch is open ([research 13](../research/13-open-questions-checked.md)).
 

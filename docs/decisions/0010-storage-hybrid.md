@@ -1,6 +1,6 @@
 # 0010 Storage: Durable Object SQLite per member, plus Postgres on RDS
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0033](0033-texts-live-in-postgres.md) (texts live in Postgres `messages`)
 - **Date:** 2026-11-09
 - **Decision:**
   - **A member's Durable Object SQLite** holds what only their agent needs: their conversation, the agent's memory and their own words in full.
@@ -27,7 +27,7 @@ Matching, the admin, the inbox and the came-back number all ask questions across
 
 ## Consequences
 
-- Two stores to keep in step. The people index in Postgres is written from the member's Durable Object when their preferences change. The conversation never goes to Postgres.
+- Two stores to keep in step. The people index in Postgres is written from the member's Durable Object when their preferences change. ~~The conversation never goes to Postgres.~~ Amended by [0033](0033-texts-live-in-postgres.md): every text is a row in Postgres `messages`.
 - Deleting a member means deleting their Durable Object and their Postgres rows.
 - Member Durable Objects are the only part of the stack outside Canada. Use the `us` jurisdiction, so the location is known and can be stated in the privacy policy, and add that to the privacy page. BC PIPA allows it (see Evidence); open only for a lawyer's read before launch. If that rules it out, private state moves into RDS ([research 03](../../research/03-data-residency.md) lists the options).
 - RDS needs backups, a maintenance window and a connection limit sized for Hyperdrive and the workers.

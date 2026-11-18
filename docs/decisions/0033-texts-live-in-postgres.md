@@ -1,6 +1,6 @@
 # 0033 Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-18)
 - **Date:** 2026-11-13
 - **Decision:** Every text to and from a member is a row in Postgres `messages`, and the agent reads its recent texts from there. A member's Durable Object keeps only what the agent alone uses: the profile summary, the inbox that orders their texts into turns, and the token counts for the cost cap. This amends [0010](0010-storage-hybrid.md), which put "their conversation" in the Durable Object and said "the conversation never goes to Postgres". The rest of 0010 stands.
 
