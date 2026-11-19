@@ -1,6 +1,6 @@
 # 0003 Canada first, one city, built for many
 
-- **Status:** Accepted
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (infrastructure in `us-west-2`; members are still in Canada)
 - **Date:** 2026-11-09
 - **Decision:** v1 runs in Canada only, starting in one city (Vancouver). More cities come next, then the US and the rest of North America. The data model assumes many cities from the start: every person and plan has a city and a time zone, and nothing is hard-coded to one city. The code switches on only what v1 needs.
 
@@ -22,5 +22,5 @@ Country decides the texting rules, the privacy law and where data lives. City co
 ## Consequences
 
 - One set of texting rules (Canadian carriers) and privacy rules for v1.
-- Infrastructure lives in Canada where possible (`ca-central-1`, see [0009](0009-temporal-cloud-and-fargate.md) and [0010](0010-storage-hybrid.md)).
+- Infrastructure lives in Canada where possible (`ca-central-1`; since [0034](0034-aws-region-us-west-2.md) it is `us-west-2`, Oregon, see [0009](0009-temporal-cloud-and-fargate.md) and [0010](0010-storage-hybrid.md)).
 - The MVP's city matching ("Vancouver" matches "vancouver, BC") stays, and gets replaced by a proper city id when a second city opens.

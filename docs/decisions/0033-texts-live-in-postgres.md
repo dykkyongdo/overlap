@@ -1,6 +1,6 @@
 # 0033 Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state
 
-- **Status:** Accepted (2026-11-18)
+- **Status:** Accepted (2026-11-18); region amended by [0034](0034-aws-region-us-west-2.md) (Postgres is in `us-west-2`)
 - **Date:** 2026-11-13
 - **Decision:** Every text to and from a member is a row in Postgres `messages`, and the agent reads its recent texts from there. A member's Durable Object keeps only what the agent alone uses: the profile summary, the inbox that orders their texts into turns, and the token counts for the cost cap. This amends [0010](0010-storage-hybrid.md), which put "their conversation" in the Durable Object and said "the conversation never goes to Postgres". The rest of 0010 stands.
 
@@ -19,7 +19,7 @@ The conversation already has two writers that aren't the agent: the webhook save
 - The webhook saves inbound texts with their bodies in `messages` (`packages/agent/src/db.ts`, `saveInbound`), since M3. [V]
 - The workflows save outbound texts in `messages` with an idempotency key (`packages/workers/src/activities.ts`), since M2. [V]
 - The agent reads its last 10 texts from `messages`, leaving out held replies and this turn's own texts (`recentMessages` in `packages/agent/src/db.ts`), since M4 ([design 0001](../design/0001-ask-get-a-pass-go.md), section 6). [V]
-- Postgres is in `ca-central-1` and the Durable Objects are in the `us` jurisdiction (0010), so this keeps more of a member's words in Canada, not fewer. [I]
+- Postgres is in `ca-central-1` and the Durable Objects are in the `us` jurisdiction (0010), so this keeps more of a member's words in Canada, not fewer. [I] Since [0034](0034-aws-region-us-west-2.md) Postgres is in `us-west-2` too, so this reason no longer holds; the others do.
 
 ## Consequences
 

@@ -1,9 +1,9 @@
 # 0014 Infrastructure as code: Terraform
 
-- **Status:** Accepted
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
 - **Amended:** 2026-11-13, with the owner, before M6: who owns the Worker and its Durable Objects ([research 17](../../research/17-deploying-slice-1.md), section 3).
-- **Decision:** All infrastructure on AWS, Cloudflare and Temporal Cloud is Terraform in `infra/`. State is in an S3 bucket in `ca-central-1`, created once by hand from `infra/bootstrap/`. `infra-plan.yml` posts `terraform plan` on PRs; a person runs `apply` ([0013](0013-ci-cd-workflows.md)).
+- **Decision:** All infrastructure on AWS, Cloudflare and Temporal Cloud is Terraform in `infra/`. State is in an S3 bucket in `us-west-2` (was `ca-central-1`, [0034](0034-aws-region-us-west-2.md)), created once by hand from `infra/bootstrap/`. `infra-plan.yml` posts `terraform plan` on PRs; a person runs `apply` ([0013](0013-ci-cd-workflows.md)).
 
 ## Why it matters
 

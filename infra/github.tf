@@ -60,7 +60,10 @@ resource "aws_iam_role_policy" "deploy" {
         Resource  = "*"
         Condition = { ArnEquals = { "ecs:cluster" = aws_ecs_cluster.main.arn } }
       },
-      { Effect = "Allow", Action = "iam:PassRole", Resource = aws_iam_role.execution.arn },
+      {
+        Effect    = "Allow", Action = "iam:PassRole", Resource = aws_iam_role.execution.arn
+        Condition = { StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" } }
+      },
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.worker.arn },
       { Effect = "Allow", Action = "logs:GetLogEvents", Resource = "${aws_cloudwatch_log_group.migrate.arn}:*" },
     ]

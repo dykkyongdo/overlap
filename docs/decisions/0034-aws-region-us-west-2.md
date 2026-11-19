@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-19, with the owner, during M6 iteration 4
-- **Decision:** Run the AWS stack (RDS Postgres, the Fargate worker, ECR, Secrets Manager, the Terraform state bucket) and the Temporal Cloud namespace in **`us-west-2` (Oregon)**. This replaces the `ca-central-1` region in [0009](0009-temporal-cloud-and-fargate.md) and [0010](0010-storage-hybrid.md); the rest of both decisions stands. It reverses neither [0003](0003-canada-first.md) (members are still in Canada) nor [0023](0023-texting-in-canada.md).
+- **Decision:** Run the AWS stack (RDS Postgres, the Fargate worker, ECR, Secrets Manager, the Terraform state bucket) and the Temporal Cloud namespace in **`us-west-2` (Oregon)**. This replaces the `ca-central-1` region in [0009](0009-temporal-cloud-and-fargate.md), [0010](0010-storage-hybrid.md), [0013](0013-ci-cd-workflows.md), [0014](0014-terraform.md) and [0015](0015-environments.md), and the region in [0003](0003-canada-first.md)'s consequences; the rest of each stands. [0033](0033-texts-live-in-postgres.md) loses one of its reasons (Postgres no longer keeps words in Canada). It reverses neither [0003](0003-canada-first.md) (members are still in Canada) nor [0023](0023-texting-in-canada.md).
 
 ## Why it matters
 

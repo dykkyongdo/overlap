@@ -365,7 +365,20 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 | M3 | First a spike: start and signal a workflow over Temporal's HTTP API from a local Worker, then against a Temporal Cloud namespace (section 9). Then the agent Worker: Twilio signature check, `/twilio/inbound`, `MemberAgent` with the fast path that signals the workflow | Durable Objects (addressing, ordering, SQLite), Workers talking to Temporal's HTTP API | A fake inbound "yep" moves a local workflow forward |
 | M4 | Claude's tool loop in `MemberAgent`: nine tools, server checks, the two memory layers | Tool use, strict schemas, prompt caching, the server as the rule-keeper, memory design | "anyone for a run thu?" ends with a `suggested` pass and a reply; with no fitting plan, an open request and a "nothing yet" reply |
 | M5 | The approval endpoint (`POST /admin/passes/:id/approve`, and `/reject` for the workflow's reject signal, an admin token) and a script that plays Sam end to end locally | The whole loop locally; dry-run texts | The story in section 1 plays out locally, with texts in `messages` |
-| M6 | Terraform (state bucket, VPC, RDS, ECR, ECS, IAM, secrets, Temporal namespace, the Cloudflare Tunnel and its `cloudflared` task, the Workers VPC Service, Hyperdrive); the Worker and its Durable Objects from `wrangler deploy` (item 16); `deploy.yml`, `workers-deploy.yml`, `infra/deploy-runbook.md`, a Twilio number | IaC, OIDC, Fargate, Hyperdrive, Worker Versioning and promotion | One real text from your phone runs the story in production |
+| M6 | Terraform in `us-west-2` ([0034](../decisions/0034-aws-region-us-west-2.md)) (state bucket, VPC, RDS, ECR, ECS, IAM, secrets, Temporal namespace, the Cloudflare Tunnel and its `cloudflared` task, the Workers VPC Service, Hyperdrive); the Worker and its Durable Objects from `wrangler deploy` (item 16); `deploy.yml`, `workers-deploy.yml`, `infra/deploy-runbook.md`, a Twilio number | IaC, OIDC, Fargate, Hyperdrive, Worker Versioning and promotion | One real text from your phone runs the story in production |
+
+**M6 in iterations** (with the owner, 2026-11-13; each is one pull request):
+
+1. Check the facts at the source ([research 17](../../research/17-deploying-slice-1.md)) and apply for the toll-free number. Done.
+2. Real sending, still local: claim-then-send, `SEND_MODE` and `SEND_ONLY_TO` (section 5, item 17). Done.
+3. The worker as an ARM64 container, on Temporal Cloud by API key, in a Worker Deployment; a migrations command. Done.
+4. Terraform for AWS: the state bucket, VPC, RDS, Secrets Manager, ECR, ECS (the worker at count 0 on a placeholder image until iteration 6's first push), the migrations task, logs, the GitHub OIDC role. Applied 2026-11-19.
+5. Terraform for Cloudflare and Temporal Cloud (the tunnel and `cloudflared`, Hyperdrive, the namespace in `aws-us-west-2`); the Worker's production config.
+6. The workflows: `infra-plan.yml`, `workers-deploy.yml`, `deploy.yml`. From here, merging to `main` deploys production.
+7. `infra/deploy-runbook.md` and the done-when run.
+8. The docs and the `v0.1.0` tag.
+
+Left out of M6 on purpose: members other than the owner (`SEND_ONLY_TO` holds one number until [0018](../decisions/0018-safety-before-launch.md)), staging ([0015](../decisions/0015-environments.md)), a second worker task, Multi-AZ RDS, and alarms beyond logs.
 
 **Ships as v0.1.0** once M6 works end to end.
 
