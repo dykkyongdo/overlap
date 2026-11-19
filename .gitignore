@@ -64,3 +64,10 @@ Thumbs.db
 
 # /cr: the review it posts with gh api (see .claude/skills/cr/SKILL.md)
 cr-review.json
+
+# terraform: provider downloads, local state (only infra/bootstrap keeps one), saved plans.
+# .terraform.lock.hcl is committed (decision 0014).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan

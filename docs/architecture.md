@@ -78,7 +78,7 @@ flowchart LR
     mdo["Member Durable Object<br/>one per person: agent,<br/>ordered texts, SQLite"]
     hyper["Hyperdrive"]
   end
-  subgraph aws["AWS ca-central-1"]
+  subgraph aws["AWS us-west-2"]
     workers["Temporal workers<br/>ECS Fargate"]
     rds[("RDS Postgres<br/>shared records")]
   end
@@ -103,8 +103,8 @@ flowchart LR
 | Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps the agent's own state in its own SQLite (its texts are in Postgres, [0033](decisions/0033-texts-live-in-postgres.md)), runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md), [0033](decisions/0033-texts-live-in-postgres.md) |
-| Workflows | Temporal Cloud, with one worker task on ECS Fargate (`ca-central-1`): an ARM64 image (`packages/workers/Dockerfile`) that connects with an API key over TLS and also runs the migrations as a one-off task ([0017](decisions/0017-migrations-dbmate.md)); Worker Versioning with Auto-Upgrade, so a deploy promotes the new build and waiting workflows move to it | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
-| Shared database | RDS Postgres (`ca-central-1`) in a private subnet, reached from Cloudflare through Hyperdrive over Workers VPC: a Cloudflare Tunnel, with `cloudflared` as a second Fargate task | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
+| Workflows | Temporal Cloud, with one worker task on ECS Fargate (`us-west-2`, [0034](decisions/0034-aws-region-us-west-2.md)): an ARM64 image (`packages/workers/Dockerfile`) that connects with an API key over TLS and also runs the migrations as a one-off task ([0017](decisions/0017-migrations-dbmate.md)); Worker Versioning with Auto-Upgrade, so a deploy promotes the new build and waiting workflows move to it | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
+| Shared database | RDS Postgres (`us-west-2`) in a private subnet, reached from Cloudflare through Hyperdrive over Workers VPC: a Cloudflare Tunnel, with `cloudflared` as a second Fargate task | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |
 
 The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangler dev` runs them locally, and `wrangler deploy` runs only from `deploy.yml` ([0013](decisions/0013-ci-cd-workflows.md), [0015](decisions/0015-environments.md)).
 
@@ -120,7 +120,7 @@ The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangl
 
 - **A member's Durable Object SQLite** holds only what their agent alone uses: the profile summary, the inbox that orders their texts into turns, and the token counts for the cost cap. Deleting a member deletes their object. Every text in and out is a row in Postgres `messages` ([0033](decisions/0033-texts-live-in-postgres.md)).
 - **Postgres** holds anything shared or queried across members. Matching reads a searchable summary of each member, never their conversation.
-- **Data residency:** Postgres, the workers and Temporal's workflow history are in Canada (`ca-central-1`). Member Durable Objects can't be pinned to Canada, so they use the `us` jurisdiction, and the privacy policy says so. BC PIPA has no rule against it and expects notice and reasonable security; only a lawyer's read before launch is open ([research 13](../research/13-open-questions-checked.md)).
+- **Data residency:** everything is in the US: Postgres, the workers and Temporal's workflow history in Oregon (`us-west-2`, [0034](decisions/0034-aws-region-us-west-2.md)), and member Durable Objects in the `us` jurisdiction. The privacy policy says so. BC PIPA has no rule against it and expects notice and reasonable security; only a lawyer's read before launch is open ([research 13](../research/13-open-questions-checked.md)).
 
 ## 4. Repo and docs
 
@@ -135,7 +135,7 @@ The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangl
 | Topic | How | Decision |
 | --- | --- | --- |
 | CI/CD | Checks on every PR; `deploy.yml` (migrations, then Cloudflare), `preview.yml` (web only), `workers-deploy.yml` (Fargate + Temporal promotion), `infra-plan.yml` | [0013](decisions/0013-ci-cd-workflows.md) |
-| Infrastructure as code | Terraform for AWS, Cloudflare (the tunnel, the VPC Service, Hyperdrive) and Temporal Cloud; state in S3 (`ca-central-1`); applied by a person. The Worker and its Durable Objects come from `wrangler deploy` | [0014](decisions/0014-terraform.md) |
+| Infrastructure as code | Terraform for AWS, Cloudflare (the tunnel, the VPC Service, Hyperdrive) and Temporal Cloud; state in S3 (`us-west-2`); applied by a person. The Worker and its Durable Objects come from `wrangler deploy` | [0014](decisions/0014-terraform.md) |
 | Environments | Local, web previews, prod. Staging when there are users | [0015](decisions/0015-environments.md) |
 | Secrets | AWS Secrets Manager is the source of truth; Cloudflare secrets are set from it | [0015](decisions/0015-environments.md) |
 | Migrations | Numbered plain SQL with dbmate, run as a one-off ECS task before each rollout | [0017](decisions/0017-migrations-dbmate.md) |

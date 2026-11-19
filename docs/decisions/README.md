@@ -14,8 +14,8 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0006](0006-one-pass-for-everything.md) | One pass for everything | Accepted | 2026-11-09 |
 | [0007](0007-agent-claude-with-tools.md) | The agent: Claude with tools, the server checks every call | Accepted | 2026-11-09 |
 | [0008](0008-platform-cloudflare-and-temporal.md) | Platform: Cloudflare and Temporal | Accepted | 2026-11-09 |
-| [0009](0009-temporal-cloud-and-fargate.md) | Temporal Cloud, with workers on ECS Fargate in Canada | Accepted | 2026-11-09 |
-| [0010](0010-storage-hybrid.md) | Storage: Durable Object SQLite per member, plus Postgres on RDS | Accepted | 2026-11-09 |
+| [0009](0009-temporal-cloud-and-fargate.md) | Temporal Cloud, with workers on ECS Fargate in Canada | Accepted; region amended by 0034 | 2026-11-09 |
+| [0010](0010-storage-hybrid.md) | Storage: Durable Object SQLite per member, plus Postgres on RDS | Accepted; region amended by 0034 | 2026-11-09 |
 | [0011](0011-repo-layout.md) | Repo layout | Accepted | 2026-11-09 |
 | [0012](0012-how-we-track-work.md) | How decisions, designs, incidents, research and changes are tracked | Accepted | 2026-11-09 |
 | [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Accepted | 2026-11-09 |
@@ -39,6 +39,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0031](0031-pass-rules-tap-ignored-counts-english.md) | Passes: a tap counts, three ignored passes pause, a count may be shown, and v1 is English only | Accepted | 2026-11-11 |
 | [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Proposed | 2026-11-12 |
 | [0033](0033-texts-live-in-postgres.md) | Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state (amends 0010) | Accepted | 2026-11-13 |
+| [0034](0034-aws-region-us-west-2.md) | AWS and Temporal Cloud in us-west-2 (Oregon), not Canada (amends 0009, 0010) | Accepted | 2026-11-19 |
 
 ## Earlier decisions (MVP)
 

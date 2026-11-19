@@ -1,6 +1,6 @@
 # 0010 Storage: Durable Object SQLite per member, plus Postgres on RDS
 
-- **Status:** Accepted; amended by [0033](0033-texts-live-in-postgres.md) (texts live in Postgres `messages`)
+- **Status:** Accepted; amended by [0033](0033-texts-live-in-postgres.md) (texts live in Postgres `messages`); region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
 - **Decision:**
   - **A member's Durable Object SQLite** holds what only their agent needs: their conversation, the agent's memory and their own words in full.
