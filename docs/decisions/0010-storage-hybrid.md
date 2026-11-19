@@ -1,7 +1,8 @@
 # 0010 Storage: Durable Object SQLite per member, plus Postgres on RDS
 
-- **Status:** Accepted; amended by [0033](0033-texts-live-in-postgres.md) (texts live in Postgres `messages`)
+- **Status:** Accepted; amended by [0033](0033-texts-live-in-postgres.md) (texts live in Postgres `messages`); region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
+- **Amended 2026-11-19 by [0034](0034-aws-region-us-west-2.md):** read every `ca-central-1` below as `us-west-2` (Oregon), and "in Canada" as "in the US". The rest stands.
 - **Decision:**
   - **A member's Durable Object SQLite** holds what only their agent needs: their conversation, the agent's memory and their own words in full.
   - **Postgres on AWS RDS** in `ca-central-1` is the shared system of record: the people index (a searchable summary of each member), plans, groups, passes, intros, blocks, reports and metrics. Cloudflare reaches it through Hyperdrive, and Temporal workers connect directly.

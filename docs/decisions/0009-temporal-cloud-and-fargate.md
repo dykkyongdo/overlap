@@ -1,8 +1,9 @@
-# 0009 Temporal Cloud, with workers on ECS Fargate in Canada
+# 0009 Temporal Cloud, with workers on ECS Fargate
 
-- **Status:** Accepted
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
 - **Amended:** 2026-11-13, with the owner, before M6: the Worker Versioning bullet ([research 17](../../research/17-deploying-slice-1.md), section 2).
+- **Amended 2026-11-19 by [0034](0034-aws-region-us-west-2.md):** read every `ca-central-1` below as `us-west-2` (Oregon), and "in Canada" as "in the US". The rest stands.
 - **Decision:** Use hosted **Temporal Cloud** (Pay-As-You-Go, namespace in `ca-central-1`). Run our Temporal workers as always-on containers on **AWS ECS Fargate** in `ca-central-1` (Montreal), next to the database ([0010](0010-storage-hybrid.md)).
 
 ## Why it matters

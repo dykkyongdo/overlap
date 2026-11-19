@@ -1,6 +1,6 @@
 # 0013 CI/CD: GitHub Actions workflows
 
-- **Status:** Accepted
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
 - **Decision:** Five GitHub Actions workflows, following the patterns in [research 01](../../research/01-deploy-pipeline.md):
 
@@ -9,7 +9,7 @@
 | `ci.yml` (exists, extend it) | Every PR and push to `main` | Lint, type check, test and build each package. **A required check** on `main` through branch protection |
 | `deploy.yml` | Push to `main` | Runs migrations against RDS, then `wrangler deploy` for the Cloudflare Workers in binding order: member agent (Durable Objects) and webhook first, web last. One at a time, never cancelled |
 | `preview.yml` | Push to `preview/<name>` | `wrangler versions upload --preview-alias` for the web Worker only, behind Cloudflare Access, with the URL in the run summary |
-| `workers-deploy.yml` | Push to `main` touching `packages/workers/**` or shared packages | Builds an ARM64 image tagged with the commit SHA, pushes to ECR, rolls ECS in `ca-central-1`, checks the rollout `COMPLETED`, and promotes the build in Temporal |
+| `workers-deploy.yml` | Push to `main` touching `packages/workers/**` or shared packages | Builds an ARM64 image tagged with the commit SHA, pushes to ECR, rolls ECS in `us-west-2`, checks the rollout `COMPLETED`, and promotes the build in Temporal |
 | `infra-plan.yml` | PR touching `infra/**` | `terraform plan`, posted to the PR. Read-only. **Apply stays manual** |
 
 ## Why it matters

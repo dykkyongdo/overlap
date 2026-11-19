@@ -10,7 +10,7 @@
 - **Worker Versioning doesn't keep deploys from changing code under a pass that waits for weeks,** unless every old version keeps running until its last workflow ends [V for Temporal's behaviour, I for what it means for a pass]. [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md) assumed it would. This is the one finding that needs the owner before M6's container work.
 - **The Worker and its Durable Object are best owned by `wrangler deploy`, not Terraform** [I]; [0014](../docs/decisions/0014-terraform.md) lists "Durable Object namespaces" under Terraform.
 - **Toll-free verification needs a business website, a publicly hosted image of the opt-in, and a business registration number unless the applicant is a sole proprietor** [V]. Twilio says it reviews within three business days [V], faster than the 2 to 3 weeks in note 06 [S].
-- **Temporal Cloud has `aws-ca-central-1`** [V], and its Terraform provider can own the namespace with API-key auth [V].
+- **Temporal Cloud has `aws-ca-central-1`** [V] (superseded: the namespace goes in `aws-us-west-2`, [0034](../docs/decisions/0034-aws-region-us-west-2.md)), and its Terraform provider can own the namespace with API-key auth [V].
 
 ## 1. Hyperdrive to a private database
 
@@ -49,7 +49,7 @@ What it means for overlap [I]:
 
 ## 3. Terraform's reach on each platform
 
-- **Temporal Cloud:** `temporalcloud_namespace` takes `name`, `regions` (`["aws-ca-central-1"]`), `retention_days`, and `api_key_auth = true` [V] ([provider docs](https://github.com/temporalio/terraform-provider-temporalcloud/blob/main/docs/resources/namespace.md)). `aws-ca-central-1` is a Temporal Cloud region [V] ([regions](https://docs.temporal.io/cloud/regions)). The HTTP API was tried from a laptop against `us-west-2` only ([note 13](13-open-questions-checked.md)); `ca-central-1`'s regional host is assumed to answer the same way [?].
+- **Temporal Cloud:** `temporalcloud_namespace` takes `name`, `regions` (`["aws-ca-central-1"]`; `["aws-us-west-2"]` since [0034](../docs/decisions/0034-aws-region-us-west-2.md)), `retention_days`, and `api_key_auth = true` [V] ([provider docs](https://github.com/temporalio/terraform-provider-temporalcloud/blob/main/docs/resources/namespace.md)). `aws-ca-central-1` is a Temporal Cloud region [V] ([regions](https://docs.temporal.io/cloud/regions)). The HTTP API was tried from a laptop against `us-west-2` only ([note 13](13-open-questions-checked.md)); `ca-central-1`'s regional host is assumed to answer the same way [?].
 - **Cloudflare:** Hyperdrive and VPC Services have Terraform resources (section 1). The Worker and its Durable Object classes are made by `wrangler deploy` from `wrangler.jsonc`, migrations included [I]. Owning the same Worker from Terraform as well would have two tools write it, the split that [0014](../docs/decisions/0014-terraform.md) forbids for the ECS image. So: Terraform owns the tunnel, the VPC Service and Hyperdrive; `deploy.yml` owns the Worker, its Durable Objects and its secrets [I].
 - **AWS:** nothing new beyond [note 01](01-deploy-pipeline.md); the provider pins and lock file are settled in [0014](../docs/decisions/0014-terraform.md).
 

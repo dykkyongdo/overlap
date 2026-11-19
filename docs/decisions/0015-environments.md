@@ -1,11 +1,11 @@
 # 0015 Environments: local, previews and prod
 
-- **Status:** Accepted
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
 - **Decision:** Three places code runs:
   - **Local:** Wrangler for the Workers and Durable Objects, the Temporal dev server, and local Postgres.
   - **Previews:** the web Worker only, per `preview/<name>` branch, behind Cloudflare Access ([0013](0013-ci-cd-workflows.md)).
-  - **Prod:** one per platform (Cloudflare account, AWS `ca-central-1`, one Temporal Cloud namespace).
+  - **Prod:** one per platform (Cloudflare account, AWS `us-west-2` (was `ca-central-1`, [0034](0034-aws-region-us-west-2.md)), one Temporal Cloud namespace).
 
   A staging environment comes when there are users to protect.
 
