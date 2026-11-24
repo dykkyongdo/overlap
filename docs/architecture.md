@@ -1,6 +1,6 @@
 # Architecture
 
-What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-19.
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-23.
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
@@ -135,7 +135,7 @@ The Workers and Durable Objects are run with Wrangler, Cloudflare's CLI: `wrangl
 | Topic | How | Decision |
 | --- | --- | --- |
 | CI/CD | Checks on every PR; `deploy.yml` (migrations, then Cloudflare), `preview.yml` (web only), `workers-deploy.yml` (Fargate + Temporal promotion), `infra-plan.yml` | [0013](decisions/0013-ci-cd-workflows.md) |
-| Infrastructure as code | Terraform for AWS, Cloudflare (the tunnel, the VPC Service, Hyperdrive) and Temporal Cloud; state in S3 (`us-west-2`); applied by a person. The Worker and its Durable Objects come from `wrangler deploy` | [0014](decisions/0014-terraform.md) |
+| Infrastructure as code | Terraform for AWS, Cloudflare (the tunnel, the VPC Service) and Temporal Cloud; Hyperdrive made once with `wrangler hyperdrive create`, so its password stays out of state; state in S3 (`us-west-2`); applied by a person. The Worker and its Durable Objects come from `wrangler deploy` | [0014](decisions/0014-terraform.md) |
 | Environments | Local, web previews, prod. Staging when there are users | [0015](decisions/0015-environments.md) |
 | Secrets | AWS Secrets Manager is the source of truth; Cloudflare secrets are set from it | [0015](decisions/0015-environments.md) |
 | Migrations | Numbered plain SQL with dbmate, run as a one-off ECS task before each rollout | [0017](decisions/0017-migrations-dbmate.md) |
