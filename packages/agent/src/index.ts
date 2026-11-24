@@ -173,10 +173,6 @@ export class MemberAgent extends DurableObject<Env> {
   }
 }
 
-/**
- * The member's object, one per person id, in the US jurisdiction (decision 0010). Empty
- * MEMBER_AGENT_JURISDICTION is for wrangler dev only: workerd has no jurisdictions.
- */
 /** Postgres: through Hyperdrive in production, DATABASE_URL (docker compose) locally. */
 function connect(env: Env): postgres.Sql {
   // Hyperdrive pools; postgres.js takes at most 5 per request there (research 17, section 1).
@@ -185,6 +181,10 @@ function connect(env: Env): postgres.Sql {
   return postgres(env.DATABASE_URL);
 }
 
+/**
+ * The member's object, one per person id, in the US jurisdiction (decision 0010). Empty
+ * MEMBER_AGENT_JURISDICTION is for wrangler dev only: workerd has no jurisdictions.
+ */
 function memberAgent(env: Env, personId: string) {
   const j = env.MEMBER_AGENT_JURISDICTION as DurableObjectJurisdiction | "";
   return (j ? env.MEMBER_AGENT.jurisdiction(j) : env.MEMBER_AGENT).getByName(personId);
