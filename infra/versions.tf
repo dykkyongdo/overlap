@@ -23,6 +23,9 @@ terraform {
 
 provider "aws" {
   region = "us-west-2" # Oregon (decision 0034)
+  # overlap's account. Credentials for any other account in the organization fail here instead of
+  # building a second stack there.
+  allowed_account_ids = ["703230062731"]
   default_tags { tags = { project = "overlap" } }
 }
 
