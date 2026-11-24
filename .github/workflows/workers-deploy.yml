@@ -66,6 +66,13 @@ jobs:
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
+      - name: ECR has this commit's image
+        if: steps.now.outputs.skip == 'false'
+        run: |
+          # deploy.yml builds it; it skips docs-only pushes, so a run by hand on such a commit has none.
+          aws ecr describe-images --repository-name overlap-workers --image-ids "imageTag=$SHA" >/dev/null ||
+            { echo "::error::No image for $SHA in ECR. Run Deploy for a commit that has one, or run this from it."; exit 1; }
+
       - name: The worker's secrets are set
         if: steps.now.outputs.skip == 'false'
         run: |
@@ -100,9 +107,14 @@ jobs:
       - name: Install the Temporal CLI
         if: steps.now.outputs.skip == 'false' && steps.now.outputs.count != '0'
         run: |
-          curl -fsSL https://github.com/temporalio/cli/releases/download/v1.10.1/temporal_cli_1.10.1_linux_amd64.tar.gz |
-            tar -xz -C /usr/local/bin temporal
-          temporal --version
+          # Pinned, and checked against the release's checksums.txt: this job holds the deploy role
+          # and Temporal's key.
+          tarball=temporal_cli_1.10.1_linux_amd64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" "https://github.com/temporalio/cli/releases/download/v1.10.1/$tarball"
+          echo "4c1500e2ce2d4de136e5fe8852d9b7f82eb62f19b6b383b3e0c040519a9d20b1  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/bin" temporal
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/temporal" --version
 
       - name: Promote the build in Temporal
         if: steps.now.outputs.skip == 'false' && steps.now.outputs.count != '0'

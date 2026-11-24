@@ -1,5 +1,6 @@
 # Posts `terraform plan` on pull requests that touch infra/ (decisions 0013, 0014). Deploys
-# nothing and never applies: a person applies from their terminal (infra/deploy-runbook.md).
+# nothing and never applies: a person applies from their terminal (infra/deploy-runbook.md, "A terminal that runs Terraform").
+# Its settings are listed in the runbook's "GitHub settings".
 # Its AWS role can only read the state, so the plan runs without refresh: it shows what this
 # change would do to what Terraform last applied, not drift made by hand since.
 name: Infra plan
@@ -68,7 +69,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.number }}
         run: |
+          marker="<!-- infra-plan -->" # finds this workflow's comment, not CR's, which posts as the same bot
           {
+            echo "$marker"
             echo "### terraform plan (no refresh) for ${GITHUB_SHA::7}"
             echo '```'
             grep -E '^(Plan:|No changes)' plan.txt || echo "Plan failed: see the run log."
@@ -81,4 +84,10 @@ jobs:
             echo '</details>'
           } > comment.md
           cat comment.md >> "$GITHUB_STEP_SUMMARY"
-          gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md
+          id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | tail -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md >/dev/null
+          else
+            gh pr comment "$PR" --body-file comment.md
+          fi

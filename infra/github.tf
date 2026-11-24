@@ -19,7 +19,7 @@ resource "aws_iam_role" "deploy" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:ref:refs/heads/main"
+          "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject}:ref:refs/heads/main"
         }
       }
     }]
@@ -70,8 +70,12 @@ resource "aws_iam_role_policy" "deploy" {
   })
 }
 
-# infra-plan.yml: `terraform plan -refresh=false -lock=false` on pull requests. It reads the state
-# and nothing else in AWS, so a pull request's code can't reach a secret or change anything.
+# infra-plan.yml: `terraform plan -refresh=false -lock=false` on pull requests. It can read the
+# state and nothing else in AWS, so it changes nothing. Anyone who can push a branch here can use
+# it, with whatever code their pull request runs: the state holds no secret (the passwords and
+# keys are write-only or set by hand, database.tf, cloudflare.tf, temporal.tf), but it does map
+# the whole stack. Fork pull requests get no OIDC token. Accepted in 0013 for a one-person repo;
+# gate the job behind an environment's approval once others can push.
 # ponytail: no refresh, so drift made outside Terraform doesn't show; a person's plan before each
 # apply refreshes.
 resource "aws_iam_role" "plan" {
@@ -85,7 +89,7 @@ resource "aws_iam_role" "plan" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:pull_request"
+          "token.actions.githubusercontent.com:sub" = "${var.github_oidc_subject}:pull_request"
         }
       }
     }]
