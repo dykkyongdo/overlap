@@ -46,3 +46,17 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 - `deploy.yml`: `AWS_DEPLOY_ROLE_ARN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set; `wrangler.jsonc` has no placeholder Hyperdrive id; the Worker's secrets `TWILIO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ADMIN_TOKEN` and `TEMPORAL_API_KEY` exist in `--env production`.
 - `workers-deploy.yml`: ECR has the commit's image; `overlap/worker` has all five keys (`TEMPORAL_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID`, `SEND_ONLY_TO`).
 - With `worker_count = 0`, `workers-deploy.yml` rolls the service but promotes nothing. After raising it, run **Workers deploy** by hand to promote.
+
+## When it fails
+
+What went wrong while setting up M6, and the fix for each.
+
+| What you see | Why | Fix |
+| --- | --- | --- |
+| State lock `403`, or an account other than 703230062731 | The terminal is using the `mgmt` account | The first line of the terminal routine; check `get-caller-identity` |
+| `failed to load assume role ... profile mgmt` | Terraform can't read `aws login` sessions | `aws configure export-credentials` (the terminal routine), and `unset AWS_PROFILE` |
+| `aws iam get-role` says `NoSuchEntity` for a role Terraform has | The same thing: the terminal is in another account | Run the terminal routine in that terminal |
+| Cloudflare `9106` (missing headers), or Temporal `either APIKey or APIKeyReader must be provided` | `CLOUDFLARE_API_TOKEN` or `TEMPORAL_CLOUD_API_KEY` is empty in this terminal | The two `export` lines; the `echo` line must print lengths above 0 |
+| Temporal `Jwt is not in the form of Header.Payload.Signature` | The Keychain holds a cut-off key, or hex (`security -w` prints hex when the value had whitespace) | Save it again with the two lines under "Saving a key in the Keychain"; it needs 2 dots |
+| `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity` | The role's trust doesn't match the token's `sub`. This repository uses GitHub's immutable subject, `repo:dykkyongdo@125712030/overlap@1451796048:...`, not `repo:dykkyongdo/overlap:...`; Terraform's `github_oidc_subject` holds it | Check `gh api repos/dykkyongdo/overlap/actions/oidc/customization/sub` against the variable; `plan` and `apply` after changing it. A push alone changes nothing in AWS |
+| A workflow fails with a value that looks like `<...>` | A variable was set to placeholder text | `gh variable list`, then `gh variable set NAME --body <the real value>` |
