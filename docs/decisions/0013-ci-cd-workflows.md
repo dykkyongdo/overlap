@@ -1,6 +1,6 @@
 # 0013 CI/CD: GitHub Actions workflows
 
-- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
+- **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`); triggers and the plan role amended 2026-11-24 in M6 iteration 6 (Amended in M6, below)
 - **Date:** 2026-11-09
 - **Decision:** Five GitHub Actions workflows, following the patterns in [research 01](../../research/01-deploy-pipeline.md):
 
@@ -46,3 +46,10 @@ Settled in the infra round:
 - Packages: `web`, `agent`, `workers` and `shared` ([0016](0016-packages-split.md)). The member Durable Objects live in `agent`, so the web Worker can have previews.
 
 Until the new stack exists, `ci.yml` keeps checking `packages/app`, and the Vercel MVP keeps Vercel's own deploys.
+
+## Amended in M6 (2026-11-24, iteration 6)
+
+- **The image is built in `deploy.yml`, not `workers-deploy.yml`.** `deploy.yml` builds the worker image once per commit (ARM64, `BUILD_ID` = the commit), runs the migrations from that same image as a one-off task, then runs `wrangler deploy`. So the migrations always run before code that needs them, and from the commit being deployed.
+- **`workers-deploy.yml` runs after `deploy.yml` succeeds** (`workflow_run`), not on its own push trigger. It skips when nothing the worker is built from changed since the image running now; by hand it always runs. Docs-only pushes start neither workflow.
+- **`infra-plan.yml` has its own AWS role, scoped to this repo's pull requests,** the one exception to "a role scoped to this repo on `main`". It can only read the Terraform state, so plans run without refresh. Anyone who can push a branch can read the state through it; the state holds no secret, since passwords and keys are write-only or set by hand. Accepted for a one-person repo; put the job behind an environment's approval once others can push.
+- **Each deploy job checks its settings and secrets first** (repository variables, the Worker's and the worker's secrets, no placeholder Hyperdrive id) and stops with the missing names before changing anything. The settings are listed in `infra/deploy-runbook.md`.
