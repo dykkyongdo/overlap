@@ -178,7 +178,7 @@ In the Messaging Service, Integration: "Send a webhook", `https://overlap-agent.
 
 ### 9. Seed yourself and a plan
 
-`infra/prod-sql.sh` runs one statement in production as a one-off task (about a minute each). Your number goes into the task's description, in your own AWS account; no row is printed.
+`infra/prod-sql.sh` runs one statement in production as a one-off task (about a minute each). Your number goes into the task's description and CloudTrail, in your own AWS account; no row is printed. That is the one exception to the script's "never a phone number": it is your own, and nothing else in M6 can add a person. Double any apostrophe in your first name (`'D''Arcy'`), or the statement fails.
 
 ```
 infra/prod-sql.sh "insert into people (phone, first_name, city, timezone, about) values ('$(k overlap-my-phone)', '<your first name>', 'Vancouver', 'America/Vancouver', 'Wants an easy evening run crew. New to Vancouver.')"
@@ -206,6 +206,7 @@ Between 9 am and 9 pm Vancouver time; it takes two days.
 
 - `infra/prod-sql.sh "select direction, kind, status, provider_sid is not null as has_sid, created_at from messages order by created_at"`: every outbound row is `sent` with a sid.
 - Temporal Cloud, namespace `overlap.k0v4f`: the workflow `pass-<the id>` is Completed, and its history spans the deploy in step 4.
+- The workflow moved to step 4's build: passes are Auto-Upgrade (decision 0009), not pinned, so after that deploy the Worker Deployment `overlap-workers` shows step 4's commit as Current, and the workflow's page shows that commit as its deployment version [?] (the exact label wasn't checked). The follow-up in step 5 arriving is the proof that the new build picked it up.
 - No text's words in the logs: `aws logs tail /overlap/worker --since 3d` and `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler tail --env production` during a turn show ids, tools and token counts only.
 
 ## Is the worker up?
@@ -228,6 +229,7 @@ What went wrong while setting up M6, and the fix for each.
 | Temporal `Jwt is not in the form of Header.Payload.Signature` | The Keychain holds a cut-off key, or hex (`security -w` prints hex when the value had whitespace) | Save it again with the two lines under "Saving a key in the Keychain"; it needs 2 dots |
 | `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity` | The role's trust doesn't match the token's `sub`. This repository uses GitHub's immutable subject, `repo:dykkyongdo@125712030/overlap@1451796048:...`, not `repo:dykkyongdo/overlap:...`; Terraform's `github_oidc_subject` holds it | Check `gh api repos/dykkyongdo/overlap/actions/oidc/customization/sub` against the variable; `plan` and `apply` after changing it. A push alone changes nothing in AWS |
 | `wrangler hyperdrive create` can't reach the database | The tunnel isn't healthy, or the database's security group doesn't let the tunnel's in | Step 1's check; `aws logs tail /overlap/tunnel --since 10m` |
+| `prod-sql.sh` says `overlap-migrate has the placeholder image` | A Terraform apply replaced the migrations task definition, so its latest revision has no real image | Run **Deploy** (`gh workflow run Deploy`); it registers the task with the commit's image |
 | The tunnel task keeps restarting | `overlap/tunnel` is empty or holds the wrong token | Step 1 again, then `aws ecs update-service --cluster overlap --service overlap-tunnel --force-new-deployment` |
 | Twilio's webhook gets `403` | The URL in Twilio differs from the one called, or the Worker's `TWILIO_AUTH_TOKEN` is another account's | Step 8's exact URL; step 5 again |
 | A text is saved as `queued` or `dry_run` and never arrives | `SEND_MODE` isn't `live` on that side, or your number isn't in `SEND_ONLY_TO` (the log says `not on SEND_ONLY_TO`) | Step 5 |
