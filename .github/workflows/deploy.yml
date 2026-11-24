@@ -1,0 +1,132 @@
+# Deploys production on every push to main (decision 0013), in this order:
+#   1. image:   builds the worker image for this commit once (ARM64, tagged with the commit,
+#               BUILD_ID set to it) and pushes it to ECR, unless ECR already has it.
+#   2. migrate: runs `dbmate up` from that image as a one-off ECS task (decision 0017), so the
+#               schema is in place before any code that needs it.
+#   3. agent:   `wrangler deploy --env production`: the agent Worker and its Durable Objects.
+# workers-deploy.yml starts when this succeeds and moves the Temporal worker onto the image.
+# One run at a time and never cancelled: a half-done deploy is worse than a late one.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    # Nothing here runs in production; the Vercel MVP deploys itself.
+    paths-ignore: ["docs/**", "research/**", "**/*.md", "packages/app/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # AWS through OIDC; no keys in GitHub
+
+env:
+  AWS_REGION: us-west-2
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm # native ARM64, like Fargate's tasks
+    timeout-minutes: 20
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - name: Settings are in place
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          [ -n "$ROLE" ] || { echo "::error::Set the repository variable AWS_DEPLOY_ROLE_ARN (Terraform's deploy_role_arn output)"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Build and push, unless ECR has this commit
+        id: push
+        run: |
+          registry="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com"
+          image="$registry/overlap-workers:$GITHUB_SHA"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          if out=$(aws ecr describe-images --repository-name overlap-workers --image-ids "imageTag=$GITHUB_SHA" 2>&1); then
+            echo "Already in ECR: $image" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          grep -q ImageNotFoundException <<<"$out" || { echo "$out"; exit 1; }
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker build -f packages/workers/Dockerfile --build-arg "BUILD_ID=$GITHUB_SHA" -t "$image" .
+          docker push "$image"
+          echo "Built and pushed: $image" >> "$GITHUB_STEP_SUMMARY"
+
+  migrate:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Run the migrations as a one-off task
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+        run: |
+          # Terraform's task definition with this commit's image; the worker's network settings.
+          def=$(aws ecs describe-task-definition --task-definition overlap-migrate --query taskDefinition |
+            jq --arg image "$IMAGE" '.containerDefinitions[0].image = $image
+              | {family, executionRoleArn, networkMode, containerDefinitions, requiresCompatibilities, cpu, memory, runtimePlatform}')
+          arn=$(aws ecs register-task-definition --cli-input-json "$def" --query taskDefinition.taskDefinitionArn --output text)
+          net=$(aws ecs describe-services --cluster overlap --services overlap-worker --query 'services[0].networkConfiguration')
+          task=$(aws ecs run-task --cluster overlap --launch-type FARGATE --task-definition "$arn" \
+            --network-configuration "$net" --query 'tasks[0].taskArn' --output text)
+          echo "Task $task"
+          aws ecs wait tasks-stopped --cluster overlap --tasks "$task"
+          # dbmate prints the migrations it applied; DATABASE_URL never reaches the log.
+          aws logs get-log-events --log-group-name /overlap/migrate --log-stream-name "ecs/migrate/${task##*/}" \
+            --query 'events[].message' --output text || true
+          read -r code reason < <(aws ecs describe-tasks --cluster overlap --tasks "$task" \
+            --query 'tasks[0].[containers[0].exitCode, stoppedReason]' --output text)
+          if [ "$code" != 0 ]; then
+            echo "::error::Migrations failed (exit $code): $reason"
+            exit 1
+          fi
+          echo "Migrations applied with $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  agent:
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    defaults:
+      run:
+        working-directory: packages/agent
+    steps:
+      - name: Settings are in place
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Set the secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Set the variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+        working-directory: .
+      - uses: actions/checkout@v4
+      - name: No placeholder Hyperdrive id
+        run: |
+          ! grep -q '"id": "00000000000000000000000000000000"' wrangler.jsonc ||
+            { echo "::error::wrangler.jsonc still has the placeholder Hyperdrive id (runbook)"; exit 1; }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @overlap/agent...
+      - name: The Worker's secrets are set
+        run: |
+          names=$(pnpm exec wrangler secret list --env production --format json | jq -r '.[].name')
+          missing=""
+          for n in TWILIO_AUTH_TOKEN ANTHROPIC_API_KEY ADMIN_TOKEN TEMPORAL_API_KEY; do
+            grep -qx "$n" <<<"$names" || missing="$missing $n"
+          done
+          [ -z "$missing" ] || { echo "::error::Missing Worker secrets (wrangler secret put --env production):$missing"; exit 1; }
+      - run: pnpm exec wrangler deploy --env production
+      - run: echo "Agent Worker deployed at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

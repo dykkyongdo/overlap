@@ -1,0 +1,84 @@
+# Posts `terraform plan` on pull requests that touch infra/ (decisions 0013, 0014). Deploys
+# nothing and never applies: a person applies from their terminal (infra/deploy-runbook.md).
+# Its AWS role can only read the state, so the plan runs without refresh: it shows what this
+# change would do to what Terraform last applied, not drift made by hand since.
+name: Infra plan
+
+on:
+  pull_request:
+    paths: ["infra/**"]
+
+concurrency:
+  group: infra-plan-${{ github.event.number }}
+  cancel-in-progress: true # read-only, so only the newest plan matters
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write # the plan as a comment
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: infra
+    env:
+      TF_IN_AUTOMATION: "1"
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_temporal_account_id: ${{ vars.TEMPORAL_ACCOUNT_ID }}
+      # Read-only keys: the providers need one to start, and nothing here writes.
+      CLOUDFLARE_API_TOKEN: ${{ secrets.TF_PLAN_CLOUDFLARE_API_TOKEN }}
+      TEMPORAL_CLOUD_API_KEY: ${{ secrets.TF_PLAN_TEMPORAL_CLOUD_API_KEY }}
+    steps:
+      - name: Settings are in place
+        working-directory: .
+        env:
+          ROLE: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          missing=""
+          [ -n "$ROLE" ] || missing="$missing AWS_PLAN_ROLE_ARN"
+          [ -n "$BUCKET" ] || missing="$missing TF_STATE_BUCKET"
+          [ -n "$TF_VAR_cloudflare_account_id" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$TF_VAR_temporal_account_id" ] || missing="$missing TEMPORAL_ACCOUNT_ID"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing TF_PLAN_CLOUDFLARE_API_TOKEN(secret)"
+          [ -n "$TEMPORAL_CLOUD_API_KEY" ] || missing="$missing TF_PLAN_TEMPORAL_CLOUD_API_KEY(secret)"
+          [ -z "$missing" ] || { echo "::error::Set these repository variables and secrets:$missing"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-west-2
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      - run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+      - run: terraform validate
+      - name: Plan
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -refresh=false -lock=false | tee plan.txt
+      - name: Post the plan
+        if: always() && hashFiles('infra/plan.txt') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+        run: |
+          {
+            echo "### terraform plan (no refresh) for ${GITHUB_SHA::7}"
+            echo '```'
+            grep -E '^(Plan:|No changes)' plan.txt || echo "Plan failed: see the run log."
+            echo '```'
+            echo '<details><summary>Full plan</summary>'
+            echo
+            echo '```'
+            head -c 60000 plan.txt
+            echo '```'
+            echo '</details>'
+          } > comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR" --edit-last --create-if-none --body-file comment.md

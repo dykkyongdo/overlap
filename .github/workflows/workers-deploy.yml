@@ -1,0 +1,124 @@
+# Deploys the Temporal worker on Fargate (decisions 0009, 0013), after deploy.yml has built this
+# commit's image and run its migrations:
+#   1. skips when the worker's code is unchanged since the image running now (unless run by hand);
+#   2. registers the worker's task definition with the new image and rolls the ECS service, then
+#      checks the rollout really COMPLETED on that task definition, not rolled back;
+#   3. promotes the build to current in the overlap-workers Worker Deployment and reads it back.
+#      Without this, new workflows wait for a version no worker polls (decision 0013, "Why").
+# With worker_count = 0 nothing runs, so it stops after step 2. Run it by hand (workflow_dispatch)
+# after raising worker_count: it promotes whatever is running.
+# One run at a time, never cancelled.
+name: Workers deploy
+
+on:
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: workers-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: us-west-2
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  # Terraform's temporal_namespace output; the gRPC endpoint for API keys in Oregon.
+  TEMPORAL_ADDRESS: us-west-2.aws.api.temporal.io:7233
+  TEMPORAL_NAMESPACE: overlap.k0v4f
+  TEMPORAL_TLS: "true"
+  DEPLOYMENT: overlap-workers
+
+jobs:
+  roll:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0 # to compare with the running image's commit
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: What runs now
+        id: now
+        run: |
+          read -r def count < <(aws ecs describe-services --cluster overlap --services overlap-worker \
+            --query 'services[0].[taskDefinition, desiredCount]' --output text)
+          image=$(aws ecs describe-task-definition --task-definition "$def" --query 'taskDefinition.containerDefinitions[0].image' --output text)
+          running=${image##*:}
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Running: $running, $count task(s). This commit: $SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && git cat-file -e "$running^{commit}" 2>/dev/null &&
+            git diff --quiet "$running" "$SHA" -- packages/workers packages/shared package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore; then
+            skip=true
+            echo "The worker's code is unchanged since $running: nothing to deploy." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      - name: The worker's secrets are set
+        if: steps.now.outputs.skip == 'false'
+        run: |
+          # Checks the keys without printing a value, then keeps Temporal's key, masked, for the promote.
+          secret=$(aws secretsmanager get-secret-value --secret-id overlap/worker --query SecretString --output text)
+          jq -e 'has("TEMPORAL_API_KEY") and has("TWILIO_ACCOUNT_SID") and has("TWILIO_AUTH_TOKEN")
+            and has("TWILIO_MESSAGING_SERVICE_SID") and has("SEND_ONLY_TO")' <<<"$secret" >/dev/null ||
+            { echo "::error::overlap/worker needs all five keys (runbook)"; exit 1; }
+          key=$(jq -r .TEMPORAL_API_KEY <<<"$secret")
+          echo "::add-mask::$key"
+          echo "TEMPORAL_API_KEY=$key" >> "$GITHUB_ENV"
+
+      - name: Roll the service onto the image
+        if: steps.now.outputs.skip == 'false'
+        run: |
+          image="$(aws sts get-caller-identity --query Account --output text).dkr.ecr.$AWS_REGION.amazonaws.com/overlap-workers:$SHA"
+          def=$(aws ecs describe-task-definition --task-definition overlap-worker --query taskDefinition |
+            jq --arg image "$image" '.containerDefinitions[0].image = $image
+              | {family, executionRoleArn, networkMode, containerDefinitions, requiresCompatibilities, cpu, memory, runtimePlatform}')
+          arn=$(aws ecs register-task-definition --cli-input-json "$def" --query taskDefinition.taskDefinitionArn --output text)
+          aws ecs update-service --cluster overlap --service overlap-worker --task-definition "$arn" >/dev/null
+          aws ecs wait services-stable --cluster overlap --services overlap-worker
+          # Stable also means "rolled back": check the primary deployment is ours and completed.
+          read -r primary state < <(aws ecs describe-services --cluster overlap --services overlap-worker \
+            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)
+          if [ "$primary" != "$arn" ] || [ "$state" != COMPLETED ]; then
+            echo "::error::Rollout didn't complete: primary $primary is $state (the circuit breaker may have rolled back)"
+            exit 1
+          fi
+          echo "Rolled out $arn" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install the Temporal CLI
+        if: steps.now.outputs.skip == 'false' && steps.now.outputs.count != '0'
+        run: |
+          curl -fsSL https://github.com/temporalio/cli/releases/download/v1.10.1/temporal_cli_1.10.1_linux_amd64.tar.gz |
+            tar -xz -C /usr/local/bin temporal
+          temporal --version
+
+      - name: Promote the build in Temporal
+        if: steps.now.outputs.skip == 'false' && steps.now.outputs.count != '0'
+        run: |
+          current() { temporal worker deployment describe --name "$DEPLOYMENT" -o json | jq -r '.routingConfig.currentVersionBuildID'; }
+          # The new task registers its build when it first polls; give it two minutes.
+          for _ in $(seq 24); do
+            temporal worker deployment describe --name "$DEPLOYMENT" -o json |
+              jq -e --arg b "$SHA" 'any(.versionSummaries[]; .BuildID == $b)' >/dev/null && break
+            sleep 5
+          done
+          [ "$(current)" = "$SHA" ] ||
+            temporal worker deployment set-current-version --deployment-name "$DEPLOYMENT" --build-id "$SHA" --yes
+          [ "$(current)" = "$SHA" ] || { echo "::error::Current version is $(current), not $SHA"; exit 1; }
+          echo "Promoted: $SHA is current in $DEPLOYMENT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nothing to promote
+        if: steps.now.outputs.skip == 'false' && steps.now.outputs.count == '0'
+        run: echo "worker_count is 0, so nothing runs and nothing was promoted. Raise it, then run this by hand." >> "$GITHUB_STEP_SUMMARY"
