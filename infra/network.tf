@@ -59,7 +59,7 @@ resource "aws_security_group" "worker" {
   }
 }
 
-# Postgres, reachable only from the worker's group (iteration 5 adds the tunnel's).
+# Postgres, reachable only from the worker and the tunnel (Hyperdrive's way in, cloudflare.tf).
 resource "aws_security_group" "database" {
   name   = "overlap-database"
   vpc_id = aws_vpc.main.id
@@ -67,6 +67,6 @@ resource "aws_security_group" "database" {
     from_port       = 5432
     to_port         = 5432
     protocol        = "tcp"
-    security_groups = [aws_security_group.worker.id]
+    security_groups = [aws_security_group.worker.id, aws_security_group.tunnel.id]
   }
 }

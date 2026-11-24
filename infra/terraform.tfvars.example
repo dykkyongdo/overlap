@@ -1,0 +1,3 @@
+# Copy to terraform.tfvars (git-ignored). Account ids, not secrets; CI gets them as TF_VAR_*.
+cloudflare_account_id = ""
+temporal_account_id   = ""

@@ -71,7 +71,7 @@ export class MemberAgent extends DurableObject<Env> {
       .toArray();
     if (!personId || rows.length === 0) return;
 
-    const sql = postgres(this.env.DATABASE_URL);
+    const sql = connect(this.env);
     try {
       const db = createDb(sql, smsConfig(this.env));
       const texts = rows.map((r) => r.body);
@@ -173,6 +173,14 @@ export class MemberAgent extends DurableObject<Env> {
   }
 }
 
+/** Postgres: through Hyperdrive in production, DATABASE_URL (docker compose) locally. */
+function connect(env: Env): postgres.Sql {
+  // Hyperdrive pools; postgres.js takes at most 5 per request there (research 17, section 1).
+  if (env.HYPERDRIVE) return postgres(env.HYPERDRIVE.connectionString, { max: 5 });
+  if (!env.DATABASE_URL) throw new Error("no HYPERDRIVE binding and no DATABASE_URL");
+  return postgres(env.DATABASE_URL);
+}
+
 /**
  * The member's object, one per person id, in the US jurisdiction (decision 0010). Empty
  * MEMBER_AGENT_JURISDICTION is for wrangler dev only: workerd has no jurisdictions.
@@ -184,14 +192,14 @@ function memberAgent(env: Env, personId: string) {
 
 export default {
   async fetch(request, env, ctx) {
-    // One client per request, opened only once the signature checks out (Hyperdrive pools in M6).
+    // One client per request, opened only once the signature checks out (Hyperdrive pools them in production).
     let sql: postgres.Sql | undefined;
     try {
       return await handle(request, {
         authToken: env.TWILIO_AUTH_TOKEN,
         adminToken: env.ADMIN_TOKEN,
         db: () => {
-          sql = postgres(env.DATABASE_URL);
+          sql = connect(env);
           return createDb(sql); // the webhook only reads and saves; it sends nothing
         },
         deliver: (personId, text) => memberAgent(env, personId).deliver({ personId, ...text }),

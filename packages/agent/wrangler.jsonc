@@ -17,7 +17,7 @@
   // TEMPORAL_API_KEY, TWILIO_AUTH_TOKEN, ANTHROPIC_API_KEY, ADMIN_TOKEN and the sending settings
   // (SEND_MODE, SEND_ONLY_TO, TWILIO_ACCOUNT_SID, TWILIO_MESSAGING_SERVICE_SID) are secrets:
   // .dev.vars locally, wrangler secret in production. DATABASE_URL is local Postgres
-  // (docker compose); production uses Hyperdrive (M6).
+  // (docker compose); production uses Hyperdrive (env.production below).
   "vars": {
     "TEMPORAL_URL": "http://localhost:7243",
     "TEMPORAL_NAMESPACE": "default",
@@ -25,5 +25,25 @@
     // Member objects live in the US jurisdiction (decision 0010). workerd doesn't implement
     // jurisdictions, so .dev.vars sets this empty for wrangler dev.
     "MEMBER_AGENT_JURISDICTION": "us"
+  },
+  // Production: `wrangler deploy --env production`, from deploy.yml only (decision 0013). Bindings
+  // and vars aren't inherited, so the Durable Object is declared again. Postgres comes through
+  // Hyperdrive to the private RDS (infra/cloudflare.tf), with no DATABASE_URL.
+  "env": {
+    "production": {
+      "name": "overlap-agent",
+      "durable_objects": {
+        "bindings": [{ "name": "MEMBER_AGENT", "class_name": "MemberAgent" }]
+      },
+      // The id `wrangler hyperdrive create` prints, filled in by the runbook (M6, iteration 7).
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+      "vars": {
+        // Temporal Cloud's regional host; its HTTP API is on 7243 (research 13).
+        "TEMPORAL_URL": "https://us-west-2.aws.api.temporal.io:7243",
+        // Terraform's temporal_namespace output: <name>.<account id>.
+        "TEMPORAL_NAMESPACE": "overlap.k0v4f",
+        "MEMBER_AGENT_JURISDICTION": "us"
+      }
+    }
   }
 }
