@@ -1,7 +1,7 @@
 # GitHub Actions reaches AWS through OIDC, with no stored keys, and only from this repository's
 # main branch (decision 0013, research 01 pattern 6). The role can push one ECR repository, roll
 # one service, run the migrations, and read the worker secret for Temporal's promote step.
-# infra-plan.yml's read-only role for pull requests comes with the workflows (iteration 6).
+# infra-plan.yml has its own role for pull requests, which can only read the state (below).
 
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
@@ -66,6 +66,44 @@ resource "aws_iam_role_policy" "deploy" {
       },
       { Effect = "Allow", Action = "secretsmanager:GetSecretValue", Resource = aws_secretsmanager_secret.worker.arn },
       { Effect = "Allow", Action = "logs:GetLogEvents", Resource = "${aws_cloudwatch_log_group.migrate.arn}:*" },
+    ]
+  })
+}
+
+# infra-plan.yml: `terraform plan -refresh=false -lock=false` on pull requests. It reads the state
+# and nothing else in AWS, so a pull request's code can't reach a secret or change anything.
+# ponytail: no refresh, so drift made outside Terraform doesn't show; a person's plan before each
+# apply refreshes.
+resource "aws_iam_role" "plan" {
+  name = "overlap-github-plan"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Condition = {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:pull_request"
+        }
+      }
+    }]
+  })
+}
+
+locals {
+  state_bucket = "arn:aws:s3:::overlap-tfstate-${data.aws_caller_identity.me.account_id}" # infra/bootstrap's
+}
+
+resource "aws_iam_role_policy" "plan" {
+  name = "read-state"
+  role = aws_iam_role.plan.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = "s3:ListBucket", Resource = local.state_bucket },
+      { Effect = "Allow", Action = "s3:GetObject", Resource = "${local.state_bucket}/overlap.tfstate" },
     ]
   })
 }

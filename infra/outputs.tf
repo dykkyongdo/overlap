@@ -8,6 +8,7 @@ output "migrate_task_family" { value = aws_ecs_task_definition.migrate.family }
 output "task_subnets" { value = aws_subnet.public[*].id }
 output "task_security_group" { value = aws_security_group.worker.id }
 output "deploy_role_arn" { value = aws_iam_role.deploy.arn }
+output "plan_role_arn" { value = aws_iam_role.plan.arn }
 output "worker_secret_arn" { value = aws_secretsmanager_secret.worker.arn }
 output "database_address" { value = aws_db_instance.main.address }
 output "tunnel_id" { value = cloudflare_zero_trust_tunnel_cloudflared.main.id }
