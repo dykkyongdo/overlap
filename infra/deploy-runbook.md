@@ -1,6 +1,6 @@
 # Deploy runbook
 
-Every manual step for production, in order, and who does it (decision 0013). Nothing here runs from CI. Started in M6 iteration 6 with the settings the workflows need; iteration 7 adds the first deploy, the secrets and the Twilio number.
+Every manual step for production, in order, and who does it (decision 0013). Nothing here runs from CI. The first deploy, its secrets and the Twilio number are under "The first deploy" (M6, iteration 7).
 
 **Who:** the owner, from their own terminal. Claude writes the steps and reads plans, but never runs `apply`, sets a secret or sees a value.
 
@@ -47,6 +47,175 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 - `workers-deploy.yml`: ECR has the commit's image; `overlap/worker` has all five keys (`TEMPORAL_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID`, `SEND_ONLY_TO`).
 - With `worker_count = 0`, `workers-deploy.yml` rolls the service but promotes nothing. After raising it, run **Workers deploy** by hand to promote.
 
+## The first deploy
+
+Once, in this order. Each step says how to check it. Run them in a terminal set up by the routine above, from the repo root. Values marked [?] weren't checked at the source; "When it fails" below gets a row when one turns out wrong.
+
+Three helpers for this terminal. `keep` saves what's on the clipboard to the Keychain and clears the clipboard; `k` reads it back, only ever inside `$(...)`:
+
+```
+keep() { local v; v=$(pbpaste | tr -d '[:space:]'); [[ -n $v ]] && security add-generic-password -U -a "$USER" -s "$1" -w "$v" && echo "$1: saved ${#v} characters"; pbcopy </dev/null; }
+k() { security find-generic-password -s "$1" -w; }
+export AWS_REGION=us-west-2 CLOUDFLARE_ACCOUNT_ID="$(gh variable get CLOUDFLARE_ACCOUNT_ID)"
+```
+
+### 1. The tunnel
+
+`cloudflared` needs only its token: Workers VPC routes through the tunnel with no ingress rules [V]. It connects over QUIC, outbound UDP 7844, which the task's security group allows.
+
+```
+t=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$(terraform -chdir=infra output -raw tunnel_id)/token" | jq -r .result)
+echo "length=${#t}"                                             # a few hundred
+aws secretsmanager put-secret-value --secret-id overlap/tunnel --secret-string "$t" --query VersionId --output text; unset t
+```
+
+Add `tunnel_count = 1` to `infra/terraform.tfvars`, then `plan` (one change: the service's count) and `apply`.
+
+**Check:** about a minute later this prints `healthy`:
+
+```
+curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/cfd_tunnel/$(terraform -chdir=infra output -raw tunnel_id)" | jq -r .result.status
+```
+
+Cost from here: about US$9 a month for the task [I].
+
+### 2. A Cloudflare token for deploys
+
+In the Cloudflare dashboard, My Profile, API Tokens: create one from the "Edit Cloudflare Workers" template, limited to this account, and add **Hyperdrive Edit** [?]. Copy it, then:
+
+```
+keep overlap-cloudflare-deploy-token
+```
+
+It is used twice: here for `wrangler`, and as GitHub's `CLOUDFLARE_API_TOKEN` (step 6). Every `wrangler` line below starts with `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)"` so it doesn't use Terraform's token.
+
+### 3. Hyperdrive
+
+Made once, here, so the database password never enters Terraform's state (decision 0014). The tunnel must be healthy first.
+
+```
+pw=$(aws secretsmanager get-secret-value --secret-id overlap/database --query SecretString --output text | jq -r .DATABASE_URL | sed -E 's#^postgres://overlap:([^@]*)@.*#\1#'); echo "length=${#pw}"   # 32
+CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler hyperdrive create overlap \
+  --service-id "$(terraform -chdir=infra output -raw vpc_service_id)" --database overlap --user overlap --password "$pw" --scheme postgresql; unset pw
+```
+
+It prints the config's `id` (32 hex characters, not a secret). Put it in `wrangler.jsonc`:
+
+```
+sed -i '' 's/00000000000000000000000000000000/<the id>/' packages/agent/wrangler.jsonc
+git diff --stat                                                 # one line in wrangler.jsonc
+```
+
+**Don't merge that change yet:** it is the first deploy (step 7).
+
+After a database password rotation (`db_password_version`), run `wrangler hyperdrive update <id> --origin-password …` the same way, and restart the worker.
+
+### 4. Temporal's key and Twilio
+
+- **Temporal:** in Temporal Cloud, Settings, Service Accounts, `overlap-app`: create an API key (90 days is fine; put the expiry in your calendar). Copy it, then `keep overlap-temporal-app-api-key` (it should say about 300 characters or more).
+- **Twilio:**
+  1. Buy a local Canadian number with SMS (about US$1.15 a month [S]). It only ever texts your own phone (design 0001, item 17).
+  2. Messaging, Services: create a Messaging Service `overlap`, add the number to its sender pool, and turn on Advanced Opt-Out with the default English keywords.
+  3. Copy each of these, running the `keep` line after each copy:
+     ```
+     keep overlap-twilio-account-sid              # AC…, 34 characters
+     keep overlap-twilio-auth-token               # 32 characters
+     keep overlap-twilio-messaging-service-sid    # MG…, 34 characters
+     ```
+  4. Your own phone, in E.164 (`+1604…`): copy it from a note, then `keep overlap-my-phone`.
+- **Claude:** copy a key from the Anthropic console, then `keep overlap-anthropic-api-key`.
+- **The admin token** is made here, not copied: `security add-generic-password -U -a "$USER" -s overlap-admin-token -w "$(openssl rand -hex 32)"`.
+
+### 5. The secrets
+
+The worker's, as one JSON secret (all five keys, or the task won't start):
+
+```
+aws secretsmanager put-secret-value --secret-id overlap/worker --query VersionId --output text --secret-string "$(jq -n \
+  --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-account-sid)" --arg a "$(k overlap-twilio-auth-token)" \
+  --arg m "$(k overlap-twilio-messaging-service-sid)" --arg p "$(k overlap-my-phone)" \
+  '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p}')"
+```
+
+The agent Worker's. The Worker doesn't exist yet, so wrangler makes an empty one to hold them [?]:
+
+```
+jq -n --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-account-sid)" --arg a "$(k overlap-twilio-auth-token)" \
+  --arg m "$(k overlap-twilio-messaging-service-sid)" --arg p "$(k overlap-my-phone)" --arg c "$(k overlap-anthropic-api-key)" --arg d "$(k overlap-admin-token)" \
+  '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p, ANTHROPIC_API_KEY: $c, ADMIN_TOKEN: $d, SEND_MODE: "live"}' |
+  CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret bulk --env production
+```
+
+**Check** (names only): `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret list --env production | jq -r '.[].name'` lists eight.
+
+Then add `send_mode = "live"` to `infra/terraform.tfvars`, `plan` (the worker's task definition is replaced; nothing runs it yet) and `apply`. Live, the worker and the agent text only the numbers in `SEND_ONLY_TO`.
+
+### 6. GitHub
+
+```
+gh variable set AWS_DEPLOY_ROLE_ARN --body "$(terraform -chdir=infra output -raw deploy_role_arn)"
+k overlap-cloudflare-deploy-token | gh secret set CLOUDFLARE_API_TOKEN
+```
+
+**From this line on, every push to `main` that isn't docs-only deploys production.**
+
+### 7. The first deploy
+
+Open a pull request with step 3's one-line change to `wrangler.jsonc` and merge it. Then watch, with `gh run watch` or in the Actions tab:
+
+1. **Deploy:** builds the image (about 5 minutes the first time), runs the migrations, deploys the Worker. Its log prints the Worker's URL, `https://overlap-agent.<your subdomain>.workers.dev`.
+2. **Workers deploy:** moves the service to the image and stops at "worker_count is 0".
+
+Add `worker_count = 1` to `infra/terraform.tfvars`, `plan`, `apply`. Then run **Workers deploy** by hand (`gh workflow run "Workers deploy"`): it rolls the task and promotes the build.
+
+**Check:** the run's summary says "Promoted: … is current in overlap-workers", and `/overlap/worker`'s log starts with `worker: build <commit> in overlap-workers`.
+
+Cost from here: about US$9 a month more for the worker task [I].
+
+### 8. Twilio's webhook
+
+In the Messaging Service, Integration: "Send a webhook", `https://overlap-agent.<your subdomain>.workers.dev/twilio/inbound`, HTTP POST. The Worker checks Twilio's signature against that exact URL, so no trailing slash and no query string.
+
+### 9. Seed yourself and a plan
+
+`infra/prod-sql.sh` runs one statement in production as a one-off task (about a minute each). Your number goes into the task's description and CloudTrail, in your own AWS account; no row is printed. That is the one exception to the script's "never a phone number": it is your own, and nothing else in M6 can add a person. Double any apostrophe in your first name (`'D''Arcy'`), or the statement fails.
+
+```
+infra/prod-sql.sh "insert into people (phone, first_name, city, timezone, about) values ('$(k overlap-my-phone)', '<your first name>', 'Vancouver', 'America/Vancouver', 'Wants an easy evening run crew. New to Vancouver.')"
+infra/prod-sql.sh "insert into plans (title, description, tags, city, timezone, venue, meet_point, starts_at) values ('5k run + coffee', 'An easy social 5k along the seawall, then coffee.', '{running,social}', 'Vancouver', 'America/Vancouver', 'Kits Beach', 'the Kits pool steps', (date_trunc('day', now() at time zone 'America/Vancouver') + interval '1 day 18 hours') at time zone 'America/Vancouver')"
+```
+
+Each prints `1 row(s)`.
+
+## The done-when run (design 0001, M6)
+
+Between 9 am and 9 pm Vancouver time; it takes two days.
+
+1. Text the local number: "anyone up for a run tomorrow evening?". A reply arrives.
+2. Find the pass and approve it:
+   ```
+   infra/prod-sql.sh "select id, status, fit from passes order by created_at desc limit 1"
+   curl -sS -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $(k overlap-admin-token)" https://overlap-agent.<your subdomain>.workers.dev/admin/passes/<the id>/approve   # 202
+   ```
+   The offer arrives.
+3. Reply "yes!". "You're in" arrives, then the reminder.
+4. Before step 5, merge any change under `packages/workers` (a comment will do) and let both workflows finish: the waiting workflow must survive the deploy.
+5. The day after the plan, at 10 am, "How was yesterday's …?" arrives. Answer it; the thanks arrives.
+
+**Checks:**
+
+- `infra/prod-sql.sh "select direction, kind, status, provider_sid is not null as has_sid, created_at from messages order by created_at"`: every outbound row is `sent` with a sid.
+- Temporal Cloud, namespace `overlap.k0v4f`: the workflow `pass-<the id>` is Completed, and its history spans the deploy in step 4.
+- The workflow moved to step 4's build: passes are Auto-Upgrade (decision 0009), not pinned, so after that deploy the Worker Deployment `overlap-workers` shows step 4's commit as Current, and the workflow's page shows that commit as its deployment version [?] (the exact label wasn't checked). The follow-up in step 5 arriving is the proof that the new build picked it up.
+- No text's words in the logs: `aws logs tail /overlap/worker --since 3d` and `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler tail --env production` during a turn show ids, tools and token counts only.
+
+## Is the worker up?
+
+There are no alarms yet (left out of M6). Two looks:
+
+- `aws ecs describe-services --cluster overlap --services overlap-worker --query 'services[0].[runningCount, deployments[0].rolloutState]'` prints `1` and `COMPLETED`.
+- Temporal Cloud, the `overlap` task queue: one poller, seen in the last minute. With none, passes wait and nothing is lost; they continue when a worker returns.
+
 ## When it fails
 
 What went wrong while setting up M6, and the fix for each.
@@ -59,4 +228,9 @@ What went wrong while setting up M6, and the fix for each.
 | Cloudflare `9106` (missing headers), or Temporal `either APIKey or APIKeyReader must be provided` | `CLOUDFLARE_API_TOKEN` or `TEMPORAL_CLOUD_API_KEY` is empty in this terminal | The two `export` lines; the `echo` line must print lengths above 0 |
 | Temporal `Jwt is not in the form of Header.Payload.Signature` | The Keychain holds a cut-off key, or hex (`security -w` prints hex when the value had whitespace) | Save it again with the two lines under "Saving a key in the Keychain"; it needs 2 dots |
 | `Could not assume role with OIDC: Not authorized to perform sts:AssumeRoleWithWebIdentity` | The role's trust doesn't match the token's `sub`. This repository uses GitHub's immutable subject, `repo:dykkyongdo@125712030/overlap@1451796048:...`, not `repo:dykkyongdo/overlap:...`; Terraform's `github_oidc_subject` holds it | Check `gh api repos/dykkyongdo/overlap/actions/oidc/customization/sub` against the variable; `plan` and `apply` after changing it. A push alone changes nothing in AWS |
+| `wrangler hyperdrive create` can't reach the database | The tunnel isn't healthy, or the database's security group doesn't let the tunnel's in | Step 1's check; `aws logs tail /overlap/tunnel --since 10m` |
+| `prod-sql.sh` says `overlap-migrate has the placeholder image` | A Terraform apply replaced the migrations task definition, so its latest revision has no real image | Run **Deploy** (`gh workflow run Deploy`); it registers the task with the commit's image |
+| The tunnel task keeps restarting | `overlap/tunnel` is empty or holds the wrong token | Step 1 again, then `aws ecs update-service --cluster overlap --service overlap-tunnel --force-new-deployment` |
+| Twilio's webhook gets `403` | The URL in Twilio differs from the one called, or the Worker's `TWILIO_AUTH_TOKEN` is another account's | Step 8's exact URL; step 5 again |
+| A text is saved as `queued` or `dry_run` and never arrives | `SEND_MODE` isn't `live` on that side, or your number isn't in `SEND_ONLY_TO` (the log says `not on SEND_ONLY_TO`) | Step 5 |
 | A workflow fails with a value that looks like `<...>` | A variable was set to placeholder text | `gh variable list`, then `gh variable set NAME --body <the real value>` |

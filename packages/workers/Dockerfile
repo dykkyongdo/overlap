@@ -3,7 +3,10 @@
 # won't start (worker.ts). The same image runs the migrations as a one-off task (decision 0017)
 # with its command replaced by:
 #   dbmate --migrations-dir packages/shared/db/migrations --no-dump-schema --wait up
-# dbmate reads DATABASE_URL. Build from the repo root:
+# dbmate reads DATABASE_URL. The owner's infra/prod-sql.sh starts the same task with
+#   node packages/workers/src/sql.ts
+# to run one SQL statement against the private database (design 0001, M6 iteration 7).
+# Build from the repo root:
 #   docker build --platform linux/arm64 -f packages/workers/Dockerfile -t overlap-workers .
 
 # Versions outside the catalog, kept by hand: dbmate matches packages/shared/package.json, and

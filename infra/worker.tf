@@ -38,6 +38,8 @@ resource "aws_cloudwatch_log_group" "worker" {
   retention_in_days = 30
 }
 
+# infra/prod-sql.sh names this log group, the "ecs" stream prefix, the overlap-migrate family and
+# its container "migrate": change them together.
 resource "aws_cloudwatch_log_group" "migrate" {
   name              = "/overlap/migrate"
   retention_in_days = 30
