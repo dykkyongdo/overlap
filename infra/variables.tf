@@ -30,8 +30,8 @@ variable "tunnel_count" {
   default     = 0
 }
 
-variable "github_repo" {
-  description = "The only repository whose main branch may deploy (decision 0013)."
+variable "github_oidc_subject" {
+  description = "The start of GitHub's OIDC subject for this repository. It uses GitHub's immutable form, owner and repository with their numeric ids, so a renamed or recreated repository can't take over the roles (gh api repos/OWNER/REPO/actions/oidc/customization/sub)."
   type        = string
-  default     = "dykkyongdo/overlap"
+  default     = "repo:dykkyongdo@125712030/overlap@1451796048"
 }
