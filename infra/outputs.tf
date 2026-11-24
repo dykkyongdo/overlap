@@ -10,3 +10,7 @@ output "task_security_group" { value = aws_security_group.worker.id }
 output "deploy_role_arn" { value = aws_iam_role.deploy.arn }
 output "worker_secret_arn" { value = aws_secretsmanager_secret.worker.arn }
 output "database_address" { value = aws_db_instance.main.address }
+output "tunnel_id" { value = cloudflare_zero_trust_tunnel_cloudflared.main.id }
+output "vpc_service_id" { value = cloudflare_connectivity_directory_service.database.service_id }
+output "temporal_namespace" { value = temporalcloud_namespace.main.id }
+output "temporal_service_account_id" { value = temporalcloud_service_account.app.id }

@@ -47,7 +47,7 @@ resource "aws_ecs_cluster" "main" {
   name = "overlap"
 }
 
-# Pulls the image, writes logs and reads the two secrets when a task starts. The tasks
+# Pulls the image, writes logs and reads the secrets when a task starts. The tasks
 # themselves call no AWS API, so they get no task role.
 resource "aws_iam_role" "execution" {
   name = "overlap-ecs-execution"
@@ -74,7 +74,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
     Statement = [{
       Effect   = "Allow"
       Action   = "secretsmanager:GetSecretValue"
-      Resource = [aws_secretsmanager_secret.database.arn, aws_secretsmanager_secret.worker.arn]
+      Resource = [aws_secretsmanager_secret.database.arn, aws_secretsmanager_secret.worker.arn, aws_secretsmanager_secret.tunnel.arn]
     }]
   })
 }
@@ -109,8 +109,8 @@ resource "aws_ecs_task_definition" "worker" {
     # Temporal's worker drains on SIGTERM; ECS waits this long before SIGKILL.
     stopTimeout = 60
     environment = [
-      { name = "TEMPORAL_ADDRESS", value = var.temporal_address },
-      { name = "TEMPORAL_NAMESPACE", value = var.temporal_namespace },
+      { name = "TEMPORAL_ADDRESS", value = temporalcloud_namespace.main.endpoints.grpc_address },
+      { name = "TEMPORAL_NAMESPACE", value = temporalcloud_namespace.main.id },
       { name = "SEND_MODE", value = var.send_mode },
     ]
     secrets          = concat(local.db_secret, local.worker_secrets)

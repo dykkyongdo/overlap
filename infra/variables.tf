@@ -1,13 +1,11 @@
-variable "temporal_namespace" {
-  description = "Temporal Cloud namespace, <name>.<account id>. Empty until iteration 5 makes it; nothing runs at worker_count = 0."
+variable "cloudflare_account_id" {
+  description = "The Cloudflare account (not secret; in terraform.tfvars)."
   type        = string
-  default     = ""
 }
 
-variable "temporal_address" {
-  description = "Temporal Cloud's gRPC endpoint for API-key auth in the namespace's region."
+variable "temporal_account_id" {
+  description = "The Temporal Cloud account id, the part after the dot in a namespace id (not secret; in terraform.tfvars)."
   type        = string
-  default     = "us-west-2.aws.api.temporal.io:7233"
 }
 
 variable "send_mode" {
@@ -22,6 +20,12 @@ variable "send_mode" {
 
 variable "worker_count" {
   description = "Worker tasks. 0 until the first image is in ECR (runbook), then 1 (decision 0009)."
+  type        = number
+  default     = 0
+}
+
+variable "tunnel_count" {
+  description = "cloudflared tasks. 0 until overlap/tunnel holds the token (runbook), then 1."
   type        = number
   default     = 0
 }
