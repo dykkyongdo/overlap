@@ -96,8 +96,13 @@ jobs:
           aws ecs update-service --cluster overlap --service overlap-worker --task-definition "$arn" >/dev/null
           aws ecs wait services-stable --cluster overlap --services overlap-worker
           # Stable also means "rolled back": check the primary deployment is ours and completed.
-          read -r primary state < <(aws ecs describe-services --cluster overlap --services overlap-worker \
-            --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)
+          # ECS marks it COMPLETED a little after the service is stable (at once with no tasks), so wait up to 5 minutes.
+          for _ in $(seq 30); do
+            read -r primary state < <(aws ecs describe-services --cluster overlap --services overlap-worker \
+              --query "services[0].deployments[?status=='PRIMARY'] | [0].[taskDefinition, rolloutState]" --output text)
+            [ "$state" = IN_PROGRESS ] || break
+            sleep 10
+          done
           if [ "$primary" != "$arn" ] || [ "$state" != COMPLETED ]; then
             echo "::error::Rollout didn't complete: primary $primary is $state (the circuit breaker may have rolled back)"
             exit 1
