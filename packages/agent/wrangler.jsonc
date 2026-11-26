@@ -36,7 +36,7 @@
         "bindings": [{ "name": "MEMBER_AGENT", "class_name": "MemberAgent" }]
       },
       // The id `wrangler hyperdrive create` prints, filled in by the runbook (M6, iteration 7).
-      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000" }],
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "49f7524d42c447d291bf47ee7b2e72fe" }],
       "vars": {
         // Temporal Cloud's regional host; its HTTP API is on 7243 (research 13).
         "TEMPORAL_URL": "https://us-west-2.aws.api.temporal.io:7243",
