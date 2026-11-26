@@ -16,6 +16,9 @@ FROM ghcr.io/amacneil/dbmate:2.37.0 AS dbmate
 # Debian, not Alpine: Temporal's native bridge ships for glibc only.
 FROM node:22.23.5-bookworm-slim
 WORKDIR /app
+# The slim image has no CA certificates, and Temporal's client reads the system's to check
+# Temporal Cloud's TLS certificate: without them it stops with NativeCertsNotFound.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 
 # The workspace's manifests first, so a code change doesn't reinstall dependencies.
