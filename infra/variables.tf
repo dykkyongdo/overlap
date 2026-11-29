@@ -30,6 +30,12 @@ variable "tunnel_count" {
   default     = 0
 }
 
+variable "budget_email" {
+  description = "Where AWS sends the cost alerts (infra/budget.tf). In terraform.tfvars; CI gets it as a secret."
+  type        = string
+  sensitive   = true # kept out of plan output, which infra-plan.yml posts on pull requests
+}
+
 variable "github_oidc_subject" {
   description = "The start of GitHub's OIDC subject for this repository. It uses GitHub's immutable form, owner and repository with their numeric ids, so a renamed or recreated repository can't take over the roles (gh api repos/OWNER/REPO/actions/oidc/customization/sub)."
   type        = string

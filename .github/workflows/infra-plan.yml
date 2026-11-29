@@ -29,6 +29,7 @@ jobs:
       TF_IN_AUTOMATION: "1"
       TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       TF_VAR_temporal_account_id: ${{ vars.TEMPORAL_ACCOUNT_ID }}
+      TF_VAR_budget_email: ${{ secrets.BUDGET_EMAIL }}
       # Read-only keys: the providers need one to start, and nothing here writes.
       CLOUDFLARE_API_TOKEN: ${{ secrets.TF_PLAN_CLOUDFLARE_API_TOKEN }}
       TEMPORAL_CLOUD_API_KEY: ${{ secrets.TF_PLAN_TEMPORAL_CLOUD_API_KEY }}
@@ -44,6 +45,7 @@ jobs:
           [ -n "$BUCKET" ] || missing="$missing TF_STATE_BUCKET"
           [ -n "$TF_VAR_cloudflare_account_id" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
           [ -n "$TF_VAR_temporal_account_id" ] || missing="$missing TEMPORAL_ACCOUNT_ID"
+          [ -n "$TF_VAR_budget_email" ] || missing="$missing BUDGET_EMAIL(secret)"
           [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing TF_PLAN_CLOUDFLARE_API_TOKEN(secret)"
           [ -n "$TEMPORAL_CLOUD_API_KEY" ] || missing="$missing TF_PLAN_TEMPORAL_CLOUD_API_KEY(secret)"
           [ -z "$missing" ] || { echo "::error::Set these repository variables and secrets:$missing"; exit 1; }
