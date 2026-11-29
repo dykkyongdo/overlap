@@ -6,7 +6,7 @@ Every manual step for production, in order, and who does it (decision 0013). Not
 
 ## A terminal that runs Terraform
 
-Every new terminal, one line at a time:
+Every new terminal starts blank: no AWS account, no keys, no helpers. `source infra/terminal.sh` does the first five lines below and defines `keep` and `k` (see "The first deploy"); it prints the account and three lengths. By hand, one line at a time:
 
 ```
 eval "$(aws configure export-credentials --profile overlap --format env)"; unset AWS_PROFILE
@@ -51,7 +51,7 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 
 Once, in this order. Each step says how to check it. Run them in a terminal set up by the routine above, from the repo root. Values marked [?] weren't checked at the source; "When it fails" below gets a row when one turns out wrong.
 
-Three helpers for this terminal. `keep` saves what's on the clipboard to the Keychain and clears the clipboard; `k` reads it back, only ever inside `$(...)`:
+Three helpers for this terminal (`source infra/terminal.sh` sets them too). Copy the value last, then type the `keep` line by hand: pasting the line puts the line itself on the clipboard, and `keep` saves that. Check the length it prints. `keep` saves what's on the clipboard to the Keychain and clears the clipboard; `k` reads it back, only ever inside `$(...)`:
 
 ```
 keep() { local v; v=$(pbpaste | tr -d '[:space:]'); [[ -n $v ]] && security add-generic-password -U -a "$USER" -s "$1" -w "$v" && echo "$1: saved ${#v} characters"; pbcopy </dev/null; }
@@ -99,7 +99,7 @@ CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overl
   --service-id "$(terraform -chdir=infra output -raw vpc_service_id)" --database overlap --user overlap --password "$pw" --scheme postgresql; unset pw
 ```
 
-It prints the config's `id` (32 hex characters, not a secret). Put it in `wrangler.jsonc`:
+It prints the config's `id` (32 hex characters, not a secret). If wrangler then offers to add the binding to the config for you, press Ctrl-C (and `git checkout packages/agent/wrangler.jsonc` if it wrote anything): it would add a second, top-level binding. Put the id in `wrangler.jsonc`:
 
 ```
 sed -i '' 's/00000000000000000000000000000000/<the id>/' packages/agent/wrangler.jsonc
@@ -182,16 +182,20 @@ In the Messaging Service, Integration: "Send a webhook", `https://overlap-agent.
 
 ```
 infra/prod-sql.sh "insert into people (phone, first_name, city, timezone, about) values ('$(k overlap-my-phone)', '<your first name>', 'Vancouver', 'America/Vancouver', 'Wants an easy evening run crew. New to Vancouver.')"
-infra/prod-sql.sh "insert into plans (title, description, tags, city, timezone, venue, meet_point, starts_at) values ('5k run + coffee', 'An easy social 5k along the seawall, then coffee.', '{running,social}', 'Vancouver', 'America/Vancouver', 'Kits Beach', 'the Kits pool steps', (date_trunc('day', now() at time zone 'America/Vancouver') + interval '1 day 18 hours') at time zone 'America/Vancouver')"
+infra/prod-sql.sh "insert into plans (title, description, tags, city, timezone, venue, meet_point, starts_at) values ('5k run + coffee', 'An easy social 5k along the seawall, then coffee.', '{running,social}', 'Vancouver', 'America/Vancouver', 'Kits Beach', 'the Kits pool steps', date_trunc('day', now() - interval '7 hours', 'UTC') + interval '1 day 25 hours')"
 ```
 
 Each prints `1 row(s)`.
+
+The plan is at 6 pm Vancouver time on the day after you run the seed, so seed on the day you start the done-when run. To move it later: `infra/prod-sql.sh "update plans set starts_at = date_trunc('day', now() - interval '7 hours', 'UTC') + interval '1 day 25 hours' where title = '5k run + coffee'"`.
+
+Hand-written SQL gives Vancouver times as UTC minus 7 hours, not `at time zone 'America/Vancouver'`: RDS's time zone data still has Vancouver on UTC-8 in winter, and the Worker and the worker use the current rules (UTC-7 all year), so a plan seeded for "6 pm" through Postgres was texted as 7 pm. The app's own code does no time zone maths in SQL.
 
 ## The done-when run (design 0001, M6)
 
 Between 9 am and 9 pm Vancouver time; it takes two days.
 
-1. Text the local number: "anyone up for a run tomorrow evening?". A reply arrives.
+1. Text the local number (Twilio console, Phone Numbers, Active numbers): "anyone up for a run tomorrow evening?". A reply arrives, saying something turned up and is being checked.
 2. Find the pass and approve it:
    ```
    infra/prod-sql.sh "select id, status, fit from passes order by created_at desc limit 1"
@@ -233,4 +237,12 @@ What went wrong while setting up M6, and the fix for each.
 | The tunnel task keeps restarting | `overlap/tunnel` is empty or holds the wrong token | Step 1 again, then `aws ecs update-service --cluster overlap --service overlap-tunnel --force-new-deployment` |
 | Twilio's webhook gets `403` | The URL in Twilio differs from the one called, or the Worker's `TWILIO_AUTH_TOKEN` is another account's | Step 8's exact URL; step 5 again |
 | A text is saved as `queued` or `dry_run` and never arrives | `SEND_MODE` isn't `live` on that side, or your number isn't in `SEND_ONLY_TO` (the log says `not on SEND_ONLY_TO`) | Step 5 |
+| `k: command not found`, `ClusterNotFoundException`, a Cloudflare API `404`, or lengths of 0 | A new terminal: no helpers, another AWS account, an empty `CLOUDFLARE_ACCOUNT_ID` | `source infra/terminal.sh` |
+| `keep` saves a few dozen characters and wrangler says `Invalid format for Authorization header` | The clipboard held the pasted command, not the token; or the Keychain name is misspelled, so `k` returns nothing | Copy the token last and type the `keep` line; check the name and the length (a Cloudflare token is 53) |
+| Deploy's agent job: `You need a workers.dev subdomain` (code 10063) | The account has never opened Workers | Open Workers & Pages in the dashboard once (it makes the subdomain), then rerun the failed job |
+| The worker task restarts with `NativeCertsNotFound` | The image has no CA certificates, so it can't verify Temporal Cloud's certificate | Fixed in the Dockerfile (`ca-certificates`); keep that line when changing the base image |
+| Workers deploy: `Rollout didn't complete ... IN_PROGRESS` | ECS hadn't marked the rollout yet | Fixed: the step waits up to 5 minutes. If it still says so, read `/overlap/worker` for why the task doesn't stay up |
+| The agent says nothing is on, with a seeded plan | The plan's `starts_at` has passed: the seed's "tomorrow" was a day or more ago | The `update plans` line under step 9, then ask again |
+| A Cloudflare build fails on every push, or `overlap-agent` suddenly runs the dev config | Workers Builds (Cloudflare's GitHub link) is connected; only `deploy.yml` deploys | Dashboard, Workers & Pages, the project, Settings, Builds: Disconnect. Delete the empty Worker it made |
+| Every text begins `Sent from your Twilio trial account` | The Twilio account is a trial; it also texts only verified numbers | Upgrade the account before the first real member |
 | A workflow fails with a value that looks like `<...>` | A variable was set to placeholder text | `gh variable list`, then `gh variable set NAME --body <the real value>` |
