@@ -40,6 +40,7 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 | `TF_PLAN_TEMPORAL_CLOUD_API_KEY` | secret | `infra-plan.yml` | a key for a Temporal service account with Read account access |
 | `AWS_DEPLOY_ROLE_ARN` | variable | `deploy.yml`, `workers-deploy.yml` | `terraform -chdir=infra output -raw deploy_role_arn`. **Set it only for the first deploy (iteration 7): once set, every push to `main` deploys** |
 | `CLOUDFLARE_API_TOKEN` | secret | `deploy.yml` | a Cloudflare token that can edit Workers (iteration 7) |
+| `BUDGET_EMAIL` | secret | `infra-plan.yml` | the address in `terraform.tfvars`' `budget_email`, so the plan matches what is applied |
 
 ## What the deploy workflows check before deploying
 
@@ -49,7 +50,7 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 
 ## The first deploy
 
-Once, in this order. Each step says how to check it. Run them in a terminal set up by the routine above, from the repo root. Values marked [?] weren't checked at the source; "When it fails" below gets a row when one turns out wrong.
+Once, in this order. Each step says how to check it. Run them in a terminal set up by the routine above, from the repo root. Each was checked on the first deploy (2026-11-26); "When it fails" below has what went wrong then.
 
 Three helpers for this terminal (`source infra/terminal.sh` sets them too). Copy the value last, then type the `keep` line by hand: pasting the line puts the line itself on the clipboard, and `keep` saves that. Check the length it prints. `keep` saves what's on the clipboard to the Keychain and clears the clipboard; `k` reads it back, only ever inside `$(...)`:
 
@@ -81,7 +82,7 @@ Cost from here: about US$9 a month for the task [I].
 
 ### 2. A Cloudflare token for deploys
 
-In the Cloudflare dashboard, My Profile, API Tokens: create one from the "Edit Cloudflare Workers" template, limited to this account, and add **Hyperdrive Edit** [?]. Copy it, then:
+In the Cloudflare dashboard, My Profile, API Tokens: create one from the "Edit Cloudflare Workers" template, limited to this account, and add **Hyperdrive Edit**. The deploys of 2026-11-26 worked with a token made this way [S, as the owner recalls it; the token's permissions weren't read back]. Copy it, then:
 
 ```
 keep overlap-cloudflare-deploy-token
@@ -137,7 +138,7 @@ aws secretsmanager put-secret-value --secret-id overlap/worker --query VersionId
   '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p}')"
 ```
 
-The agent Worker's. The Worker doesn't exist yet, so wrangler makes an empty one to hold them [?]:
+The agent Worker's. The Worker doesn't exist yet, so wrangler makes an empty one to hold them [V, 2026-11-26]:
 
 ```
 jq -n --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-account-sid)" --arg a "$(k overlap-twilio-auth-token)" \
@@ -210,7 +211,7 @@ Between 9 am and 9 pm Vancouver time; it takes two days.
 
 - `infra/prod-sql.sh "select direction, kind, status, provider_sid is not null as has_sid, created_at from messages order by created_at"`: every outbound row is `sent` with a sid.
 - Temporal Cloud, namespace `overlap.k0v4f`: the workflow `pass-<the id>` is Completed, and its history spans the deploy in step 4.
-- The workflow moved to step 4's build: passes are Auto-Upgrade (decision 0009), not pinned, so after that deploy the Worker Deployment `overlap-workers` shows step 4's commit as Current, and the workflow's page shows that commit as its deployment version [?] (the exact label wasn't checked). The follow-up in step 5 arriving is the proof that the new build picked it up.
+- The workflow moved to step 4's build: passes are Auto-Upgrade (decision 0009), not pinned, so after that deploy the Worker Deployment `overlap-workers` shows step 4's commit as Current, and the workflow's page shows that commit as its deployment version [V, the owner looked on 2026-11-29]. The follow-up in step 5 arriving is the proof that the new build picked it up.
 - No text's words in the logs: `aws logs tail /overlap/worker --since 3d` and `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler tail --env production` during a turn show ids, tools and token counts only.
 
 ## Is the worker up?
