@@ -2,7 +2,7 @@
 
 overlap is a texting agent that finds people plans and groups in their city that fit them. A member signs up once and says what they're into in their own words. When a plan genuinely fits, they get a text with a pass that says why, they reply IN or tap I'm in, and newcomers can walk in with someone else who's new. The day after, it asks how it went.
 
-Status: designing v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
+Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 
@@ -12,9 +12,9 @@ Status: designing v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS
 packages/app/   the Next.js MVP (its code, package.json, configs, vercel.json, .env.example)
 packages/       shared/, agent/, workers/: the new stack (pnpm workspace)
 docs/           architecture.md, decisions/, design/, incidents/
-infra/          SETUP.md (MVP on Vercel); infrastructure as code later
+infra/          Terraform (applied by a person), deploy-runbook.md, terminal.sh, prod-sql.sh; SETUP.md (MVP on Vercel)
 research/       research log (README.md) and backlog.md
-.github/        CI
+.github/        CI and the deploy workflows
 ```
 
 ## Read before working
@@ -27,6 +27,7 @@ research/       research log (README.md) and backlog.md
 | `docs/design/NNNN-*.md` | Build plans. `0000-mvp.md` describes the MVP as built. |
 | `docs/incidents/` | Post-mortems, one dated file each. |
 | `research/README.md` | Research log ("Fed into" which decision) and what still needs researching. |
+| `infra/deploy-runbook.md` | Every manual production step and who does it: the terminal, Terraform, secrets, the first deploy, and what to do when one fails. |
 | `infra/SETUP.md` | Connecting the MVP's database, Claude and Twilio, the end-to-end test, and pilot metrics. |
 
 When documents disagree: a decision file wins, then `docs/architecture.md`, then design docs. Research is background, never the source of truth.
@@ -115,15 +116,15 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 
 ## Workflow
 
-CI/CD follows decision 0013 (the new stack's workflows are built in the infra round; until then `ci.yml` checks `packages/app` and Vercel deploys the MVP):
+CI/CD follows decision 0013 (`ci.yml` checks the MVP and the workspace on every pull request; Vercel deploys the MVP):
 
-- Only `deploy.yml` (Cloudflare) and `workers-deploy.yml` (Temporal workers on Fargate) deploy production. Never deploy from a laptop or a branch.
+- Only `deploy.yml` (the worker image, the migrations, then Cloudflare) and `workers-deploy.yml` (after it: the Temporal worker on Fargate, and the build's promotion) deploy production. A push to `main` that isn't only docs, research, Markdown or `packages/app` runs them. Never deploy from a laptop or a branch.
 - Pushing `main` deploys production, so ask first. Pushing `preview/*` is fine; delete a preview branch after it merges.
 - AWS access only through GitHub OIDC, with a role scoped to this repo on `main`. No AWS keys in GitHub.
 - Terraform is never applied from CI: `infra-plan.yml` posts a plan on PRs, and a person applies.
 - Secrets live in AWS Secrets Manager or Cloudflare secrets and are masked in logs. Never echo, log or commit one. If a key shows up anywhere it shouldn't, stop and report "KEY EXPOSED: <which key>, <where>" so it gets rotated.
 - Every workflow opens with a comment saying what it deploys and why, and writes a run summary.
-- Manual steps (bootstrap, Terraform apply, first secrets) live in `infra/deploy-runbook.md`, each saying who does it.
+- Manual steps (bootstrap, Terraform apply, first secrets) live in `infra/deploy-runbook.md`, each saying who does it. `source infra/terminal.sh` sets up a terminal for them; `infra/prod-sql.sh` runs one SQL statement against the private database (never select a text's body or a phone number).
 
 
 - One change per branch, opened as a pull request into `main`. The CI checks (lint, build, type check) must pass.
