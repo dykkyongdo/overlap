@@ -1,5 +1,5 @@
-# The Temporal worker for Fargate on ARM64 (decision 0009). workers-deploy.yml (M6, iteration 6)
-# will build it once per commit with BUILD_ID set to the commit; a production image without one
+# The Temporal worker for Fargate on ARM64 (decision 0009). deploy.yml builds it once per
+# commit with BUILD_ID set to the commit, and workers-deploy.yml rolls it out; a production image without one
 # won't start (worker.ts). The same image runs the migrations as a one-off task (decision 0017)
 # with its command replaced by:
 #   dbmate --migrations-dir packages/shared/db/migrations --no-dump-schema --wait up
