@@ -1,6 +1,6 @@
 # 0001 design: ask, get a pass, go
 
-- **Status:** Proposed build plan. M0 to M5 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`); M4's "done when" ran on 2026-11-12 and M5's on 2026-11-13 (section 6). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9). M6's iterations 1 to 7 are built and its Terraform is applied; the first deploy and the done-when run follow `infra/deploy-runbook.md`.
+- **Status:** Built, and running in production since 2026-11-26 (M6, section 6). M0 to M5 are built and run locally (`packages/shared`, `packages/workers`, `packages/agent`); M4's "done when" ran on 2026-11-12 and M5's on 2026-11-13 (section 6). M3's Cloud spike passed: Temporal Cloud takes the HTTP calls on its regional host, port 7243 (section 9). M6 is built and deployed: its "done when" ran from the owner's phone and passed by 2026-11-29 (section 6). Only the owner's number can be texted; members wait for [0018](../decisions/0018-safety-before-launch.md) and a verified toll-free number.
 - **Date:** 2026-11-09
 - **Builds on:** Accepted decisions [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS behind a channel layer), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) and [0019](../decisions/0019-agent-model.md) (Claude with tools, Opus 5.5 at low effort), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0013](../decisions/0013-ci-cd-workflows.md)–[0017](../decisions/0017-migrations-dbmate.md) (CI/CD, Terraform, environments, packages, migrations), [0020](../decisions/0020-reply-handling.md) (reply handling), [0023](../decisions/0023-texting-in-canada.md) (the closing line on every pass), [0025](../decisions/0025-the-number-that-matters.md) (the reminder as a question, the day-after answers), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set, the cost cap), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (asked-for passes, "felt unsafe"), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (sensitive words).
 - **Who builds it:** the owner writes the code; this doc says what to build, in what order, and what each step teaches.
@@ -290,7 +290,7 @@ This closes M3's local half. The Cloud half of the spike (section 9) passed too,
 
 **Not covered yet:**
 
-- The webhook doesn't read Twilio's `OptOutType` yet, as decision [0023](../decisions/0023-texting-in-canada.md) says it should. A small change of its own after M3.
+- ~~The webhook doesn't read Twilio's `OptOutType` yet.~~ It does since M6's iteration 2 (`inbound.ts`; section 8, item 8).
 - START only sets the member back to `active`; it doesn't reopen the passes and requests that STOP closed.
 
 **Settled while building M4's tools** (`packages/agent/src/tools.ts`; iteration 3, after review). Three checks in the tool table above are left to the prompt, the golden set ([0026](../decisions/0026-evals-and-cost-cap.md)) and the person approving, not the server, for now:
@@ -353,6 +353,30 @@ And two choices the table didn't spell out:
 
 Nine texts in `messages`, three from Sam and six from overlap, in the order of section 1. The offer's reason and the day-after wording were fixed after this run (above); the run hasn't been repeated since.
 
+**Settled while building M6** (`infra/`, `.github/workflows/`, `packages/workers/Dockerfile`; 2026-11-13 to 2026-11-29). The fixes for each are in `infra/deploy-runbook.md`, "When it fails".
+
+- **The image is built once, in `deploy.yml`,** not in `workers-deploy.yml`: the migrations run from this commit's image before anything else. `workers-deploy.yml` starts when `deploy.yml` succeeds and skips when the worker's code hasn't changed ([0013](../decisions/0013-ci-cd-workflows.md), amended).
+- **The image needs CA certificates.** `node:*-slim` has none, and Temporal's native client reads the system's, so the first worker task stopped with `NativeCertsNotFound`. The Dockerfile installs `ca-certificates` [V].
+- **"Services stable" isn't "rolled out".** ECS can report the service stable before it marks the rollout `COMPLETED`, and stable also describes a rollback. `workers-deploy.yml` waits up to 5 minutes for the primary deployment to be ours and `COMPLETED` [V].
+- **Promotion works with the namespace's `write` permission** and has to wait for the build: `set-current-version` fails until a worker with that build has polled, and exits 0 either way, so the workflow waits for the build to appear and reads the current version back [V, the runs of 2026-11-26 and 2026-11-29].
+- **Hyperdrive is made by `wrangler`, not Terraform** (item 14), and Workers VPC needs no ingress rules on the tunnel, only a running `cloudflared` [V].
+- **GitHub's OIDC subject for this repository is the immutable form,** owner and repository with their numeric ids, so the roles' trust uses that (`github_oidc_subject`) [V].
+- **RDS's time zone data is older than the runtimes'.** It still has Vancouver on UTC-8 in winter; the Worker and the worker use the current rules, UTC-7 all year. A plan seeded for "6 pm" with `at time zone 'America/Vancouver'` was texted as 7 pm. The app does no time zone maths in SQL; hand-written SQL gives Vancouver times as UTC minus 7 hours [V]. ponytail: a rule only by habit; a test that fails on `at time zone` in a query would hold it.
+- **Cloudflare's own Git builds stay disconnected.** Connected, Workers Builds deployed the dev config over the Worker on every push; only `deploy.yml` deploys ([0013](../decisions/0013-ci-cd-workflows.md)).
+- **The Twilio account is still a trial:** every text begins "Sent from your Twilio trial account" and only verified numbers can be texted. Upgrading it, and the verified toll-free number (item 17), come before the first member.
+
+**M6's "done when", run in production (first deploy 2026-11-26, passed by 2026-11-29).** The same code as M5's run, on Cloudflare, Temporal Cloud (`overlap.k0v4f`) and AWS (`us-west-2`), with real texts between the owner's phone and a local Twilio number; `SEND_ONLY_TO` holds that one phone.
+
+| Step | Result |
+| --- | --- |
+| The owner texts "anyone up for a run tomorrow evening?" | A reply arrives; a `suggested` pass waits [S, the owner's report] |
+| `POST /admin/passes/:id/approve` on the production Worker | The offer arrives [S] |
+| "yes!" | "You're in" and the reminder arrive [S] |
+| A worker deploy while the workflow waits | `workers-deploy.yml` rolled the task and promoted the new build; the waiting workflow carried on [V for the deploys, S for the workflow] |
+| The day after the plan | The day-after question arrives; the answer gets the thanks [S] |
+
+The rows marked [S] are as the owner reported them on 2026-11-29; the checks under "The done-when run" in the runbook (every outbound row `sent` with a sid, the workflow Completed in Temporal Cloud, no text's words in the logs) are the owner's to read, since only their terminal reaches production.
+
 ## 7. Milestones
 
 Each milestone is one branch and one PR, which you write. Each teaches something specific.
@@ -374,13 +398,13 @@ Each milestone is one branch and one PR, which you write. Each teaches something
 3. The worker as an ARM64 container, on Temporal Cloud by API key, in a Worker Deployment; a migrations command. Done.
 4. Terraform for AWS: the state bucket, VPC, RDS, Secrets Manager, ECR, ECS (the worker at count 0 on a placeholder image until iteration 6's first push), the migrations task, logs, the GitHub OIDC role. Applied 2026-11-19.
 5. Terraform for Cloudflare and Temporal Cloud (the tunnel and `cloudflared` at count 0, the VPC Service, the namespace in `aws-us-west-2` and its service account); the Worker's production config. Hyperdrive is left to the runbook (item 14). Done.
-6. The workflows: `infra-plan.yml`, `workers-deploy.yml`, `deploy.yml`. From here, merging to `main` deploys production.
-7. `infra/deploy-runbook.md` and the done-when run. Because RDS is private, seeding and the run's checks go through `infra/prod-sql.sh`: the owner starts the migrations task ([0017](../decisions/0017-migrations-dbmate.md)) with its command replaced by `packages/workers/src/sql.ts`, which runs one SQL statement. Owner-only, from their terminal; no workflow calls it. Nothing limits the statement, since whoever can start that task can already run any command in it [I]; by rule it is for reads and for seeding the owner and test plans, and schema changes stay dbmate migrations.
+6. The workflows: `infra-plan.yml`, `workers-deploy.yml`, `deploy.yml`. From here, merging to `main` deploys production. Done.
+7. `infra/deploy-runbook.md` and the done-when run. Because RDS is private, seeding and the run's checks go through `infra/prod-sql.sh`: the owner starts the migrations task ([0017](../decisions/0017-migrations-dbmate.md)) with its command replaced by `packages/workers/src/sql.ts`, which runs one SQL statement. Owner-only, from their terminal; no workflow calls it. Nothing limits the statement, since whoever can start that task can already run any command in it [I]; by rule it is for reads and for seeding the owner and test plans, and schema changes stay dbmate migrations. Done: first deployed 2026-11-26.
 8. The docs and the `v0.1.0` tag.
 
 Left out of M6 on purpose: members other than the owner (`SEND_ONLY_TO` holds one number until [0018](../decisions/0018-safety-before-launch.md)), staging ([0015](../decisions/0015-environments.md)), a second worker task, Multi-AZ RDS, and alarms beyond logs.
 
-**Ships as v0.1.0** once M6 works end to end.
+**Ships as v0.1.0:** M6 worked end to end by 2026-11-29.
 
 ## 8. Decided (2026-11-09)
 
