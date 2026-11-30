@@ -1,9 +1,11 @@
 // The agent's SQL against a real Postgres, migrated by `pnpm db:up`. Runs when DATABASE_URL is
 // set (CI sets it); skipped otherwise. Mirrors packages/workers/src/activities.test.ts.
 
+import { copy } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createDb } from "./db.ts";
+import { runTurn } from "./turn.ts";
 
 const url = process.env.DATABASE_URL;
 
@@ -17,6 +19,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
 
   async function clear() {
     await sql`delete from messages where phone = ${phone}`;
+    // Reports outlive their member (decision 0021), so they go first, by hand.
+    await sql`delete from reports where person_id in (select id from people where phone = ${phone})`;
     await sql`delete from people where phone = ${phone}`; // passes and requests cascade
     await sql`delete from plans where venue = 'Agent Test Park'`;
   }
@@ -259,6 +263,148 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await sql`update requests set status = 'found' where person_id = ${personId}`;
     const second = crypto.randomUUID();
     expect((await db.insertRequest(request(second))).ours).toBe(true);
+  });
+
+  // The REPORT conversation end to end: the real queries under the real fast path.
+  describe("REPORT and BLOCK", () => {
+    const turn = (personId: string, texts: string[], sids: string[]) =>
+      runTurn(personId, texts, { db, signal: async () => true, cancel: async () => {} }, sids);
+    const reports = (personId: string) => sql<
+      { kind: string; step: string | null; messageSid: string; detailsSid: string | null }[]
+    >`select kind, step, message_sid as "messageSid", details_sid as "detailsSid"
+      from reports where person_id = ${personId} order by created_at, id`;
+    const sent = async (personId: string) =>
+      (
+        await sql<{ body: string }[]>`
+          select body from messages where person_id = ${personId} and direction = 'out'
+          order by created_at, id`
+      ).map((m) => m.body);
+
+    test("REPORT, a category, then who: one report, three texts, each written once", async () => {
+      const { personId } = await seed();
+      expect(await turn(personId, ["REPORT"], ["SMr1"])).toBe("report");
+      expect(await reports(personId)).toEqual([
+        { kind: "other", step: "category", messageSid: "SMr1", detailsSid: null },
+      ]);
+      expect(await turn(personId, ["2"], ["SMr2"])).toBe("report");
+      expect(await turn(personId, ["the thursday run, tall guy in a red jacket"], ["SMr3"])).toBe(
+        "report",
+      );
+      const done = [{ kind: "harassment", step: null, messageSid: "SMr1", detailsSid: "SMr3" }];
+      expect(await reports(personId)).toEqual(done);
+      const texts = [copy.reportCategory(), copy.reportWho(), copy.reportThanks()];
+      expect(await sent(personId)).toEqual(texts);
+
+      // Each turn again, as after a crash before its texts were marked read: nothing changes.
+      await turn(personId, ["REPORT"], ["SMr1"]);
+      await turn(personId, ["2"], ["SMr2"]);
+      await turn(personId, ["the thursday run, tall guy in a red jacket"], ["SMr3"]);
+      expect(await reports(personId)).toEqual(done);
+      expect(await sent(personId)).toEqual(texts);
+
+      // The conversation is over, so the next text is an ordinary one.
+      expect(await turn(personId, ["thanks"], ["SMr4"])).toBe("for the model");
+    });
+
+    test("a run that died between the step and its reply sends the reply the second time", async () => {
+      const { personId } = await seed();
+      await db.startReport({ personId, kind: "other", step: "category", sid: "SMc1" });
+      expect(await sent(personId)).toEqual([]);
+      expect(await turn(personId, ["REPORT"], ["SMc1"])).toBe("report");
+      expect(await reports(personId)).toHaveLength(1);
+      expect(await sent(personId)).toEqual([copy.reportCategory()]);
+    });
+
+    test("words where a number was asked for are filed as their own account", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["report"], ["SMw1"]);
+      await turn(personId, ["he kept messaging me after the run"], ["SMw2"]);
+      expect(await reports(personId)).toEqual([
+        { kind: "other", step: null, messageSid: "SMw1", detailsSid: "SMw2" },
+      ]);
+    });
+
+    test("4 is felt unsafe: the emergency words, then who", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["REPORT"], ["SMu1"]);
+      await turn(personId, ["4"], ["SMu2"]);
+      expect((await reports(personId))[0]).toMatchObject({ kind: "felt_unsafe", step: "who" });
+      expect((await sent(personId)).slice(1)).toEqual([copy.feltUnsafe(), copy.reportWho()]);
+    });
+
+    test("BLOCK asks who; STOP in the middle stops them and closes it as it stands", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["block"], ["SMb1"]);
+      expect(await sent(personId)).toEqual([copy.blockWho()]);
+      expect(await turn(personId, ["STOP"], ["SMb2"])).toBe("stopped");
+      expect(await reports(personId)).toEqual([
+        { kind: "block", step: null, messageSid: "SMb1", detailsSid: null },
+      ]);
+      expect(await db.personStatus(personId)).toBe("stopped");
+
+      // Stopped: a new REPORT is saved for a person and nothing is sent.
+      expect(await turn(personId, ["REPORT"], ["SMb3"])).toBe("report");
+      expect(await turn(personId, ["REPORT"], ["SMb3"])).toBe("report");
+      expect(await reports(personId)).toHaveLength(2);
+      expect(await sent(personId)).toEqual([copy.blockWho()]);
+    });
+
+    test("an unanswered question lapses after an hour, and a new REPORT closes it", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["REPORT"], ["SMl1"]);
+      await sql`update reports set asked_at = now() - interval '61 minutes' where person_id = ${personId}`;
+      expect(await turn(personId, ["anything on saturday?"], ["SMl2"])).toBe("for the model");
+      expect(await turn(personId, ["REPORT"], ["SMl3"])).toBe("report");
+      expect((await reports(personId)).map((r) => r.step)).toEqual([null, "category"]);
+    });
+
+    test("the hour runs from the question, not from REPORT", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["REPORT"], ["SMh1"]);
+      await sql`
+        update reports set created_at = now() - interval '59 minutes',
+                           asked_at = now() - interval '59 minutes'
+        where person_id = ${personId}`;
+      await turn(personId, ["1"], ["SMh2"]);
+      // An hour and a half after REPORT, half an hour after "who?" was asked.
+      await sql`
+        update reports set created_at = now() - interval '90 minutes',
+                           asked_at = now() - interval '30 minutes'
+        where person_id = ${personId}`;
+      expect(await turn(personId, ["sam, from the run"], ["SMh3"])).toBe("report");
+      expect(await reports(personId)).toEqual([
+        { kind: "uncomfortable", step: null, messageSid: "SMh1", detailsSid: "SMh3" },
+      ]);
+    });
+
+    test("REPORT or BLOCK while a report is open starts a new one and closes the old", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["BLOCK"], ["SMn1"]);
+      await turn(personId, ["sam from the run"], ["SMn2"]);
+      await turn(personId, ["block"], ["SMn3"]); // a second person
+      await turn(personId, ["REPORT"], ["SMn4"]); // then something else, before answering
+      expect(await reports(personId)).toEqual([
+        { kind: "block", step: null, messageSid: "SMn1", detailsSid: "SMn2" },
+        { kind: "block", step: null, messageSid: "SMn3", detailsSid: null },
+        { kind: "other", step: "category", messageSid: "SMn4", detailsSid: null },
+      ]);
+      expect(await sent(personId)).toEqual([
+        copy.blockWho(),
+        copy.reportThanks(),
+        copy.blockWho(),
+        copy.reportCategory(),
+      ]);
+      // And each of those again changes nothing.
+      await turn(personId, ["block"], ["SMn3"]);
+      await turn(personId, ["REPORT"], ["SMn4"]);
+      expect(await reports(personId)).toHaveLength(3);
+    });
+
+    test("felt unsafe in the model's turn isn't mistaken for a conversation on a retry", async () => {
+      const { personId } = await seed();
+      await db.saveReport({ personId, kind: "felt_unsafe", sid: "SMm1" });
+      expect(await turn(personId, ["it got weird at the end"], ["SMm1"])).toBe("for the model");
+    });
   });
 
   test("replies are saved once per key; recent history leaves out this turn and held replies", async () => {

@@ -1,4 +1,4 @@
-import { copy, type PersonStatus } from "@overlap/shared";
+import { copy, type PersonStatus, type ReportKind, type ReportStep } from "@overlap/shared";
 import { expect, test, vi } from "vitest";
 import type { OpenQuestion } from "./db.ts";
 import { runTurn } from "./turn.ts";
@@ -18,6 +18,15 @@ function deps(
     restart: vi.fn(async () => {}),
     saveReport: vi.fn(async () => {}),
     saveReply: vi.fn(async () => {}),
+    // No report conversation unless a test says so; db.test.ts runs the real one on Postgres.
+    reportForText: vi.fn(async () => undefined),
+    openReport: vi.fn(
+      async (): Promise<{ id: string; kind: ReportKind; step: ReportStep } | undefined> =>
+        undefined,
+    ),
+    startReport: vi.fn(async () => "r1"),
+    moveReport: vi.fn(async () => {}),
+    closeReports: vi.fn(async () => {}),
   };
   return {
     db,
@@ -122,4 +131,64 @@ test("what the fast path doesn't settle goes to the model, once", async () => {
   expect(await runTurn("p1", ["yep"], { ...answered, model: unused })).toBe("answered");
   expect(await runTurn("p1", ["STOP"], { ...answered, model: unused })).toBe("stopped");
   expect(unused).not.toHaveBeenCalled();
+});
+
+test("REPORT opens a report and asks what happened, without the model", async () => {
+  const d = deps("active", [offer]);
+  const model = vi.fn(async () => "");
+  expect(await runTurn("p1", ["Report"], { ...d, model }, ["SM1"])).toBe("report");
+  expect(d.db.startReport).toHaveBeenCalledWith({
+    personId: "p1",
+    kind: "other",
+    step: "category",
+    sid: "SM1",
+  });
+  expect(d.db.saveReply).toHaveBeenCalledWith({
+    personId: "p1",
+    body: copy.reportCategory(),
+    kind: "reply",
+    key: "report:SM1:0",
+  });
+  expect(model).not.toHaveBeenCalled();
+});
+
+test("while a report is open, a yes answers its question, not the open offer", async () => {
+  const d = deps("active", [offer]);
+  d.db.openReport.mockResolvedValue({ id: "r1", kind: "block", step: "who" });
+  expect(await runTurn("p1", ["yes"], d, ["SM2"])).toBe("report");
+  expect(d.signal).not.toHaveBeenCalled();
+  expect(d.db.moveReport).toHaveBeenCalledWith("r1", {
+    kind: "block",
+    step: null,
+    details: true,
+    unsafe: false,
+    replies: [copy.reportThanks()],
+    sid: "SM2",
+  });
+});
+
+test("STOP and felt unsafe still win over an open report, and close it", async () => {
+  const stop = deps("active");
+  stop.db.openReport.mockResolvedValue({ id: "r1", kind: "other", step: "category" });
+  expect(await runTurn("p1", ["stop"], stop, ["SM1"])).toBe("stopped");
+  expect(stop.db.closeReports).toHaveBeenCalledWith("p1");
+  expect(stop.db.moveReport).not.toHaveBeenCalled();
+
+  const unsafe = deps("active");
+  unsafe.db.openReport.mockResolvedValue({ id: "r1", kind: "other", step: "category" });
+  expect(await runTurn("p1", ["he followed me home"], unsafe, ["SM1"])).toBe("felt unsafe");
+  expect(unsafe.db.closeReports).toHaveBeenCalledWith("p1");
+  expect(unsafe.db.moveReport).not.toHaveBeenCalled();
+});
+
+test("REPORT from a stopped member is saved for a person, with no text back", async () => {
+  const d = deps("stopped");
+  expect(await runTurn("p1", ["BLOCK"], d, ["SM1"])).toBe("report");
+  expect(d.db.startReport).toHaveBeenCalledWith({
+    personId: "p1",
+    kind: "block",
+    step: null,
+    sid: "SM1",
+  });
+  expect(d.db.saveReply).not.toHaveBeenCalled();
 });
