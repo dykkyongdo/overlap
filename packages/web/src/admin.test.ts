@@ -22,8 +22,18 @@ vi.mock("@opennextjs/cloudflare", () => ({
   getCloudflareContext: async () => ({ env: { ADMIN_TOKEN: "secret\n", AGENT: agent } }),
 }));
 
+const refresh = vi.fn();
+vi.mock("next/cache", () => ({ refresh }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Error(`redirect ${to}`);
+  },
+}));
+
 const { adminCall } = await import("./admin.ts");
-const { login, logout } = await import("./app/actions.ts");
+const { decidePass, handleReport, heldReply, login, logout, resolveReport } = await import(
+  "./app/actions.ts"
+);
 const COOKIE = "__Host-overlap-admin";
 
 beforeEach(() => {
@@ -72,4 +82,57 @@ test("logout clears the cookie with the flags that let the browser drop it", asy
     maxAge: 0,
   });
   await expect(adminCall("/admin/inbox")).rejects.toThrow("Not logged in");
+});
+
+// The inbox's buttons (S2.5).
+const ID = "11111111-1111-4111-8111-111111111111";
+const PLAN = "22222222-2222-4222-8222-222222222222";
+const WHO = "33333333-3333-4333-8333-333333333333";
+const none = new FormData();
+const sent = () => agent.fetch.mock.calls.map(([r]) => `${r.method} ${new URL(r.url).pathname}`);
+
+test("every button, called directly without the cookie, is refused before the agent", async () => {
+  const about = new FormData();
+  about.set("about", `${PLAN}:${WHO}`);
+  for (const call of [
+    () => decidePass(ID, "approve", "", none),
+    () => heldReply(ID, "send", "", none),
+    () => resolveReport(ID, "", about),
+    () => handleReport(ID, "", none),
+  ]) {
+    await expect(call()).rejects.toThrow("Not logged in");
+  }
+  expect(agent.fetch).not.toHaveBeenCalled();
+});
+
+test("logged in, each button is one POST to its route, and the agent's refusal is shown", async () => {
+  jar.set(COOKIE, await sessionCookie("secret", new Date()));
+  refresh.mockClear();
+  expect(await decidePass(ID, "reject", "", none)).toBe("");
+  expect(await heldReply(ID, "discard", "", none)).toBe("");
+  expect(refresh).toHaveBeenCalledTimes(2);
+
+  const about = new FormData();
+  about.set("about", `${PLAN}:${WHO}`);
+  expect(await resolveReport(ID, "", about)).toBe("");
+  expect(await agent.fetch.mock.calls[2]?.[0].json()).toEqual({ aboutPersonId: WHO, planId: PLAN });
+  await expect(handleReport(ID, "", none)).rejects.toThrow("redirect /");
+  expect(sent()).toEqual([
+    `POST /admin/passes/${ID}/reject`,
+    `POST /admin/replies/${ID}/discard`,
+    `POST /admin/reports/${ID}/resolve`,
+    `POST /admin/reports/${ID}/handled`,
+  ]);
+
+  agent.fetch.mockResolvedValueOnce(new Response("Already sent", { status: 409 }));
+  expect(await heldReply(ID, "send", "", none)).toBe("Already sent");
+});
+
+test("arguments from the browser never shape the path", async () => {
+  jar.set(COOKIE, await sessionCookie("secret", new Date()));
+  expect(await decidePass("../inbox", "approve", "", none)).not.toBe("");
+  expect(await decidePass(ID, "approve/../../x", "", none)).not.toBe("");
+  expect(await heldReply(ID, "approve", "", none)).not.toBe("");
+  expect(await resolveReport(ID, "", none)).toBe("Pick who it was about first.");
+  expect(agent.fetch).not.toHaveBeenCalled();
 });

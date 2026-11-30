@@ -1,5 +1,8 @@
+import Link from "next/link";
 import { adminCall, isAdmin } from "../admin.ts";
-import { logout } from "./actions.ts";
+import { Act } from "./act.tsx";
+import { decidePass, heldReply, logout } from "./actions.ts";
+import { KINDS, when } from "./format.ts";
 import { Login } from "./login.tsx";
 
 // Rendered per request: no prerender, so nothing here reads build-time bindings (research 18).
@@ -16,7 +19,8 @@ interface Report {
 }
 interface Inbox {
   reports: Report[];
-  held: { id: string; firstName: string; body: string; createdAt: string }[];
+  // `texts` is missing for the minutes a deploy has the new page and the old agent.
+  held: { id: string; firstName: string; body: string; createdAt: string; texts?: string[] }[];
   passes: {
     id: string;
     firstName: string;
@@ -28,25 +32,11 @@ interface Inbox {
   }[];
 }
 
-const KINDS: Record<string, string> = {
-  felt_unsafe: "Felt unsafe",
-  harassment: "Harassment",
-  uncomfortable: "Uncomfortable",
-  no_show: "No-show",
-  other: "Other",
-  block: "Block request",
-};
-
-// ponytail: reports and held replies in Vancouver time, the only city; the owner's own zone
-// when there's a second one.
-const when = (iso: string, timeZone = "America/Vancouver") =>
-  new Date(iso).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short", timeZone });
-
 function ReportItem({ r }: { r: Report }) {
   return (
     <li>
-      <strong>{KINDS[r.kind] ?? r.kind}</strong> from {r.firstName ?? "a member who has left"},{" "}
-      {when(r.createdAt)}
+      <Link href={`/reports/${r.id}`}>{KINDS[r.kind] ?? r.kind}</Link> from{" "}
+      {r.firstName ?? "a member who has left"}, {when(r.createdAt)}
       {r.step && " (still answering)"}
       {r.aboutPersonId && " (resolved, not yet handled)"}
     </li>
@@ -54,8 +44,8 @@ function ReportItem({ r }: { r: Report }) {
 }
 
 // Design 0004, section 6: reports ("felt unsafe" first, as the agent sorts them), block
-// requests, held replies, suggested passes. S2.5 adds the buttons, each report's own page
-// (GET /admin/reports/:id) and the texts a held reply answers; introductions join in S4.
+// requests, held replies, suggested passes. A report opens to its own page; introductions join
+// in S4.
 export default async function Home() {
   if (!(await isAdmin())) {
     return (
@@ -103,7 +93,16 @@ export default async function Home() {
       <ul>
         {inbox.held.map((h) => (
           <li key={h.id}>
-            To {h.firstName}, {when(h.createdAt)}: <q>{h.body}</q>
+            To {h.firstName}, {when(h.createdAt)}
+            <br />
+            They wrote:{" "}
+            {h.texts?.length
+              ? h.texts.map((t) => <q key={t}>{t} </q>)
+              : "(nothing in the hour before)"}
+            <br />
+            The draft: <q>{h.body}</q>{" "}
+            <Act action={heldReply.bind(null, h.id, "send")} label="Send" />{" "}
+            <Act action={heldReply.bind(null, h.id, "discard")} label="Discard" />
           </li>
         ))}
       </ul>
@@ -113,7 +112,9 @@ export default async function Home() {
         {inbox.passes.map((p) => (
           <li key={p.id}>
             {p.firstName}: <strong>{p.title}</strong>, {when(p.startsAt, p.timezone)}
-            {p.asked && " (they asked)"}: <q>{p.reason}</q>
+            {p.asked && " (they asked)"}: <q>{p.reason}</q>{" "}
+            <Act action={decidePass.bind(null, p.id, "approve")} label="Approve" />{" "}
+            <Act action={decidePass.bind(null, p.id, "reject")} label="Reject" />
           </li>
         ))}
       </ul>
