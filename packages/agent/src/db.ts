@@ -70,6 +70,66 @@ export interface InboundText {
   key: string;
 }
 
+/** What waits for a person (GET /admin/inbox). */
+export interface Inbox {
+  reports: {
+    id: string;
+    kind: ReportKind;
+    step: ReportStep | null;
+    createdAt: Date;
+    personId: string | null;
+    firstName: string | null;
+    aboutPersonId: string | null;
+  }[];
+  held: { id: string; personId: string; firstName: string; body: string; createdAt: Date }[];
+  passes: {
+    id: string;
+    firstName: string;
+    title: string;
+    startsAt: Date;
+    timezone: string;
+    reason: string;
+    textReason: string | null;
+    asked: boolean;
+    createdAt: Date;
+  }[];
+}
+
+/** One report, for the person deciding who it is about (GET /admin/reports/:id). */
+export interface ReportDetail {
+  report: {
+    id: string;
+    kind: ReportKind;
+    step: ReportStep | null;
+    createdAt: Date;
+    handledAt: Date | null;
+    personId: string | null;
+    firstName: string | null;
+    aboutPersonId: string | null;
+    planId: string | null;
+    /** The text that opened it, and the one that says who: both are in `texts`, by sid. */
+    messageSid: string;
+    detailsSid: string | null;
+    /** Reports this member has made, this one included. */
+    reportsMade: number;
+  };
+  texts: {
+    direction: "in" | "out";
+    kind: string;
+    body: string;
+    sid: string | null;
+    createdAt: Date;
+  }[];
+  /** Plans the reporter said yes to in the 30 days before, with who else said yes. */
+  plans: {
+    id: string;
+    title: string;
+    startsAt: Date;
+    timezone: string;
+    attendees: { id: string; firstName: string; reportsAbout: number }[];
+  }[];
+}
+
 /** Replies are dry runs unless `sms` says live (index.ts reads it from the Worker's env). */
 export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
   return {
@@ -287,7 +347,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     /**
      * The last `limit` texts in and out, oldest first, leaving out this turn's own texts (by
-     * Twilio sid), which the prompt shows separately. Held replies weren't sent, so they're out.
+     * Twilio sid), which the prompt shows separately. Held replies weren't sent, so they're out, whatever a
+     * person did with them since (one that was sent is in here as its own `reply`).
      */
     async recentMessages(
       personId: string,
@@ -296,7 +357,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     ): Promise<RecentMessage[]> {
       const rows = await sql<RecentMessage[]>`
         select direction, kind, body, created_at as "createdAt" from messages
-        where person_id = ${personId} and kind <> 'reply_held'
+        where person_id = ${personId} and kind not like 'reply\\_held%'
           and (provider_sid is null or provider_sid <> all(${excludeSids}::text[]))
         order by created_at desc, id desc
         limit ${limit}`;
@@ -389,6 +450,130 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     /** STOP or "felt unsafe" ends an open conversation as it stands; a person still reads it. */
     async closeReports(personId: string): Promise<void> {
       await sql`update reports set step = null where person_id = ${personId} and step is not null`;
+    },
+
+    // The owner's inbox (admin.ts; design 0004, section 6).
+
+    /** Everything waiting for a person: open reports ("felt unsafe" first), held replies, suggested passes. */
+    async inbox(): Promise<Inbox> {
+      const reports = await sql<Inbox["reports"]>`
+        select r.id, r.kind, r.step, r.created_at as "createdAt", r.person_id as "personId",
+               pe.first_name as "firstName", r.about_person_id as "aboutPersonId"
+        from reports r left join people pe on pe.id = r.person_id
+        where r.handled_at is null
+        order by (r.kind = 'felt_unsafe') desc, r.created_at desc`;
+      const held = await sql<Inbox["held"]>`
+        select m.id, m.person_id as "personId", pe.first_name as "firstName", m.body,
+               m.created_at as "createdAt"
+        from messages m join people pe on pe.id = m.person_id
+        where m.kind = 'reply_held'
+        order by m.created_at desc`;
+      const passes = await sql<Inbox["passes"]>`
+        select p.id, pe.first_name as "firstName", pl.title, pl.starts_at as "startsAt",
+               pl.timezone, p.reason, p.text_reason as "textReason", p.asked,
+               p.created_at as "createdAt"
+        from passes p join people pe on pe.id = p.person_id join plans pl on pl.id = p.plan_id
+        where p.status = 'suggested'
+        order by p.created_at desc`;
+      return { reports, held, passes };
+    },
+
+    /**
+     * One report with what a person needs to act on it: the member's texts from the day around
+     * it, how many reports they have made, and the plans they went to lately with who else was
+     * going, each with the reports already made about them (decision 0024, consequences).
+     * ponytail: "lately" is 30 days and "around" is a day each way; make them the page's choice
+     * if a report ever needs more.
+     */
+    async reportDetail(id: string): Promise<ReportDetail | undefined> {
+      const [report] = await sql<ReportDetail["report"][]>`
+        select r.id, r.kind, r.step, r.created_at as "createdAt", r.handled_at as "handledAt",
+               r.person_id as "personId", pe.first_name as "firstName",
+               r.about_person_id as "aboutPersonId", r.plan_id as "planId",
+               r.message_sid as "messageSid", r.details_sid as "detailsSid",
+               (select count(*)::int from reports mine where mine.person_id = r.person_id)
+                 as "reportsMade"
+        from reports r left join people pe on pe.id = r.person_id
+        where r.id = ${id}`;
+      if (!report) return undefined;
+      const texts = await sql<ReportDetail["texts"]>`
+        select m.direction, m.kind, m.body, m.provider_sid as "sid", m.created_at as "createdAt"
+        from messages m
+        where m.person_id = ${report.personId}
+          and m.created_at between ${report.createdAt}::timestamptz - interval '1 day'
+                               and ${report.createdAt}::timestamptz + interval '1 day'
+        order by m.created_at, m.id`;
+      const plans = await sql<ReportDetail["plans"]>`
+        select pl.id, pl.title, pl.starts_at as "startsAt", pl.timezone,
+          coalesce((
+            select json_agg(json_build_object(
+                     'id', o.id, 'firstName', o.first_name,
+                     'reportsAbout', (select count(*)::int from reports a where a.about_person_id = o.id))
+                   order by o.first_name)
+            from passes op join people o on o.id = op.person_id
+            where op.plan_id = pl.id and op.status = 'accepted' and o.id <> ${report.personId}
+          ), '[]'::json) as attendees
+        from passes p join plans pl on pl.id = p.plan_id
+        where p.person_id = ${report.personId} and p.status = 'accepted'
+          and pl.starts_at > ${report.createdAt}::timestamptz - interval '30 days'
+        order by pl.starts_at desc`;
+      return { report, texts, plans };
+    },
+
+    /**
+     * Who the report is about, and the block between the two (one row per pair, so a second
+     * report about the same person changes nothing). In one transaction.
+     */
+    async resolveReport(
+      id: string,
+      aboutPersonId: string,
+      planId: string | null,
+    ): Promise<"blocked" | "no report" | "same person" | "no such person or plan"> {
+      return sql.begin(async (tx) => {
+        const [report] = await tx<{ personId: string | null }[]>`
+          select person_id as "personId" from reports where id = ${id} for update`;
+        if (!report?.personId) return "no report";
+        if (report.personId === aboutPersonId) return "same person";
+        const [known] = await tx`
+          select 1 from people pe
+          where pe.id = ${aboutPersonId}
+            and (${planId}::uuid is null or exists (select 1 from plans where id = ${planId}::uuid))`;
+        if (!known) return "no such person or plan";
+        await tx`
+          update reports set about_person_id = ${aboutPersonId}, plan_id = ${planId}
+          where id = ${id}`;
+        await tx`
+          insert into blocks (person_a, person_b, report_id)
+          values (least(${report.personId}::uuid, ${aboutPersonId}::uuid),
+                  greatest(${report.personId}::uuid, ${aboutPersonId}::uuid), ${id})
+          on conflict do nothing`;
+        return "blocked";
+      });
+    },
+
+    /** A person has followed up. False if it was handled already, or isn't there. */
+    async handleReport(id: string): Promise<boolean> {
+      const rows = await sql`
+        update reports set handled_at = now(), step = null
+        where id = ${id} and handled_at is null returning id`;
+      return rows.length === 1;
+    },
+
+    /** A held reply and what became of it: `reply_held`, `reply_held_sent` or `reply_held_discarded`. */
+    async heldReply(
+      id: string,
+    ): Promise<{ personId: string; body: string; kind: string } | undefined> {
+      const [row] = await sql<{ personId: string; body: string; kind: string }[]>`
+        select person_id as "personId", body, kind from messages
+        where id = ${id} and kind like 'reply\\_held%' and person_id is not null`;
+      return row;
+    },
+
+    /** Out of the inbox: the owner sent it (as a new `reply` row) or threw it away. */
+    async closeHeldReply(id: string, how: "sent" | "discarded"): Promise<void> {
+      await sql`
+        update messages set kind = ${`reply_held_${how}`}
+        where id = ${id} and kind = 'reply_held'`;
     },
 
     /** The short summary matching reads (design 0001, section 6, `update_preferences`). */

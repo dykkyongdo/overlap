@@ -1,8 +1,10 @@
 // The Worker's routes, kept apart from index.ts so plain Vitest can run them (index.ts imports
 // cloudflare:workers). POST /twilio/inbound is the Twilio webhook (design 0001, section 3);
-// POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1).
+// POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1); the
+// rest of /admin is the owner's inbox (admin.ts). Every /admin route needs the bearer token.
 
 import { passWorkflowId, type SIGNALS } from "@overlap/shared";
+import { inboxRoutes } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { stopMember } from "./stop.ts";
 import { isValidTwilioSignature } from "./twilio.ts";
@@ -32,8 +34,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (request.method === "POST" && pathname === "/twilio/inbound") return inbound(request, deps);
-  const admin = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
-  if (admin) return decide(request, deps, admin[1] ?? "", admin[2] as Decision);
+  if (pathname.startsWith("/admin/")) {
+    // One check for every admin route, before the database is opened or a path is matched, so
+    // a caller without the token learns nothing about what exists.
+    const given = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (!given || !deps.adminToken || !(await sameToken(given, deps.adminToken))) {
+      return new Response("Forbidden", { status: 403 });
+    }
+    const pass = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
+    if (pass) return decide(deps, pass[1] ?? "", pass[2] as Decision);
+    const inbox = await inboxRoutes(request, deps.db);
+    if (inbox) return inbox;
+  }
   return new Response("Not found", { status: 404 });
 }
 
@@ -70,11 +82,7 @@ async function inbound(request: Request, deps: Deps): Promise<Response> {
  * after an approve can't be silently dropped by the workflow, which keeps the first signal. If the
  * signal doesn't land, the record is undone and the owner can try again.
  */
-async function decide(request: Request, deps: Deps, passId: string, action: Decision) {
-  const given = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
-  if (!given || !deps.adminToken || !(await sameToken(given, deps.adminToken))) {
-    return new Response("Forbidden", { status: 403 });
-  }
+async function decide(deps: Deps, passId: string, action: Decision) {
   if (!UUID.test(passId)) return new Response("No such pass", { status: 404 });
 
   const db = deps.db();

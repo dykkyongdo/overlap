@@ -242,3 +242,141 @@ test("only POST reaches the admin routes, and only approve or reject", async () 
   expect((await handle(get, d)).status).toBe(404);
   expect((await handle(decide("delete"), d)).status).toBe(404);
 });
+
+// The inbox routes (admin.ts). The queries themselves run on Postgres in db.test.ts.
+
+const REPORT = "00000000-0000-4000-8000-000000000004";
+const REPLY = "00000000-0000-4000-8000-000000000005";
+const OTHER = "00000000-0000-4000-8000-000000000006";
+const admin = (path: string, init: RequestInit = {}, token: string | null = ADMIN) =>
+  new Request(`http://localhost:8787/admin/${path}`, {
+    ...init,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+/** A database with only the inbox's queries, each a spy. */
+function inbox(saveReply = vi.fn(async (): Promise<void> => {})) {
+  const db = {
+    inbox: vi.fn(async () => ({ reports: [], held: [], passes: [] })),
+    reportDetail: vi.fn(async () => ({ report: { id: REPORT }, texts: [], plans: [] })),
+    resolveReport: vi.fn(async () => "blocked"),
+    handleReport: vi.fn(async () => true),
+    heldReply: vi.fn(async () => ({ personId: "p1", body: "About Sam...", kind: "reply_held" })),
+    saveReply,
+    closeHeldReply: vi.fn(async () => {}),
+  };
+  const opened = vi.fn(() => db as unknown as Db);
+  const d: Deps = { ...deps().d, db: opened };
+  return { d, db, opened };
+}
+
+test("every inbox route is 403 without the token, and the database isn't opened", async () => {
+  const requests = [
+    admin("inbox", {}, null),
+    admin(`reports/${REPORT}`, {}, "wrong"),
+    admin(`reports/${REPORT}/resolve`, { method: "POST" }, null),
+    admin(`reports/${REPORT}/handled`, { method: "POST" }, null),
+    admin(`replies/${REPLY}/send`, { method: "POST" }, null),
+    admin("nothing-here", {}, null), // unknown paths too: no token, no map of what exists
+  ];
+  for (const request of requests) {
+    const { d, opened } = inbox();
+    expect((await handle(request, d)).status).toBe(403);
+    expect(opened).not.toHaveBeenCalled();
+  }
+});
+
+test("the inbox and a report come back as JSON; an unknown report or path is 404", async () => {
+  const { d, db } = inbox();
+  const list = await handle(admin("inbox"), d);
+  expect(list.status).toBe(200);
+  expect(await list.json()).toEqual({ reports: [], held: [], passes: [] });
+  expect(await (await handle(admin(`reports/${REPORT}`), d)).json()).toMatchObject({
+    report: { id: REPORT },
+  });
+
+  db.reportDetail.mockResolvedValue(undefined as never);
+  expect((await handle(admin(`reports/${REPORT}`), d)).status).toBe(404);
+  expect((await handle(admin("reports/not-a-uuid"), d)).status).toBe(404);
+  expect((await handle(admin("nothing-here"), d)).status).toBe(404);
+  expect((await handle(admin("inbox", { method: "POST" }), d)).status).toBe(404);
+});
+
+test("resolving a report records who it was about; a bad body changes nothing", async () => {
+  const body = (b: unknown) => ({ method: "POST", body: JSON.stringify(b) });
+  const { d, db } = inbox();
+  const ok = await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER })), d);
+  expect(ok.status).toBe(200);
+  expect(db.resolveReport).toHaveBeenCalledWith(REPORT, OTHER, null);
+  await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER, planId: PASS })), d);
+  expect(db.resolveReport).toHaveBeenLastCalledWith(REPORT, OTHER, PASS);
+
+  db.resolveReport.mockClear();
+  for (const bad of [{}, { aboutPersonId: "sam" }, { aboutPersonId: OTHER, planId: 7 }]) {
+    expect((await handle(admin(`reports/${REPORT}/resolve`, body(bad)), d)).status).toBe(400);
+  }
+  const noJson = admin(`reports/${REPORT}/resolve`, { method: "POST", body: "nope" });
+  expect((await handle(noJson, d)).status).toBe(400);
+  expect(db.resolveReport).not.toHaveBeenCalled();
+
+  for (const [result, status] of [
+    ["no report", 404],
+    ["same person", 400],
+    ["no such person or plan", 400],
+  ] as const) {
+    db.resolveReport.mockResolvedValueOnce(result);
+    const res = await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER })), d);
+    expect(res.status).toBe(status);
+  }
+});
+
+test("a report is marked handled once", async () => {
+  const { d, db } = inbox();
+  expect((await handle(admin(`reports/${REPORT}/handled`, { method: "POST" }), d)).status).toBe(
+    200,
+  );
+  db.handleReport.mockResolvedValue(false);
+  expect((await handle(admin(`reports/${REPORT}/handled`, { method: "POST" }), d)).status).toBe(
+    409,
+  );
+});
+
+test("a held reply is sent as the member's reply under its own key, then leaves the inbox", async () => {
+  const { d, db } = inbox();
+  const res = await handle(admin(`replies/${REPLY}/send`, { method: "POST" }), d);
+  expect(res.status).toBe(200);
+  expect(db.saveReply).toHaveBeenCalledWith({
+    personId: "p1",
+    body: "About Sam...",
+    kind: "reply",
+    key: `held:${REPLY}`,
+  });
+  expect(db.closeHeldReply).toHaveBeenCalledWith(REPLY, "sent");
+
+  // Pressed again, or discarded after: it says what happened and sends nothing.
+  db.heldReply.mockResolvedValue({ personId: "p1", body: "x", kind: "reply_held_sent" });
+  db.saveReply.mockClear();
+  const again = await handle(admin(`replies/${REPLY}/send`, { method: "POST" }), d);
+  expect([again.status, await again.text()]).toEqual([409, "Already sent"]);
+  expect((await handle(admin(`replies/${REPLY}/discard`, { method: "POST" }), d)).status).toBe(409);
+  expect(db.saveReply).not.toHaveBeenCalled();
+});
+
+test("a send that throws leaves the reply held; discarding sends nothing", async () => {
+  const failing = inbox(
+    vi.fn(async () => {
+      throw new Error("Twilio is down");
+    }),
+  );
+  await expect(
+    handle(admin(`replies/${REPLY}/send`, { method: "POST" }), failing.d),
+  ).rejects.toThrow("Twilio is down");
+  expect(failing.db.closeHeldReply).not.toHaveBeenCalled();
+
+  const { d, db } = inbox();
+  expect((await handle(admin(`replies/${REPLY}/discard`, { method: "POST" }), d)).status).toBe(200);
+  expect(db.saveReply).not.toHaveBeenCalled();
+  expect(db.closeHeldReply).toHaveBeenCalledWith(REPLY, "discarded");
+
+  db.heldReply.mockResolvedValue(undefined as never);
+  expect((await handle(admin(`replies/${REPLY}/send`, { method: "POST" }), d)).status).toBe(404);
+});

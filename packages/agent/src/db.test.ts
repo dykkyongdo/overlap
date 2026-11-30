@@ -452,6 +452,131 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     });
   });
 
+  // The owner's inbox (admin.ts), on the real tables.
+  describe("the inbox", () => {
+    async function two() {
+      const { personId, planIds } = await seed();
+      const [other] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+      return { personId, otherId: other?.id ?? "", planIds };
+    }
+    const inbound = (personId: string, sid: string, body: string) => sql`
+      insert into messages (person_id, phone, direction, body, kind, provider_sid, status, idempotency_key)
+      values (${personId}, ${phone}, 'in', ${body}, 'inbound', ${sid}, 'received', ${`in:${sid}`})`;
+
+    test("lists what waits for a person, felt unsafe first, and nothing that's done", async () => {
+      const { personId, planIds } = await two();
+      await db.startReport({ personId, kind: "block", step: null, sid: "SMi1" });
+      await db.saveReport({ personId, kind: "felt_unsafe", sid: "SMi2" });
+      await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key: "SMi3:held" });
+      await db.saveReply({ personId, body: "Hi!", kind: "reply", key: "SMi3:sent" });
+      const suggested = await pass(personId, planIds[0], "suggested");
+      await pass(personId, planIds[1], "sent");
+
+      const mine = async () => {
+        const all = await db.inbox();
+        return {
+          reports: all.reports.filter((r) => r.personId === personId).map((r) => r.kind),
+          held: all.held.filter((h) => h.personId === personId).map((h) => h.body),
+          passes: all.passes.filter((p) => p.id === suggested).map((p) => p.title),
+        };
+      };
+      expect(await mine()).toEqual({
+        reports: ["felt_unsafe", "block"],
+        held: ["About Bo..."],
+        passes: ["Plan 1"],
+      });
+      const [first] = (await db.inbox()).reports.filter((r) => r.personId === personId);
+      expect(first).toMatchObject({ firstName: "Ari", aboutPersonId: null });
+
+      expect(await db.handleReport(first?.id ?? "")).toBe(true);
+      expect(await db.handleReport(first?.id ?? "")).toBe(false);
+      expect((await mine()).reports).toEqual(["block"]);
+    });
+
+    test("a report's page: their texts, their own count, and who else went to their plans", async () => {
+      const { personId, otherId, planIds } = await two();
+      const [p0 = "", p1 = ""] = planIds;
+      await pass(personId, p0, "accepted");
+      await pass(otherId, p0, "accepted"); // Bo went to the same plan
+      await pass(personId, p1, "declined"); // a plan they didn't go to isn't offered
+      await inbound(personId, "SMd1", "REPORT");
+      const id = await db.startReport({ personId, kind: "other", step: "who", sid: "SMd1" });
+      await inbound(personId, "SMd2", "the run, tall guy in a red jacket");
+      await db.moveReport(id, { kind: "harassment", step: null, details: true, sid: "SMd2" });
+
+      const detail = await db.reportDetail(id);
+      expect(detail?.report).toMatchObject({
+        kind: "harassment",
+        firstName: "Ari",
+        messageSid: "SMd1",
+        detailsSid: "SMd2",
+        reportsMade: 1,
+        aboutPersonId: null,
+      });
+      expect(detail?.texts.map((t) => [t.sid, t.body])).toEqual([
+        ["SMd1", "REPORT"],
+        ["SMd2", "the run, tall guy in a red jacket"],
+      ]);
+      expect(detail?.plans).toEqual([
+        expect.objectContaining({
+          id: p0,
+          attendees: [{ id: otherId, firstName: "Bo", reportsAbout: 0 }],
+        }),
+      ]);
+      expect(await db.reportDetail(crypto.randomUUID())).toBeUndefined();
+    });
+
+    test("resolving blocks the pair once, whoever's id is smaller, and counts against them", async () => {
+      const { personId, otherId, planIds } = await two();
+      const [p0 = ""] = planIds;
+      await pass(personId, p0, "accepted");
+      await pass(otherId, p0, "accepted");
+      const id = await db.startReport({ personId, kind: "uncomfortable", step: null, sid: "SMv1" });
+      const blocks = () =>
+        sql`select report_id from blocks where ${personId} in (person_a, person_b)`;
+
+      expect(await db.resolveReport(id, personId, null)).toBe("same person");
+      expect(await db.resolveReport(id, crypto.randomUUID(), null)).toBe("no such person or plan");
+      expect(await db.resolveReport(id, otherId, crypto.randomUUID())).toBe(
+        "no such person or plan",
+      );
+      expect(await db.resolveReport(crypto.randomUUID(), otherId, null)).toBe("no report");
+      expect(await blocks()).toHaveLength(0);
+
+      expect(await db.resolveReport(id, otherId, p0)).toBe("blocked");
+      expect(await db.resolveReport(id, otherId, p0)).toBe("blocked"); // pressed twice
+      expect(await blocks()).toEqual([{ report_id: id }]);
+      const detail = await db.reportDetail(id);
+      expect(detail?.report).toMatchObject({ aboutPersonId: otherId, planId: p0 });
+      expect(detail?.plans[0]?.attendees[0]?.reportsAbout).toBe(1);
+
+      // The block does its work: the other no longer sees a plan this member is going to.
+      const window = [new Date(), new Date(Date.now() + 14 * 86_400_000)] as const;
+      await sql`delete from passes where person_id = ${otherId}`;
+      const seen = (await db.searchPlans(otherId, "", ...window)).map((p) => p.id);
+      expect(seen).not.toContain(p0);
+    });
+
+    test("a held reply: found while held, sent as a new reply, gone from history either way", async () => {
+      const { personId } = await two();
+      await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key: "SMh1:held" });
+      const [row] = await sql<{ id: string }[]>`
+        select id from messages where idempotency_key = 'SMh1:held'`;
+      const id = row?.id ?? "";
+      expect(await db.heldReply(id)).toEqual({ personId, body: "About Bo...", kind: "reply_held" });
+
+      await db.saveReply({ personId, body: "About Bo...", kind: "reply", key: `held:${id}` });
+      await db.closeHeldReply(id, "sent");
+      await db.closeHeldReply(id, "discarded"); // too late: it stays sent
+      expect((await db.heldReply(id))?.kind).toBe("reply_held_sent");
+      expect((await db.inbox()).held.map((h) => h.id)).not.toContain(id);
+      // The model's history shows what was sent, once, and not the held original.
+      expect((await db.recentMessages(personId, [])).map((m) => m.kind)).toEqual(["reply"]);
+    });
+  });
+
   test("replies are saved once per key; recent history leaves out this turn and held replies", async () => {
     const { personId } = await seed();
     const inbound = (sid: string, body: string, ago: string) => sql`
