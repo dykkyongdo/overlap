@@ -69,6 +69,7 @@ function turn(
         personStatus: "active",
         passesSentInLast7Days: 0,
         hasOpenPassForPlan: false,
+        blockedAtPlan: false,
         ...opts.facts,
       }),
       insertPass: async (p) => {

@@ -172,10 +172,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
      * haven't had a pass for. Any word of `query` may match; an empty query lists everything in
      * the window. The caller clamps the window.
      *
-     * Keep the match in step with queuePassForRequest in packages/workers/src/activities.ts: the
-     * same words should find the same plans whether the agent or RequestWorkflow is looking.
-     * ponytail: two copies of one expression; move it to a SQL function by migration if it
-     * changes more than once.
+     * The match, and the block check, are the SQL function plans_for, which RequestWorkflow's
+     * queuePassForRequest reads too: the same words find the same plans for both.
      */
     async searchPlans(
       personId: string,
@@ -186,12 +184,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return sql<PlanResult[]>`
         select pl.id, pl.title, left(pl.description, ${DESCRIPTION_CHARS}) as description,
                pl.tags, pl.venue, pl.starts_at as "startsAt", pl.timezone
-        from plans pl join people pe on pe.id = ${personId} and pe.city = pl.city
-        where pl.status = 'live' and pl.starts_at >= ${from} and pl.starts_at <= ${to}
-          and (${query.trim()} = '' or
-               to_tsvector('english', pl.title || ' ' || pl.description || ' ' || array_to_string(pl.tags, ' '))
-               @@ replace(plainto_tsquery('english', ${query})::text, '&', '|')::tsquery)
-          and not exists (select 1 from passes p where p.person_id = pe.id and p.plan_id = pl.id)
+        from plans_for(${personId}, ${query}, ${from}, ${to}) pl
         order by pl.starts_at
         limit ${SEARCH_LIMIT}`;
     },
@@ -208,7 +201,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
           exists (select 1 from passes s where s.person_id = pe.id and s.plan_id = ${planId}
              and s.status in ${sql(OPEN_PASS_STATUSES)}
              and (${exceptPassId ?? null}::uuid is null or s.id <> ${exceptPassId ?? null}::uuid))
-            as "hasOpenPassForPlan"
+            as "hasOpenPassForPlan",
+          blocked_at_plan(pe.id, ${planId}) as "blockedAtPlan"
         from people pe where pe.id = ${personId}`;
       if (!row) throw new Error(`no person ${personId}`);
       return row;

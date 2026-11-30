@@ -12,10 +12,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
   const sql = postgres(url ?? "", { transform: postgres.camel, onnotice: () => {} });
   const act = createActivities(sql);
   const phone = `+1604555${String(Date.now()).slice(-4)}`;
+  const otherPhone = `+1604558${String(Date.now()).slice(-4)}`; // the second member, for blocks
   const startsAt = new Date(Date.now() + 3 * 86_400_000);
 
   async function clear() {
-    await sql`delete from people where phone = ${phone}`; // passes and requests cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
   }
 
@@ -123,6 +124,35 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(
       await sql`select 1 from messages where idempotency_key = ${`request:${requestId}:expired`}`,
     ).toHaveLength(1);
+  });
+
+  test("a block: the request finds nothing where the other is going, and a queued pass doesn't go out", async () => {
+    const { personId, planId } = await seed();
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone)
+      values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+    const otherId = other?.id ?? "";
+    await sql`
+      insert into passes (person_id, plan_id, reason, fit, status)
+      values (${otherId}, ${planId}, 'You said runs.', 'good', 'accepted')`;
+    const [request] = await sql<{ id: string }[]>`
+      insert into requests (person_id, text, expires_at)
+      values (${personId}, 'a run this week', ${new Date(startsAt.getTime() + 86_400_000)})
+      returning id`;
+    const block = () => sql`
+      insert into blocks (person_a, person_b)
+      values (least(${personId}::uuid, ${otherId}::uuid), greatest(${personId}::uuid, ${otherId}::uuid))`;
+
+    await block();
+    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBe(false);
+
+    // Without the block the same request finds the plan; a block made afterwards stops the send.
+    await sql`delete from blocks where ${personId} in (person_a, person_b)`;
+    const passId = crypto.randomUUID();
+    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(true);
+    expect(await act.canSend(passId)).toEqual({ ok: true });
+    await block();
+    expect(await act.canSend(passId)).toEqual({ ok: false, reason: "not_available" });
   });
 
   test("the weekly limit counts unasked passes only, and the text uses text_reason", async () => {
