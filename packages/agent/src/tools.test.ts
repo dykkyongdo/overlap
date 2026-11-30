@@ -69,6 +69,7 @@ function turn(
         personStatus: "active",
         passesSentInLast7Days: 0,
         hasOpenPassForPlan: false,
+        blockedAtPlan: false,
         ...opts.facts,
       }),
       insertPass: async (p) => {
@@ -216,6 +217,19 @@ describe("queue_pass", () => {
     const { ctx, calls } = turn({ passSaved: false });
     await searchPlans({ query: "run", from: null, to: null }, ctx);
     await expect(queuePass(input, ctx)).rejects.toThrow("already_offered");
+    expect(calls.started).toEqual([]);
+  });
+
+  test("a plan someone they're blocked from is going to is refused without saying why", async () => {
+    const { ctx, calls } = turn({ facts: { blockedAtPlan: true } });
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    await expect(
+      queuePass(
+        { plan_id: run.id, text_reason: "You said runs.", page_reason: "You said runs." },
+        ctx,
+      ),
+    ).rejects.toThrow("Can't queue this pass: not_available.");
+    expect(calls.passes).toEqual([]);
     expect(calls.started).toEqual([]);
   });
 

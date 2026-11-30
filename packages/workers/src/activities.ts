@@ -67,8 +67,12 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     async canSend(passId: string): Promise<CanSendPass> {
       // Only unasked passes count toward the weekly limit (0022, 0029).
-      const [row] = await sql<{ personStatus: PersonStatus; sent: number; asked: boolean }[]>`
+      const [row] = await sql<
+        { personStatus: PersonStatus; sent: number; asked: boolean; blocked: boolean }[]
+      >`
         select pe.status as person_status, p.asked,
+          -- A block made after the pass was queued still stops it going out (decision 0018).
+          blocked_at_plan(pe.id, p.plan_id) as blocked,
           (select count(*)::int from passes s
            where s.person_id = pe.id and not s.asked
              and s.sent_at > now() - interval '7 days') as sent
@@ -79,6 +83,7 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
         personStatus: row.personStatus,
         passesSentInLast7Days: row.sent,
         hasOpenPassForPlan: false,
+        blockedAtPlan: row.blocked,
         asked: row.asked,
       });
     },
@@ -140,17 +145,12 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
       const textReason = hasSensitiveWord(reason) ? copy.reasonKeptLooking() : null;
       await sql`
         with r as (
-          select r.person_id, r.text, r.expires_at, pe.city
-          from requests r join people pe on pe.id = r.person_id
-          where r.id = ${requestId} and r.status = 'open'
+          select r.person_id, r.text, r.expires_at from requests r
+          -- A request with no words finds nothing: plans_for would match every plan for it.
+          where r.id = ${requestId} and r.status = 'open' and r.text ~ '[^[:space:]]'
         ), pick as (
-          select pl.id from plans pl, r
-          where pl.status = 'live' and pl.city = r.city
-            and pl.starts_at > now() and pl.starts_at <= r.expires_at
-            -- Keep in step with searchPlans in packages/agent/src/db.ts.
-            and to_tsvector('english', pl.title || ' ' || pl.description || ' ' || array_to_string(pl.tags, ' '))
-                @@ replace(plainto_tsquery('english', r.text)::text, '&', '|')::tsquery
-            and not exists (select 1 from passes p where p.person_id = r.person_id and p.plan_id = pl.id)
+          -- plans_for is the agent's search too (packages/agent/src/db.ts), blocks included.
+          select pl.id from r, plans_for(r.person_id, r.text, now(), r.expires_at) pl
           order by pl.starts_at limit 1
         )
         insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)

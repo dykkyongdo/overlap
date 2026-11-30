@@ -1,7 +1,7 @@
 // The agent's SQL against a real Postgres, migrated by `pnpm db:up`. Runs when DATABASE_URL is
 // set (CI sets it); skipped otherwise. Mirrors packages/workers/src/activities.test.ts.
 
-import { copy } from "@overlap/shared";
+import { copy, OPEN_PASS_STATUSES } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createDb } from "./db.ts";
@@ -13,6 +13,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
   const sql = postgres(url ?? "", { onnotice: () => {} });
   const db = createDb(sql);
   const phone = `+1604556${String(Date.now()).slice(-4)}`;
+  const otherPhone = `+1604557${String(Date.now()).slice(-4)}`; // the second member, for blocks
   // Its own city: the workers' tests run at the same time on the same database, and their
   // request search would find this file's plans in Vancouver.
   const CITY = "Agent Test City";
@@ -21,7 +22,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await sql`delete from messages where phone = ${phone}`;
     // Reports outlive their member (decision 0021), so they go first, by hand.
     await sql`delete from reports where person_id in (select id from people where phone = ${phone})`;
-    await sql`delete from people where phone = ${phone}`; // passes and requests cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Agent Test Park'`;
   }
 
@@ -185,10 +186,53 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     // plans are compared, since a local database may hold others.
     const all = mine(await db.searchPlans(personId, " ", ...window));
     expect(all.map((p) => p.id).sort()).toEqual([planIds[0], planIds[1], planIds[4]].sort());
+    // Tabs and newlines are empty too, not words that match nothing.
+    expect(mine(await db.searchPlans(personId, "\n\t ", ...window))).toHaveLength(3);
 
     // A pass for a plan, even a closed one, hides it.
     await pass(personId, planIds[0], "declined");
     expect(mine(await db.searchPlans(personId, "run", ...window))).toEqual([]);
+  });
+
+  test("a block hides a plan the other person holds a pass to, from either side", async () => {
+    const { personId, planIds } = await seed();
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone)
+      values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+    const otherId = other?.id ?? "";
+    const [p0 = "", p1 = "", p2 = ""] = planIds;
+    await pass(otherId, p0, "sent"); // the other is going, or may be
+    await pass(otherId, p1, "declined"); // the other said no: they won't be there
+    await pass(personId, p2, "accepted");
+    const window = [new Date(), new Date(Date.now() + 14 * 86_400_000)] as const;
+    const seen = async (who: string) =>
+      (await db.searchPlans(who, "", ...window))
+        .map((p) => p.id)
+        .filter((id) => planIds.includes(id));
+
+    // No block yet: both see every plan they hold no pass for.
+    expect(await seen(personId)).toEqual(expect.arrayContaining([p0, p1]));
+    expect(await seen(otherId)).toContain(p2);
+    expect((await db.passFacts(personId, p0)).blockedAtPlan).toBe(false);
+
+    await sql`
+      insert into blocks (person_a, person_b)
+      values (least(${personId}::uuid, ${otherId}::uuid), greatest(${personId}::uuid, ${otherId}::uuid))`;
+
+    const mine = await seen(personId);
+    expect(mine).not.toContain(p0);
+    expect(mine).toContain(p1);
+    expect(await seen(otherId)).not.toContain(p2);
+    // queue_pass's own check, for a plan found before the block was made.
+    expect((await db.passFacts(personId, p0)).blockedAtPlan).toBe(true);
+    expect((await db.passFacts(personId, p1)).blockedAtPlan).toBe(false);
+  });
+
+  test("blocked_at_plan counts the same pass statuses as OPEN_PASS_STATUSES", async () => {
+    const [fn] = await sql<{ def: string }[]>`
+      select pg_get_functiondef('blocked_at_plan(uuid, uuid)'::regprocedure) as def`;
+    const listed = /p\.status in \(([^)]*)\)/.exec(fn?.def ?? "")?.[1] ?? "";
+    expect(listed.replace(/['\s]/g, "").split(",").sort()).toEqual([...OPEN_PASS_STATUSES].sort());
   });
 
   test("a pass they asked for: inserted once, and the facts for the weekly rule", async () => {
@@ -200,6 +244,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       personStatus: "active",
       passesSentInLast7Days: 1,
       hasOpenPassForPlan: false,
+      blockedAtPlan: false,
     });
 
     const id = crypto.randomUUID();
