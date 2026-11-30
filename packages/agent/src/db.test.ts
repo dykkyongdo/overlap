@@ -352,10 +352,52 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     test("an unanswered question lapses after an hour, and a new REPORT closes it", async () => {
       const { personId } = await seed();
       await turn(personId, ["REPORT"], ["SMl1"]);
-      await sql`update reports set created_at = now() - interval '61 minutes' where person_id = ${personId}`;
+      await sql`update reports set asked_at = now() - interval '61 minutes' where person_id = ${personId}`;
       expect(await turn(personId, ["anything on saturday?"], ["SMl2"])).toBe("for the model");
       expect(await turn(personId, ["REPORT"], ["SMl3"])).toBe("report");
       expect((await reports(personId)).map((r) => r.step)).toEqual([null, "category"]);
+    });
+
+    test("the hour runs from the question, not from REPORT", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["REPORT"], ["SMh1"]);
+      await sql`
+        update reports set created_at = now() - interval '59 minutes',
+                           asked_at = now() - interval '59 minutes'
+        where person_id = ${personId}`;
+      await turn(personId, ["1"], ["SMh2"]);
+      // An hour and a half after REPORT, half an hour after "who?" was asked.
+      await sql`
+        update reports set created_at = now() - interval '90 minutes',
+                           asked_at = now() - interval '30 minutes'
+        where person_id = ${personId}`;
+      expect(await turn(personId, ["sam, from the run"], ["SMh3"])).toBe("report");
+      expect(await reports(personId)).toEqual([
+        { kind: "uncomfortable", step: null, messageSid: "SMh1", detailsSid: "SMh3" },
+      ]);
+    });
+
+    test("REPORT or BLOCK while a report is open starts a new one and closes the old", async () => {
+      const { personId } = await seed();
+      await turn(personId, ["BLOCK"], ["SMn1"]);
+      await turn(personId, ["sam from the run"], ["SMn2"]);
+      await turn(personId, ["block"], ["SMn3"]); // a second person
+      await turn(personId, ["REPORT"], ["SMn4"]); // then something else, before answering
+      expect(await reports(personId)).toEqual([
+        { kind: "block", step: null, messageSid: "SMn1", detailsSid: "SMn2" },
+        { kind: "block", step: null, messageSid: "SMn3", detailsSid: null },
+        { kind: "other", step: "category", messageSid: "SMn4", detailsSid: null },
+      ]);
+      expect(await sent(personId)).toEqual([
+        copy.blockWho(),
+        copy.reportThanks(),
+        copy.blockWho(),
+        copy.reportCategory(),
+      ]);
+      // And each of those again changes nothing.
+      await turn(personId, ["block"], ["SMn3"]);
+      await turn(personId, ["REPORT"], ["SMn4"]);
+      expect(await reports(personId)).toHaveLength(3);
     });
 
     test("felt unsafe in the model's turn isn't mistaken for a conversation on a retry", async () => {

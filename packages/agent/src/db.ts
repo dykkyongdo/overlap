@@ -331,10 +331,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
-     * The member's open REPORT conversation, while its question is under an hour old. After
+     * The member's open REPORT conversation, for an hour after its question was asked. After
      * that their next text is an ordinary one again.
-     * ponytail: an hour from when it opened, not from the last question; give `reports` an
-     * asked_at if people turn out to answer "who" slowly.
      */
     async openReport(
       personId: string,
@@ -342,7 +340,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       const [row] = await sql<{ id: string; kind: ReportKind; step: ReportStep }[]>`
         select id, kind, step from reports
         where person_id = ${personId} and step is not null
-          and created_at > now() - interval '1 hour'`;
+          and asked_at > now() - interval '1 hour'`;
       return row;
     },
 
@@ -371,14 +369,17 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return row.id;
     },
 
-    /** One answer applied: the new category and step, and this text as the last one read. */
+    /**
+     * One answer applied: the new category and step, and this text as the last one read. The
+     * hour for the next question starts now.
+     */
     async moveReport(
       id: string,
       to: { kind: ReportKind; step: ReportStep | null; details: boolean; sid: string },
     ): Promise<void> {
       await sql`
         update reports
-        set kind = ${to.kind}, step = ${to.step}, last_sid = ${to.sid},
+        set kind = ${to.kind}, step = ${to.step}, last_sid = ${to.sid}, asked_at = now(),
             details_sid = case when ${to.details} then ${to.sid} else details_sid end
         where id = ${id}`;
     },

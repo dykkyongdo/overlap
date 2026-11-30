@@ -50,7 +50,7 @@ owner's browser ──▶ packages/web (Next.js on Workers): inbox, sign-up, wor
 
 | Table | Change | Why |
 | --- | --- | --- |
-| `reports` | `kind` becomes the category: `uncomfortable`, `harassment`, `no_show`, `felt_unsafe`, `other`, `block`. The column keeps its name, so the running code's insert still works while the migration is ahead of the deploy ([0017](../decisions/0017-migrations-dbmate.md)). One open conversation per member, by a unique index. New: `step` (which question is open, null when done), `plan_id`, `about_person_id` (null until known), `details_sid` (the text that says who), `last_sid` (the last text the conversation applied, written with the step, so a retried turn applies no text twice) | 0024, rule 3. The member's words stay in `messages`, found by sid, as today |
+| `reports` | `kind` becomes the category: `uncomfortable`, `harassment`, `no_show`, `felt_unsafe`, `other`, `block`. The column keeps its name, so the running code's insert still works while the migration is ahead of the deploy ([0017](../decisions/0017-migrations-dbmate.md)). One open conversation per member, by a unique index. New: `step` (which question is open, null when done), `plan_id`, `about_person_id` (null until known), `details_sid` (the text that says who), `last_sid` (the last text the conversation applied, written with the step, so a retried turn applies no text twice), `asked_at` (when the open question was asked; it lapses an hour later) | 0024, rule 3. The member's words stay in `messages`, found by sid, as today |
 | `blocks` | New. Two people stored in a fixed order so a pair has one row, the report it came from, when. Kept when a report is handled | 0018; "a report also blocks" (0024). One row covers both directions: neither is offered the other |
 | `people` | `status` gains `pending`. New: the consent wording and its time, the 18+ confirmation time, when they're free, whether they want people as well as plans, the limits | 0018, 0023, 0030; design 0003, round 2 |
 | `intros` | New. The two passes, the plan, status | 0024, rule 1 |
@@ -66,7 +66,8 @@ One SQL function answers "may this person be offered this plan?" (no one across 
 | Anything else while "category" is open | Taken as their own account: filed as `other` with this text as the details, and the conversation ends. No question is asked twice (changed in S1.2: asking again needed a counter, and most people answer "what happened?" in words) | The thanks |
 | Their answer to "who" | Saves the text's sid and closes the conversation. If overlap introduced them to exactly the people named below, see "Who it is about" | "Thanks. A person at overlap will read this and text you back." |
 | `BLOCK` | Opens a report with category `block` at step "who" | The "who" question |
-| Nothing for an hour | The question lapses: their next text is an ordinary one, and the report stays for a person as it stands | Nothing |
+| `REPORT` or `BLOCK` again while a question is open | Opens a new report; the older one is closed as it stands and still reaches the inbox | The new report's first question |
+| Nothing for an hour after a question | The question lapses: their next text is an ordinary one, and the report stays for a person as it stands | Nothing |
 | `STOP` or "I feel unsafe" at any point | They win, as today. An open report is closed as it stands and still reaches the inbox | As today |
 
 **Who it is about.** Members don't learn each other's names from overlap except through an introduction, so most reports can't name someone the server can look up.

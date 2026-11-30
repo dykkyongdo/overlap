@@ -88,20 +88,22 @@ export async function reportTurn(
       handled = true;
       continue;
     }
-    const open = await db.openReport(personId);
     const word = words[i];
-    if (open) {
-      const next = nextReportStep(open, text);
-      await db.moveReport(open.id, { ...next, sid });
-      if (next.unsafe) alertUnsafe(personId);
-      await send(sid, next.kind, next.step);
-    } else if (word === "report" || word === "block") {
+    // The words first: REPORT or BLOCK always opens a new report, even with one open (to start
+    // over, or to block a second person). db.startReport closes the older one as it stands.
+    if (word === "report" || word === "block") {
       const first = startReport(word);
       await db.startReport({ personId, kind: first.kind, step: first.step, sid });
       await send(sid, first.kind, first.step);
-    } else {
+      handled = true;
       continue;
     }
+    const open = await db.openReport(personId);
+    if (!open) continue;
+    const next = nextReportStep(open, text);
+    await db.moveReport(open.id, { ...next, sid });
+    if (next.unsafe) alertUnsafe(personId);
+    await send(sid, next.kind, next.step);
     handled = true;
   }
   return handled;
