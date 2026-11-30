@@ -33,19 +33,33 @@ export interface ReportMove {
 /** The numbers in copy.reportCategory, in its order. */
 const BY_NUMBER: ReportKind[] = ["uncomfortable", "harassment", "no_show", "felt_unsafe", "other"];
 
-/** The whole message is REPORT or BLOCK (readReply): the report to open and the first question. */
+/**
+ * The texts a report in this state was last sent. A function of the state alone, so a turn that
+ * runs again can send them again under the same keys.
+ */
+export function reportReplies(kind: ReportKind, step: ReportStep | null): string[] {
+  if (step === "category") return [copy.reportCategory()];
+  if (step === null) return [copy.reportThanks()];
+  if (kind === "block") return [copy.blockWho()];
+  // "Felt unsafe" gets the emergency words first, exactly as the fast path sends them.
+  return kind === "felt_unsafe" ? [copy.feltUnsafe(), copy.reportWho()] : [copy.reportWho()];
+}
+
+const move = (kind: ReportKind, step: ReportStep | null, details: boolean): ReportMove => ({
+  kind,
+  step,
+  details,
+  unsafe: kind === "felt_unsafe" && step === "who",
+  replies: reportReplies(kind, step),
+});
+
+/**
+ * The whole message is REPORT or BLOCK (readReply): the report to open and the first question.
+ * REPORT is 'other' until they pick: the column is never empty, and an unanswered REPORT still
+ * reaches a person as one.
+ */
 export function startReport(word: "report" | "block"): ReportMove {
-  return word === "block"
-    ? { kind: "block", step: "who", details: false, unsafe: false, replies: [copy.blockWho()] }
-    : // 'other' until they pick: the column is never empty, and an unanswered REPORT still
-      // reaches a person as one.
-      {
-        kind: "other",
-        step: "category",
-        details: false,
-        unsafe: false,
-        replies: [copy.reportCategory()],
-      };
+  return word === "block" ? move("block", "who", false) : move("other", "category", false);
 }
 
 /**
@@ -59,24 +73,7 @@ export function nextReportStep(
   report: { kind: ReportKind; step: ReportStep },
   text: string,
 ): ReportMove {
-  const done: ReportMove = {
-    kind: report.kind,
-    step: null,
-    details: true,
-    unsafe: false,
-    replies: [copy.reportThanks()],
-  };
-  if (report.step === "who") return done;
-
+  if (report.step === "who") return move(report.kind, null, true);
   const picked = BY_NUMBER[Number(/^\s*#?([1-5])[.)]?\s*$/.exec(text)?.[1]) - 1];
-  if (!picked) return done;
-  const unsafe = picked === "felt_unsafe";
-  return {
-    kind: picked,
-    step: "who",
-    details: false,
-    unsafe,
-    // "Felt unsafe" gets the emergency words first, exactly as the fast path sends them.
-    replies: unsafe ? [copy.feltUnsafe(), copy.reportWho()] : [copy.reportWho()],
-  };
+  return picked ? move(picked, "who", false) : move(report.kind, null, true);
 }
