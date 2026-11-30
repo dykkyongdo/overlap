@@ -2,6 +2,7 @@
 
 - **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`)
 - **Date:** 2026-11-09
+- **Amended:** 2026-11-29, with the owner ([research 18](../../research/18-web-on-workers.md), section 4): a web preview calls the production agent through its service binding, so it runs without the admin token and can't act on production. Previews wait for a page worth previewing that isn't the inbox.
 - **Decision:** Three places code runs:
   - **Local:** Wrangler for the Workers and Durable Objects, the Temporal dev server, and local Postgres.
   - **Previews:** the web Worker only, per `preview/<name>` branch, behind Cloudflare Access ([0013](0013-ci-cd-workflows.md)).

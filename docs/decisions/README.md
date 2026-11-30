@@ -18,9 +18,9 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0010](0010-storage-hybrid.md) | Storage: Durable Object SQLite per member, plus Postgres on RDS | Accepted; region amended by 0034 | 2026-11-09 |
 | [0011](0011-repo-layout.md) | Repo layout | Accepted | 2026-11-09 |
 | [0012](0012-how-we-track-work.md) | How decisions, designs, incidents, research and changes are tracked | Accepted | 2026-11-09 |
-| [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Accepted; region amended by 0034 | 2026-11-09 |
+| [0013](0013-ci-cd-workflows.md) | CI/CD: GitHub Actions workflows | Accepted; region amended by 0034; previews amended (2026-11-29) | 2026-11-09 |
 | [0014](0014-terraform.md) | Infrastructure as code: Terraform | Accepted; region amended by 0034; Hyperdrive by wrangler (2026-11-23) | 2026-11-09 |
-| [0015](0015-environments.md) | Environments: local, previews and prod | Accepted; region amended by 0034 | 2026-11-09 |
+| [0015](0015-environments.md) | Environments: local, previews and prod | Accepted; region amended by 0034; previews amended (2026-11-29) | 2026-11-09 |
 | [0016](0016-packages-split.md) | Packages: web, agent, workers, shared | Accepted | 2026-11-09 |
 | [0017](0017-migrations-dbmate.md) | Migrations: plain SQL with dbmate, run as a one-off ECS task | Accepted | 2026-11-09 |
 | [0018](0018-safety-before-launch.md) | Safety before the first member | Accepted | 2026-11-09 |
