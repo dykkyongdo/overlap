@@ -1,7 +1,8 @@
 // Domain types for slice 1 (design 0001). Each status list must match the check constraint in
 // db/migrations (src/types.test.ts compares them), so the database and the code can't drift.
 
-export const PERSON_STATUSES = ["active", "paused", "stopped"] as const;
+/** `pending`: signed up, number not yet confirmed by a YES (design 0004, section 7). */
+export const PERSON_STATUSES = ["pending", "active", "paused", "stopped"] as const;
 export type PersonStatus = (typeof PERSON_STATUSES)[number];
 
 export const PLAN_STATUSES = ["live", "done", "cancelled"] as const;

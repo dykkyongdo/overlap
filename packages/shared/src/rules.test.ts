@@ -51,6 +51,11 @@ describe("canSendPass", () => {
       ok: false,
       reason: "not_active",
     });
+    // Signed up, number not confirmed yet (design 0004, section 7).
+    expect(canSendPass({ ...ok, personStatus: "pending" })).toEqual({
+      ok: false,
+      reason: "not_active",
+    });
     expect(canSendPass({ ...ok, personStatus: "stopped" })).toEqual({
       ok: false,
       reason: "not_active",
