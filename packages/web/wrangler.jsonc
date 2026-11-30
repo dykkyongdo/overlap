@@ -1,6 +1,6 @@
 // The web Worker (decision 0016; design 0004, S2): Next.js through OpenNext. It holds no behaviour
 // and no database connection: every page and action calls the agent Worker over the AGENT
-// service binding (research 18, section 2). `pnpm types` regenerates cloudflare-env.d.ts.
+// service binding (research 18, section 2). `pnpm types` regenerates worker-configuration.d.ts.
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "overlap-web",
