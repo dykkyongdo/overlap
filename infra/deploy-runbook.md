@@ -44,7 +44,7 @@ Set with `gh variable set NAME --body …` and `gh secret set NAME` (which promp
 
 ## What the deploy workflows check before deploying
 
-- `deploy.yml`: `AWS_DEPLOY_ROLE_ARN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set; `wrangler.jsonc` has no placeholder Hyperdrive id; the Worker's secrets `TWILIO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ADMIN_TOKEN` and `TEMPORAL_API_KEY` exist in `--env production`.
+- `deploy.yml`: `AWS_DEPLOY_ROLE_ARN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set; `wrangler.jsonc` has no placeholder Hyperdrive id; the Worker's secrets `TWILIO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ADMIN_TOKEN` and `TEMPORAL_API_KEY` exist in `--env production`, and the web Worker's `ADMIN_TOKEN`.
 - `workers-deploy.yml`: ECR has the commit's image; `overlap/worker` has all five keys (`TEMPORAL_API_KEY`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_MESSAGING_SERVICE_SID`, `SEND_ONLY_TO`).
 - With `worker_count = 0`, `workers-deploy.yml` rolls the service but promotes nothing. After raising it, run **Workers deploy** by hand to promote.
 
@@ -154,6 +154,14 @@ jq -n --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-ac
 ```
 k overlap-my-phone | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret put OWNER_ALERT_TO --env production
 ```
+
+The web Worker's one secret is the same admin token: the inbox's login checks it, signs its cookie with it, and sends it on every call to the agent (design 0004, section 6). `deploy.yml` stops if it's missing. Once the web Worker exists (its first deploy), and before the first deploy that has a login:
+
+```
+k overlap-admin-token | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/web exec wrangler secret put ADMIN_TOKEN --env production
+```
+
+To rotate the token, put the new one in both Workers; every browser is then logged out.
 
 Then add `send_mode = "live"` to `infra/terraform.tfvars`, `plan` (the worker's task definition is replaced; nothing runs it yet) and `apply`. Live, the worker and the agent text only the numbers in `SEND_ONLY_TO`.
 
