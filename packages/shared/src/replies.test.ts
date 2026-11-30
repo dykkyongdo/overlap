@@ -35,6 +35,8 @@ describe("readReply", () => {
     ["arrêt", "stop"],
     ["start", "start"],
     ["unstop", "start"],
+    ["report", "report"],
+    ["block", "block"],
   ])("%j is %s", (text, reply) => {
     expect(readReply(text)).toBe(reply);
   });
@@ -51,6 +53,8 @@ describe("readReply", () => {
     ['"Sounds good."', "yes"],
     ["no thanks!!", "no"],
     ["?unstop;:", "start"],
+    ["REPORT", "report"],
+    [" Block. ", "block"],
   ])("normalises %j to %s", (text, reply) => {
     expect(readReply(text)).toBe(reply);
   });

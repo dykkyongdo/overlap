@@ -109,5 +109,24 @@ export const feltUnsafe = () =>
 export const personWillReply = () =>
   smsSafe("Got it. A person from overlap will read your texts and get back to you.");
 
+// REPORT and BLOCK (decision 0018; design 0004, section 5): fixed words, sent without the model.
+// The numbers are a shortcut, not a code: any other answer is filed in the member's own words.
+// ponytail: draft wording, like feltUnsafe; the lawyer's session reads these too.
+export const reportCategory = () =>
+  smsSafe(
+    "What happened? 1 made me uncomfortable, 2 harassment, 3 didn't show, 4 felt unsafe, 5 something else. Send a number, or tell me in your own words.",
+  );
+
+export const reportWho = () =>
+  smsSafe("Which plan was it, and who? A name or what they looked like is fine.");
+
+export const blockWho = () =>
+  smsSafe(
+    "Okay. Who should I keep you apart from, and which plan was it? A name or what they looked like is fine.",
+  );
+
+export const reportThanks = () =>
+  smsSafe("Thanks for telling me. A person from overlap will read this and text you back.");
+
 export const stopped = () =>
   smsSafe("Okay, I'll stop texting you. Text START if you ever want me back.");

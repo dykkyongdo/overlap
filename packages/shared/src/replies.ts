@@ -2,7 +2,7 @@
 // model is down (design 0001, section 6, "Fast path first"). Only a whole message that is plainly
 // one of these counts; anything else returns null and goes to the model.
 
-export const QUICK_REPLIES = ["yes", "no", "stop", "start"] as const;
+export const QUICK_REPLIES = ["yes", "no", "stop", "start", "report", "block"] as const;
 export type QuickReply = (typeof QUICK_REPLIES)[number];
 
 const YES = new Set([
@@ -57,6 +57,8 @@ export function readReply(text: string): QuickReply | null {
   if (NO.has(t) || THUMBS_DOWN.test(t)) return "no";
   if (STOP.has(t)) return "stop";
   if (START.has(t)) return "start";
+  // REPORT and BLOCK open a fixed conversation (reports.ts), never the model (decision 0018).
+  if (t === "report" || t === "block") return t;
   return null;
 }
 

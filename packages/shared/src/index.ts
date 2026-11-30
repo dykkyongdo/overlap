@@ -4,6 +4,7 @@
 
 export * as copy from "./copy.ts";
 export * from "./replies.ts";
+export * from "./reports.ts";
 export * from "./rules.ts";
 export * from "./time.ts";
 export * from "./types.ts";

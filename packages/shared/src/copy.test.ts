@@ -81,6 +81,19 @@ describe("the words", () => {
     }
   });
 
+  // Kept out of allTexts on purpose: the category question is the one text with numbers in it.
+  test("the report texts use plain characters and fit one segment", () => {
+    for (const text of [
+      copy.reportCategory(),
+      copy.reportWho(),
+      copy.blockWho(),
+      copy.reportThanks(),
+    ]) {
+      expect(text).toBe(copy.smsSafe(text));
+      expect(text.length).toBeLessThanOrEqual(160);
+    }
+  });
+
   test("smsSafe swaps curly quotes, dashes and ellipses, and drops emoji", () => {
     expect(copy.smsSafe("It’s “great” — see you… \u{1F3C3}")).toBe('It\'s "great" - see you...');
   });
