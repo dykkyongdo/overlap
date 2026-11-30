@@ -31,7 +31,7 @@ That's the whole slice: overlap's core promise end to end, crossing the two seam
 | One member texting a request in their own words | Sign-up flow (the member is seeded) |
 | The agent answering, searching plans and queueing one pass | Matching across many members ("find people for this plan") |
 | A Temporal workflow per pass (approve, send, wait for an answer, remind, follow up) and per open request (keep looking) | Communities, introductions, member hosting |
-| Natural replies: obvious ones on a fast path, the rest through the agent; STOP in any wording | REPORT and BLOCK (required before the first real member, [0018](../decisions/0018-safety-before-launch.md); slice 2) |
+| Natural replies: obvious ones on a fast path, the rest through the agent; STOP in any wording | REPORT and BLOCK (required before the first real member, [0018](../decisions/0018-safety-before-launch.md); slice 2, [design 0004](0004-safety.md)) |
 | A tiny approval endpoint (no admin UI) | The web app (`packages/web`) and the pass page |
 | Dry-run texts locally; one real text to the owner's phone in production | Real members, the privacy page, the 18+ check |
 | Postgres tables: `people`, `plans`, `passes`, `messages` | `groups`, `intros`, `blocks`, `reports` |
