@@ -1,17 +1,25 @@
 "use server";
 
-import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { callAgent } from "../agent.ts";
+// Every export here can be POSTed to by anyone. Login and logout need no session; every other
+// action reaches the agent through adminCall, which checks it.
 
-/**
- * S2.3's check that a Server Action runs on OpenNext and reaches the agent over the binding
- * (research 18 left Server Actions [?]). It sends no token, so the agent answers 403 and nothing
- * is read or changed. ponytail: goes when S2.4's login and inbox replace this page.
- */
-export async function reachAgent(_previous: string, _form: FormData): Promise<string> {
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { cookies } from "next/headers";
+import { COOKIE, DAYS, sameToken, sessionCookie } from "../session.ts";
+
+// A __Host- cookie is only kept when set with Secure and Path=/, its deletion included.
+const FLAGS = { httpOnly: true, secure: true, sameSite: "strict", path: "/" } as const;
+
+/** The admin token once, then the cookie. Setting it re-renders the page, now as the inbox. */
+export async function login(_previous: string, form: FormData): Promise<string> {
   const { env } = await getCloudflareContext({ async: true });
-  const res = await callAgent(env.AGENT, "/admin/inbox");
-  return res.status === 403
-    ? "The agent answered 403 without a token: the binding works and the agent checks."
-    : `Unexpected: the agent answered ${res.status}.`;
+  const given = String(form.get("token") ?? "").trim();
+  if (!(await sameToken(given, env.ADMIN_TOKEN))) return "That isn't the admin token.";
+  const value = await sessionCookie(given, new Date());
+  (await cookies()).set(COOKIE, value, { ...FLAGS, maxAge: DAYS * 86_400 });
+  return "";
+}
+
+export async function logout(): Promise<void> {
+  (await cookies()).set(COOKIE, "", { ...FLAGS, maxAge: 0 });
 }
