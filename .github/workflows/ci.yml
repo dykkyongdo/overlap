@@ -64,3 +64,5 @@ jobs:
       - name: Migrations up, down, up
         run: pnpm db:up && pnpm db:rollback && pnpm db:up
       - run: pnpm test
+      # The web app builds (Next.js only; OpenNext's Worker build runs in deploy.yml).
+      - run: pnpm --filter @overlap/web build
