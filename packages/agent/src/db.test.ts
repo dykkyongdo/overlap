@@ -466,9 +466,12 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       values (${personId}, ${phone}, 'in', ${body}, 'inbound', ${sid}, 'received', ${`in:${sid}`})`;
 
     test("lists what waits for a person, felt unsafe first, and nothing that's done", async () => {
-      const { personId, planIds } = await two();
+      const { personId, otherId, planIds } = await two();
       await db.startReport({ personId, kind: "block", step: null, sid: "SMi1" });
       await db.saveReport({ personId, kind: "felt_unsafe", sid: "SMi2" });
+      await inbound(personId, "SMi0", "two hours ago");
+      await sql`update messages set created_at = now() - interval '2 hours' where provider_sid = 'SMi0'`;
+      await inbound(otherId, "SMi9", "someone else's text");
       await inbound(personId, "SMi3", "bo was weird at the run");
       await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key: "SMi3:held" });
       await db.saveReply({ personId, body: "Hi!", kind: "reply", key: "SMi3:sent" });
@@ -490,7 +493,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       });
       const [first] = (await db.inbox()).reports.filter((r) => r.personId === personId);
       expect(first).toMatchObject({ firstName: "Ari", aboutPersonId: null });
-      // A held reply comes with the member's texts it answers.
+      // A held reply comes with the member's texts it answers: theirs only, from the last hour.
       const [held] = (await db.inbox()).held.filter((h) => h.personId === personId);
       expect(held?.texts).toEqual(["bo was weird at the run"]);
 

@@ -499,6 +499,9 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       const held = await sql<Inbox["held"]>`
         select m.id, m.person_id as "personId", pe.first_name as "firstName", m.body,
                m.created_at as "createdAt",
+               -- ponytail: "the hour before" stands in for "the texts it answers"; two drafts
+               -- for one member inside an hour show the same texts. Store the answered
+               -- message ids on the held row if that ever confuses.
                coalesce((
                  select json_agg(t.body order by t.created_at, t.id) from messages t
                  where t.person_id = m.person_id and t.direction = 'in'
