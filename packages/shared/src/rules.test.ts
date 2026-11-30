@@ -18,8 +18,18 @@ describe("canSendPass", () => {
     personStatus: "active",
     passesSentInLast7Days: 0,
     hasOpenPassForPlan: false,
+    blockedAtPlan: false,
     asked: false,
   } as const;
+
+  test("a plan someone they're blocked from is going to isn't available, asked for or not", () => {
+    for (const asked of [false, true]) {
+      expect(canSendPass({ ...ok, asked, blockedAtPlan: true })).toEqual({
+        ok: false,
+        reason: "not_available",
+      });
+    }
+  });
 
   test("an active member under the limit can get a pass", () => {
     expect(canSendPass(ok)).toEqual({ ok: true });

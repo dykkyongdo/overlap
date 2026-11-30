@@ -18,7 +18,7 @@ const HOUR = 3_600_000;
 
 export type CanSendPass =
   | { ok: true }
-  | { ok: false; reason: "not_active" | "weekly_limit" | "already_offered" };
+  | { ok: false; reason: "not_active" | "weekly_limit" | "already_offered" | "not_available" };
 
 export function canSendPass(facts: {
   personStatus: PersonStatus;
@@ -28,8 +28,14 @@ export function canSendPass(facts: {
   asked: boolean;
   /** Whether this person already has an open pass for this plan. */
   hasOpenPassForPlan: boolean;
+  /**
+   * Someone across a block from this person holds a pass to the plan (decision 0018). The reason
+   * it gives says nothing about why, because the model may repeat it to the member.
+   */
+  blockedAtPlan: boolean;
 }): CanSendPass {
   if (facts.personStatus !== "active") return { ok: false, reason: "not_active" };
+  if (facts.blockedAtPlan) return { ok: false, reason: "not_available" };
   if (facts.hasOpenPassForPlan) return { ok: false, reason: "already_offered" };
   if (!facts.asked && facts.passesSentInLast7Days >= MAX_PASSES_PER_WEEK) {
     return { ok: false, reason: "weekly_limit" };
