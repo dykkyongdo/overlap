@@ -9,7 +9,7 @@ import {
   type ReportKind,
   type ReportStep,
 } from "@overlap/shared";
-import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
+import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -275,6 +275,14 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       key: string;
     }): Promise<void> {
       await sendText(sql, sms, { ...reply, held: reply.kind === "reply_held" });
+    },
+
+    /**
+     * A text to the owner's phone, once per key (sms.ts, sendAlert). False if OWNER_ALERT_TO
+     * isn't set, so the caller can say nobody was texted.
+     */
+    async alertOwner(alert: { body: string; key: string }): Promise<boolean> {
+      return sendAlert(sql, sms, alert);
     },
 
     /**

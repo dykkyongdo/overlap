@@ -14,13 +14,13 @@ import {
 import type { Db } from "./db.ts";
 
 export interface SafetyDeps {
-  db: Pick<Db, "saveReport" | "saveReply">;
+  db: Pick<Db, "saveReport" | "saveReply" | "alertOwner">;
 }
 
 /**
- * Saves the report for a person, then the fixed reply, each once per text. The log line names
- * the member, never their words. A stopped member gets the report but no text: they opted out,
- * and the carrier blocks it anyway (decision 0023).
+ * Saves the report for a person, then the fixed reply, then the owner's alert, each once per
+ * text. A stopped member gets the report but no text: they opted out, and the carrier blocks it
+ * anyway (decision 0023).
  */
 export async function reportUnsafe(
   personId: string,
@@ -29,7 +29,6 @@ export async function reportUnsafe(
   opts: { reply: boolean },
 ): Promise<void> {
   await deps.db.saveReport({ personId, kind: "felt_unsafe", sid });
-  alertUnsafe(personId);
   if (opts.reply) {
     await deps.db.saveReply({
       personId,
@@ -38,18 +37,33 @@ export async function reportUnsafe(
       key: `unsafe:${sid}`,
     });
   }
+  await alertUnsafe(personId, sid, deps);
 }
 
 /**
- * Tells a person today (decisions 0024, 0029). The line names the member, never their words.
- * ponytail: a log line until S1.5 texts the owner's phone; the inbox lists it after S2.
+ * Tells a person today (decisions 0024, 0029): a log line that names the member, never their
+ * words, and a text to the owner's phone that names nobody. After the member's own reply, so
+ * trouble sending the alert can't hold up the emergency words; if it throws, the turn runs again
+ * and the key keeps it to one text.
  */
-function alertUnsafe(personId: string): void {
+async function alertUnsafe(
+  personId: string,
+  sid: string,
+  deps: { db: Pick<Db, "alertOwner"> },
+): Promise<void> {
   console.warn(`SAFETY: ${personId} said they feel unsafe; a person must follow up today`);
+  const texted = await deps.db.alertOwner({
+    body: copy.ownerAlertUnsafe(),
+    key: `alert:unsafe:${sid}`,
+  });
+  if (!texted) console.warn("SAFETY: OWNER_ALERT_TO isn't set, so nobody was texted");
 }
 
 export interface ReportDeps {
-  db: Pick<Db, "reportForText" | "openReport" | "startReport" | "moveReport" | "saveReply">;
+  db: Pick<
+    Db,
+    "reportForText" | "openReport" | "startReport" | "moveReport" | "saveReply" | "alertOwner"
+  >;
 }
 
 /**
@@ -85,6 +99,10 @@ export async function reportTurn(
     const done = await db.reportForText(personId, sid);
     if (done) {
       await send(sid, done.kind, done.step);
+      // A run that died before the alert: this text is the one that picked "felt unsafe".
+      if (done.kind === "felt_unsafe" && done.step === "who") {
+        await alertUnsafe(personId, sid, deps);
+      }
       handled = true;
       continue;
     }
@@ -102,8 +120,8 @@ export async function reportTurn(
     if (!open) continue;
     const next = nextReportStep(open, text);
     await db.moveReport(open.id, { ...next, sid });
-    if (next.unsafe) alertUnsafe(personId);
     await send(sid, next.kind, next.step);
+    if (next.unsafe) await alertUnsafe(personId, sid, deps);
     handled = true;
   }
   return handled;

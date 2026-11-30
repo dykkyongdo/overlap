@@ -64,6 +64,7 @@ export interface ToolContext {
     | "openWork"
     | "closeOpenWork"
     | "saveReport"
+    | "alertOwner"
   >;
   startWorkflow: (start: {
     workflowId: string;

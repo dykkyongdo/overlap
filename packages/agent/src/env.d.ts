@@ -10,6 +10,8 @@ interface Env {
   SEND_MODE?: string;
   /** Live, the only numbers that may be texted, comma-separated E.164. Empty texts nobody. */
   SEND_ONLY_TO?: string;
+  /** The owner's own phone (E.164): "felt unsafe" texts it. Unset, the report is only logged. */
+  OWNER_ALERT_TO?: string;
   TWILIO_ACCOUNT_SID?: string;
   /** The Messaging Service replies go out through; it carries Advanced Opt-Out. */
   TWILIO_MESSAGING_SERVICE_SID?: string;

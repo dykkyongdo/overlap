@@ -18,6 +18,7 @@ export interface TurnDeps {
     | "closeOpenWork"
     | "restart"
     | "saveReport"
+    | "alertOwner"
     | "saveReply"
     | "reportForText"
     | "openReport"
