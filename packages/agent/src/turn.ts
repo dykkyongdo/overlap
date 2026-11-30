@@ -1,11 +1,11 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
-// The fast path first (stop, start, felt unsafe, a yes or no to the one open question), without
-// Claude; everything else goes to the model step (M4). Everything is safe to repeat, because a
-// turn that throws runs again from the same texts.
+// The fast path first (stop, start, felt unsafe, REPORT and BLOCK, a yes or no to the one open
+// question), without Claude; everything else goes to the model step (M4). Everything is safe to
+// repeat, because a turn that throws runs again from the same texts.
 
 import { feelsUnsafe, passWorkflowId, readReply, type SignalName } from "@overlap/shared";
 import type { Db } from "./db.ts";
-import { reportUnsafe } from "./safety.ts";
+import { reportTurn, reportUnsafe, reportWhileStopped } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
 export interface TurnDeps {
@@ -19,6 +19,11 @@ export interface TurnDeps {
     | "restart"
     | "saveReport"
     | "saveReply"
+    | "reportForText"
+    | "openReport"
+    | "startReport"
+    | "moveReport"
+    | "closeReports"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -36,6 +41,7 @@ export type TurnResult =
   | "restarted"
   | "ignored: member stopped"
   | "felt unsafe"
+  | "report"
   | "answered"
   | "too late"
   | "for the model"
@@ -60,6 +66,7 @@ export async function runTurn(
   const unsafe = texts.findIndex(feelsUnsafe);
   if (unsafe >= 0) {
     const sid = sids[unsafe] ?? `${personId}:${unsafe}`;
+    await db.closeReports(personId); // an open REPORT conversation ends as it stands
     await reportUnsafe(personId, sid, deps, { reply: status !== "stopped" });
     if (status !== "stopped" && replies.includes("stop")) {
       await stopMember(personId, deps);
@@ -70,7 +77,10 @@ export async function runTurn(
 
   // A stopped member's texts are kept but never act, except a start word (design 0001, section 6).
   if (status === "stopped") {
-    if (only !== "start") return "ignored: member stopped";
+    if (only !== "start") {
+      const saved = await reportWhileStopped(personId, replies, sids, deps);
+      return saved ? "report" : "ignored: member stopped";
+    }
     await db.restart(personId);
     return "restarted";
   }
@@ -79,9 +89,14 @@ export async function runTurn(
   // Opt-Out answers it and blocks sends itself (decision 0023). Other wording goes to the model,
   // whose stop_texts tool does send a goodbye.
   if (replies.includes("stop")) {
+    await db.closeReports(personId);
     await stopMember(personId, deps);
     return "stopped";
   }
+
+  // REPORT, BLOCK, or an answer to the question one of them asked: fixed words, never the model,
+  // and before a bare yes or no, which here is an answer to that question (decision 0018).
+  if (await reportTurn(personId, texts, replies, sids, deps)) return "report";
 
   // A bare yes or no counts only when exactly one question is open, and it is a pass offer.
   // The workflow sends "You're in" or "No worries" itself.

@@ -6,6 +6,8 @@ import {
   OPEN_PASS_STATUSES,
   type PassStatus,
   type PersonStatus,
+  type ReportKind,
+  type ReportStep,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
@@ -309,6 +311,81 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         insert into reports (person_id, kind, message_sid)
         values (${report.personId}, ${report.kind}, ${report.sid})
         on conflict (kind, message_sid) do nothing`;
+    },
+
+    /**
+     * The report this text opened or last moved on, if any: a turn that runs again finds its own
+     * work here and doesn't apply the text twice (design 0004, section 5). Only conversations
+     * set last_sid, so a "felt unsafe" report from the same text isn't mistaken for one.
+     */
+    async reportForText(
+      personId: string,
+      sid: string,
+    ): Promise<{ kind: ReportKind; step: ReportStep | null } | undefined> {
+      const [row] = await sql<{ kind: ReportKind; step: ReportStep | null }[]>`
+        select kind, step from reports
+        where person_id = ${personId} and last_sid is not null
+          and (message_sid = ${sid} or last_sid = ${sid})
+        order by created_at desc limit 1`;
+      return row;
+    },
+
+    /**
+     * The member's open REPORT conversation, while its question is under an hour old. After
+     * that their next text is an ordinary one again.
+     * ponytail: an hour from when it opened, not from the last question; give `reports` an
+     * asked_at if people turn out to answer "who" slowly.
+     */
+    async openReport(
+      personId: string,
+    ): Promise<{ id: string; kind: ReportKind; step: ReportStep } | undefined> {
+      const [row] = await sql<{ id: string; kind: ReportKind; step: ReportStep }[]>`
+        select id, kind, step from reports
+        where person_id = ${personId} and step is not null
+          and created_at > now() - interval '1 hour'`;
+      return row;
+    },
+
+    /**
+     * Opens a report from the text that said REPORT or BLOCK. An older conversation still open
+     * (lapsed, or cut short) is closed as it stands first: it has already reached a person.
+     */
+    async startReport(report: {
+      personId: string;
+      kind: ReportKind;
+      step: ReportStep | null;
+      sid: string;
+    }): Promise<string> {
+      // Two statements in one transaction: the one-open-conversation index refuses the insert
+      // if the close is only a CTE beside it.
+      const [row] = await sql.begin(async (tx) => {
+        await tx`
+          update reports set step = null
+          where person_id = ${report.personId} and step is not null`;
+        return tx<{ id: string }[]>`
+          insert into reports (person_id, kind, step, message_sid, last_sid)
+          values (${report.personId}, ${report.kind}, ${report.step}, ${report.sid}, ${report.sid})
+          returning id`;
+      });
+      if (!row) throw new Error(`no report opened for ${report.personId}`);
+      return row.id;
+    },
+
+    /** One answer applied: the new category and step, and this text as the last one read. */
+    async moveReport(
+      id: string,
+      to: { kind: ReportKind; step: ReportStep | null; details: boolean; sid: string },
+    ): Promise<void> {
+      await sql`
+        update reports
+        set kind = ${to.kind}, step = ${to.step}, last_sid = ${to.sid},
+            details_sid = case when ${to.details} then ${to.sid} else details_sid end
+        where id = ${id}`;
+    },
+
+    /** STOP or "felt unsafe" ends an open conversation as it stands; a person still reads it. */
+    async closeReports(personId: string): Promise<void> {
+      await sql`update reports set step = null where person_id = ${personId} and step is not null`;
     },
 
     /** The short summary matching reads (design 0001, section 6, `update_preferences`). */
