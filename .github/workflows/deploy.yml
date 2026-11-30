@@ -160,7 +160,8 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @overlap/web...
       - name: The Worker's secret is set
         run: |
-          pnpm exec wrangler secret list --env production --format json | jq -e 'any(.[]; .name == "ADMIN_TOKEN")' >/dev/null ||
+          names=$(pnpm exec wrangler secret list --env production --format json | jq -r '.[].name')
+          grep -qx ADMIN_TOKEN <<<"$names" ||
             { echo "::error::Missing the web Worker's secret ADMIN_TOKEN (runbook, section 5)"; exit 1; }
       - run: pnpm exec opennextjs-cloudflare build
       - run: pnpm exec opennextjs-cloudflare deploy --env production
