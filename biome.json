@@ -8,9 +8,13 @@
   "files": {
     "includes": [
       "**/*.ts",
+      "**/*.tsx",
       "**/*.json",
       "!packages/app",
-      "!packages/agent/worker-configuration.d.ts"
+      "!packages/agent/worker-configuration.d.ts",
+      "!packages/web/worker-configuration.d.ts",
+      "!packages/web/.next",
+      "!packages/web/.open-next"
     ]
   },
   "formatter": {

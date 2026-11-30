@@ -1,0 +1,28 @@
+// The web Worker (decision 0016; design 0004, S2): Next.js through OpenNext. It holds no behaviour
+// and no database connection: every page and action calls the agent Worker over the AGENT
+// service binding (research 18, section 2). `pnpm types` regenerates cloudflare-env.d.ts.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "overlap-web",
+  // OpenNext's build output; "should not be changed" (research 18).
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  // Locally, `wrangler dev` in packages/agent registers overlap-agent and this binding finds it.
+  "services": [
+    { "binding": "WORKER_SELF_REFERENCE", "service": "overlap-web" },
+    { "binding": "AGENT", "service": "overlap-agent" }
+  ],
+  // Production: deploy.yml only (decision 0013). Bindings aren't inherited, so both are declared
+  // again. No previews: a preview's binding would reach the production agent (0013, amended).
+  "env": {
+    "production": {
+      "name": "overlap-web",
+      "services": [
+        { "binding": "WORKER_SELF_REFERENCE", "service": "overlap-web" },
+        { "binding": "AGENT", "service": "overlap-agent" }
+      ]
+    }
+  }
+}
