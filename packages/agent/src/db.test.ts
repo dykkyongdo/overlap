@@ -469,6 +469,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       const { personId, planIds } = await two();
       await db.startReport({ personId, kind: "block", step: null, sid: "SMi1" });
       await db.saveReport({ personId, kind: "felt_unsafe", sid: "SMi2" });
+      await inbound(personId, "SMi3", "bo was weird at the run");
       await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key: "SMi3:held" });
       await db.saveReply({ personId, body: "Hi!", kind: "reply", key: "SMi3:sent" });
       const suggested = await pass(personId, planIds[0], "suggested");
@@ -489,6 +490,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       });
       const [first] = (await db.inbox()).reports.filter((r) => r.personId === personId);
       expect(first).toMatchObject({ firstName: "Ari", aboutPersonId: null });
+      // A held reply comes with the member's texts it answers.
+      const [held] = (await db.inbox()).held.filter((h) => h.personId === personId);
+      expect(held?.texts).toEqual(["bo was weird at the run"]);
 
       expect(await db.handleReport(first?.id ?? "")).toBe(true);
       expect(await db.handleReport(first?.id ?? "")).toBe(false);
