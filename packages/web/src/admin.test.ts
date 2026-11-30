@@ -102,6 +102,9 @@ test("every button, called directly without the cookie, is refused before the ag
   ]) {
     await expect(call()).rejects.toThrow("Not logged in");
   }
+  // Nor does a form that would be refused anyway get its refusal: the login comes first.
+  await expect(resolveReport(ID, "", none)).rejects.toThrow("Not logged in");
+  await expect(decidePass("../inbox", "approve", "", none)).rejects.toThrow("Not logged in");
   expect(agent.fetch).not.toHaveBeenCalled();
 });
 

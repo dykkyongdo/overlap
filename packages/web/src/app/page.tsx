@@ -97,7 +97,8 @@ export default async function Home() {
             <br />
             They wrote:{" "}
             {h.texts?.length
-              ? h.texts.map((t) => <q key={t}>{t} </q>)
+              ? // biome-ignore lint/suspicious/noArrayIndexKey: fixed per render, and the same text can come twice
+                h.texts.map((t, i) => <q key={`${i}:${t}`}>{t} </q>)
               : "(nothing in the hour before)"}
             <br />
             The draft: <q>{h.body}</q>{" "}

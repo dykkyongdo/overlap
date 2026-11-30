@@ -7,6 +7,8 @@ import { KINDS, when } from "../../format.ts";
 
 export const dynamic = "force-dynamic";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // A held reply was never sent as it stands, so it mustn't read as something overlap said.
 const SAID: Record<string, string> = {
   reply_held: "a draft, held for you",
@@ -53,7 +55,9 @@ interface Detail {
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   if (!(await isAdmin())) redirect("/");
   const { id } = await params;
-  const res = await adminCall(`/admin/reports/${encodeURIComponent(id)}`);
+  // Checked as the actions check theirs: nothing from the address shapes the path.
+  if (!UUID.test(id)) notFound();
+  const res = await adminCall(`/admin/reports/${id}`);
   if (res.status === 404) notFound();
   if (!res.ok) return <p role="alert">The agent answered {res.status}.</p>;
   const { report, texts, plans } = (await res.json()) as Detail;
@@ -76,8 +80,9 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
 
       <h2>Their texts, a day either side</h2>
       <ul>
-        {texts.map((t) => (
-          <li key={`${t.createdAt}${t.sid}`}>
+        {texts.map((t, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the list is fixed per render, and two texts can share a time with no sid
+          <li key={`${i}:${t.createdAt}`}>
             {when(t.createdAt)}, {t.direction === "in" ? "them" : (SAID[t.kind] ?? "overlap")}:{" "}
             <q>{t.body}</q>
             {t.sid && <strong>{marks[t.sid]}</strong>}
@@ -86,7 +91,9 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       </ul>
 
       <h2>Who was it about?</h2>
-      {report.aboutPersonId ? (
+      {report.handledAt && !report.aboutPersonId ? (
+        <p>Nobody was picked before it was handled, and a handled report can't be changed.</p>
+      ) : report.aboutPersonId ? (
         <p>
           Picked: {about?.firstName ?? "someone"} <small>({report.aboutPersonId})</small>. The two
           are kept apart. A wrong pick is undone by hand (runbook, "After a report").
