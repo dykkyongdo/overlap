@@ -235,6 +235,34 @@ There are no alarms yet (left out of M6). Two looks:
 - `aws ecs describe-services --cluster overlap --services overlap-worker --query 'services[0].[runningCount, deployments[0].rolloutState]'` prints `1` and `COMPLETED`.
 - Temporal Cloud, the `overlap` task queue: one poller, seen in the last minute. With none, passes wait and nothing is lost; they continue when a worker returns.
 
+## After a report (decision 0024)
+
+Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev`), the same day for "felt unsafe". A report protects at once and punishes nothing by itself: everything below is a person's decision, made after reading it.
+
+1. **Read it.** Open the report: the member's texts from a day either side, how many reports they have made, and who else said yes to their recent plans, each with the reports already about them.
+2. **Say who it was about,** if the texts make it clear. That records the block: the two are never offered the same plan again, and nobody is told. If it isn't clear, leave it unpicked.
+3. **Decide what else, if anything.** The steps go up in order; skip none without a reason you'd be willing to write down.
+
+| Step | When | How |
+| --- | --- | --- |
+| A note | One report, nothing in the texts to go on | Nothing more: the report stays in the database and counts next to that person's name on later reports |
+| A warning | A second report about the same person, or one with texts that show it | A person tells them, in their own words. **Not built:** there is no route for a hand-written text yet (see below) |
+| A pause | Harassment, or "felt unsafe" with anything behind it, while you look further | `infra/prod-sql.sh "update people set status = 'paused', updated_at = now() where id = '<their id>'"`. They get no passes and no held reply can be sent to them; nothing tells them. Undo with `status = 'active'` |
+| A removal | Confirmed harm, or a warning ignored | **Not built:** there is no removed status (see below). Until there is, a pause that stays |
+
+4. **Mark handled** once you've followed up. The report leaves the inbox and can't be changed after.
+
+An appeal: a removed or paused member who asks is answered by a person, who reads the report again; undoing a pause is the line above.
+
+**A wrong pick.** The page shows who was picked. To undo it before marking handled (ids are on the report's page; each prints `1 row(s)`):
+
+```
+infra/prod-sql.sh "delete from blocks where report_id = '<report id>'"
+infra/prod-sql.sh "update reports set about_person_id = null, plan_id = null where id = '<report id>' and handled_at is null"
+```
+
+**Not built yet, and needed before the first real member:** a way for the owner to send a hand-written text (the warning, and the answer to "felt unsafe"), and a `removed` status that `START` can't undo. Today overlap texts only the owner's phone, so neither can come up.
+
 ## When it fails
 
 What went wrong while setting up M6, and the fix for each.
