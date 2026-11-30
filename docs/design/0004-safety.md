@@ -63,7 +63,7 @@ One SQL function answers "may this person be offered this plan?" (no one across 
 | --- | --- | --- |
 | `REPORT` | Opens a report at step "category" | The five categories, numbered |
 | `1` to `5` | Saves the category. 4 is "felt unsafe": the fixed reply with the emergency number (0029) and the owner's alert | "Which plan was it, and who? A name or what they looked like is fine." |
-| Anything else while "category" is open | Nothing saved | The question again, once; a second miss files it as `other` |
+| Anything else while "category" is open | Taken as their own account: filed as `other` with this text as the details, and the conversation ends. No question is asked twice (changed in S1.2: asking again needed a counter, and most people answer "what happened?" in words) | The thanks |
 | Their answer to "who" | Saves the text's sid and closes the conversation. If overlap introduced them to exactly the people named below, see "Who it is about" | "Thanks. A person at overlap will read this and text you back." |
 | `BLOCK` | Opens a report with category `block` at step "who" | The "who" question |
 | `STOP` or "I feel unsafe" at any point | They win, as today. An open report is closed as it stands and still reaches the inbox | As today |
@@ -146,6 +146,6 @@ With the owner, before this document was written:
 
 - **Next.js on Workers.** OpenNext, service bindings from server actions and previews are assumed from 0016, not tried. S2's first iteration checks them at the source; if one fails, the fallback is plain pages served by the agent Worker, which would amend 0016. [?]
 - **A wrong block is quiet.** If the owner picks the wrong attendee, two people who did nothing stop being offered the same plans, and nobody is told. The inbox shows who was picked, and undoing it is a runbook step. [I]
-- **A fast-path conversation can trap a text.** While "category" is open, a member's unrelated text is read as an answer. One repeat of the question, then it is filed as `other` and the text goes to the agent as usual. [I]
+- **A fast-path conversation can swallow a text.** While a question is open, a member's unrelated text is read as the answer and filed with the report, and they get the thanks, not a reply to what they asked. It can happen once per report, since every answer ends or advances the conversation. S1.3 lets an unanswered question lapse after an hour, so a text sent the next day goes to the agent. [I]
 - **The alert depends on Twilio.** If Twilio is down, the report is still saved and on top of the inbox; the same-day promise then rests on the owner opening it. [I]
 - **The lawyer's reads stay open:** the consent wording, the "felt unsafe" reply, and member data in the US (the index's "Open"). Before the first member, not before this build.
