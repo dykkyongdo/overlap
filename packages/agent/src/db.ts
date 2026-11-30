@@ -323,9 +323,9 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     async reportForText(
       personId: string,
       sid: string,
-    ): Promise<{ kind: ReportKind; step: ReportStep | null } | undefined> {
-      const [row] = await sql<{ kind: ReportKind; step: ReportStep | null }[]>`
-        select kind, step from reports
+    ): Promise<{ id: string; kind: ReportKind; step: ReportStep | null } | undefined> {
+      const [row] = await sql<{ id: string; kind: ReportKind; step: ReportStep | null }[]>`
+        select id, kind, step from reports
         where person_id = ${personId} and last_sid is not null
           and (message_sid = ${sid} or last_sid = ${sid})
         order by created_at desc limit 1`;

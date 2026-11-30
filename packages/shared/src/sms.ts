@@ -38,7 +38,13 @@ export function smsConfig(env: {
   TWILIO_MESSAGING_SERVICE_SID?: string;
   OWNER_ALERT_TO?: string;
 }): SmsConfig {
-  const alertTo = env.OWNER_ALERT_TO?.trim() || undefined;
+  // Checked here because Twilio refuses a mistyped number for good, which sendText treats as
+  // settled: without this the alert would be marked failed and nobody told.
+  let alertTo = env.OWNER_ALERT_TO?.trim() || undefined;
+  if (alertTo && !/^\+[1-9]\d{6,14}$/.test(alertTo)) {
+    console.warn("sms: OWNER_ALERT_TO isn't a phone number in E.164, so it is ignored");
+    alertTo = undefined;
+  }
   if (env.SEND_MODE !== "live") return alertTo ? { ...DRY_RUN, alertTo } : DRY_RUN;
   const config: SmsConfig = {
     mode: "live",
@@ -97,6 +103,9 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
  * person, and sent once per key when live. The number is the owner's and set on purpose, so it
  * needn't be on SEND_ONLY_TO. False if no number is set. Throws like sendText, so the caller's
  * retry sends it.
+ * ponytail: every alert has the same words and number, so a retry's look on Twilio can take
+ * another report's alert for this one, and two reports within a minute then get one text. The
+ * owner still hears, and both reports are saved; add a short id to the words if it matters.
  */
 export async function sendAlert(
   sql: Sql,

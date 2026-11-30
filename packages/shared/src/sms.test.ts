@@ -24,6 +24,8 @@ test("smsConfig: dry run unless live, and live needs Twilio's settings", () => {
     ...DRY_RUN,
     alertTo: "+16045550199",
   });
+  // A mistyped number is dropped, so the caller says nobody was texted.
+  expect(smsConfig({ OWNER_ALERT_TO: "604-555-0199" })).toBe(DRY_RUN);
 });
 
 // No @types/node in shared: read DATABASE_URL through globalThis.

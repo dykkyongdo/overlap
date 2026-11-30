@@ -19,7 +19,7 @@ import {
   WORKFLOW_TYPES,
 } from "@overlap/shared";
 import type { Db, MemberContext, OpenQuestion } from "./db.ts";
-import { reportUnsafe } from "./safety.ts";
+import { alertUnsafe, reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
 const DAY = 86_400_000;
@@ -344,6 +344,9 @@ export async function stopTexts(_input: Record<string, never>, ctx: ToolContext)
 export async function reportUnsafeTool(_input: Record<string, never>, ctx: ToolContext) {
   ctx.turn.replies = Math.max(ctx.turn.replies, 1); // the fixed reply counts as one
   await reportUnsafe(ctx.personId, ctx.turnKey, ctx, { reply: true });
+  // If this throws, the turn runs again and the model is asked again; the report and the reply
+  // are keyed, so only the alert is new. Better one more Claude call than an owner who never hears.
+  await alertUnsafe(ctx.personId, ctx.turnKey, ctx);
   return { reported: true, note: "The safety reply is sent and a person will follow up today." };
 }
 
