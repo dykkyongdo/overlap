@@ -1,9 +1,14 @@
 # Deploys production on every push to main (decision 0013), in this order:
+#   0. web:     the web Worker (Next.js through OpenNext), first and alongside the image, so a
+#               failed web deploy stops the run before anything the Temporal worker must match.
+#               For the minutes until the agent follows, it calls the agent now running; it's the
+#               owner's inbox only, so a route not there yet is an error page, nothing more.
 #   1. image:   builds the worker image for this commit once (ARM64, tagged with the commit,
 #               BUILD_ID set to it) and pushes it to ECR, unless ECR already has it.
 #   2. migrate: runs `dbmate up` from that image as a one-off ECS task (decision 0017), so the
 #               schema is in place before any code that needs it.
-#   3. agent:   `wrangler deploy --env production`: the agent Worker and its Durable Objects.
+#   3. agent:   `wrangler deploy --env production`: the agent Worker and its Durable Objects,
+#               after the web Worker.
 # workers-deploy.yml starts when this succeeds and moves the Temporal worker onto the image.
 # One run at a time and never cancelled: a half-done deploy is worse than a late one.
 name: Deploy
@@ -94,7 +99,7 @@ jobs:
           echo "Migrations applied with $IMAGE" >> "$GITHUB_STEP_SUMMARY"
 
   agent:
-    needs: migrate
+    needs: [migrate, web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -130,3 +135,29 @@ jobs:
           [ -z "$missing" ] || { echo "::error::Missing Worker secrets (wrangler secret put --env production):$missing"; exit 1; }
       - run: pnpm exec wrangler deploy --env production
       - run: echo "Agent Worker deployed at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    defaults:
+      run:
+        working-directory: packages/web
+    steps:
+      - name: Settings are in place
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "::error::Set the secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::Set the variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+        working-directory: .
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @overlap/web...
+      - run: pnpm exec opennextjs-cloudflare build
+      - run: pnpm exec opennextjs-cloudflare deploy --env production
+      - run: echo "Web Worker deployed at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

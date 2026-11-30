@@ -10,7 +10,7 @@ Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS)
 
 ```
 packages/app/   the Next.js MVP (its code, package.json, configs, vercel.json, .env.example)
-packages/       shared/, agent/, workers/: the new stack (pnpm workspace)
+packages/       shared/, agent/, workers/, web/: the new stack (pnpm workspace)
 docs/           architecture.md, decisions/, design/, incidents/
 infra/          Terraform (applied by a person), deploy-runbook.md, terminal.sh, prod-sql.sh; SETUP.md (MVP on Vercel)
 research/       research log (README.md) and backlog.md
@@ -47,7 +47,7 @@ When documents disagree: a decision file wins, then `docs/architecture.md`, then
 
 ## Commands
 
-The new stack is a pnpm workspace (`shared`, `agent`, `workers`; `packages/app` is excluded). Run from the repo root:
+The new stack is a pnpm workspace (`shared`, `agent`, `workers`, `web`; `packages/app` is excluded). Run from the repo root:
 
 ```
 pnpm install         # install
@@ -61,6 +61,7 @@ pnpm db:rollback     # undo the last migration
 temporal server start-dev --http-port 7243  # local Temporal on :7233, its HTTP API on :7243 (the agent uses it), UI on http://localhost:8233 (brew install temporal)
 pnpm worker          # the Temporal worker (packages/workers), against the dev server and local Postgres; it doesn't reload, so restart it after changing workers or shared
 pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durable Objects on :8787 (local state in .wrangler/, secrets in .dev.vars)
+pnpm --filter @overlap/web preview  # the web Worker (Next.js through OpenNext) on :8788, built as in production; its AGENT binding connects to the agent's `wrangler dev`, so start that first
 pnpm --filter @overlap/agent fake-inbound "yep" --from +16045550100  # plays Twilio: one signed inbound text to wrangler dev (steps in design 0001, section 6)
 pnpm --filter @overlap/agent dev:story  # wrangler dev for pnpm story: its Temporal calls go to the script on :7244
 pnpm story           # Sam's story end to end (design 0001, M5): four days on Temporal's time-skipping test server, real Worker, Claude and Postgres; two Claude turns, a few cents. Needs Postgres, ADMIN_TOKEN in packages/agent/.dev.vars and `dev:story` running in another terminal; no Temporal dev server or pnpm worker
@@ -71,7 +72,7 @@ pnpm --filter @overlap/agent golden  # the golden set (decision 0026) against th
 
 Rules, words and time maths live in `packages/shared/src` as pure functions with "now" passed in, so they also run inside Temporal workflows. Workflow code (`packages/workers/src/workflows.ts`) must stay deterministic: no I/O, no `Math.random`; side effects go in activities, and every text carries an idempotency key.
 
-Tool versions live once in the `catalog:` of `pnpm-workspace.yaml`. `shared` imports nothing from the other packages; `agent` and `workers` import only `shared`.
+Tool versions live once in the `catalog:` of `pnpm-workspace.yaml`. `shared` imports nothing from the other packages; `agent` and `workers` import only `shared`. `web` imports nothing from them: it reaches the agent only over its AGENT service binding (design 0004).
 
 The MVP still uses npm. Run from `packages/app/`.
 

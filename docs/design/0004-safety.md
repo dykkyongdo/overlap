@@ -159,7 +159,7 @@ With the owner, before this document was written:
 
 ## 11. Risks to check early
 
-- **Next.js on Workers.** OpenNext, service bindings from server actions and previews are assumed from 0016, not tried. S2's first iteration checks them at the source; if one fails, the fallback is plain pages served by the agent Worker, which would amend 0016. [?]
+- **Next.js on Workers.** Checked at the source in [research 18](../../research/18-web-on-workers.md). A Server Action on OpenNext calling the agent over the service binding worked in S2.3's scaffold, under `opennextjs-cloudflare preview` [V, 2026-11-30], so the inbox's buttons are Server Actions. Cloudflare now recommends vinext (beta); the owner kept OpenNext on 2026-11-29.
 - **A wrong block is quiet.** If the owner picks the wrong attendee, two people who did nothing stop being offered the same plans, and nobody is told. The inbox shows who was picked, and undoing it is a runbook step. [I]
 - **A fast-path conversation can swallow a text.** While a question is open, a member's unrelated text is read as the answer and filed with the report, and they get the thanks, not a reply to what they asked. It can happen once per report, since every answer ends or advances the conversation. S1.3 lets an unanswered question lapse after an hour, so a text sent the next day goes to the agent. [I]
 - **The alert depends on Twilio.** If Twilio is down, the report is still saved and on top of the inbox; the same-day promise then rests on the owner opening it. [I]

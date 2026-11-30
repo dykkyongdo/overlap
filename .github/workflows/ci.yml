@@ -64,3 +64,7 @@ jobs:
       - name: Migrations up, down, up
         run: pnpm db:up && pnpm db:rollback && pnpm db:up
       - run: pnpm test
+      # The web Worker builds as deploy.yml builds it, and Wrangler accepts it (config, bundle size)
+      # without credentials, so a broken web build fails here rather than in a production deploy.
+      - run: pnpm --filter @overlap/web exec opennextjs-cloudflare build
+      - run: pnpm --filter @overlap/web exec wrangler deploy --dry-run --env production
