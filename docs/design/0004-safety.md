@@ -50,7 +50,7 @@ owner's browser ──▶ packages/web (Next.js on Workers): inbox, sign-up, wor
 
 | Table | Change | Why |
 | --- | --- | --- |
-| `reports` | `kind` is replaced by `category`: `uncomfortable`, `harassment`, `no_show`, `felt_unsafe`, `other`, `block`. New: `step` (which question is open, null when done), `plan_id`, `about_person_id` (null until known), `details_sid` (the text that says who) | 0024, rule 3. The member's words stay in `messages`, found by sid, as today |
+| `reports` | `kind` becomes the category: `uncomfortable`, `harassment`, `no_show`, `felt_unsafe`, `other`, `block`. The column keeps its name, so the running code's insert still works while the migration is ahead of the deploy ([0017](../decisions/0017-migrations-dbmate.md)). One open conversation per member, by a unique index. New: `step` (which question is open, null when done), `plan_id`, `about_person_id` (null until known), `details_sid` (the text that says who) | 0024, rule 3. The member's words stay in `messages`, found by sid, as today |
 | `blocks` | New. Two people stored in a fixed order so a pair has one row, the report it came from, when. Kept when a report is handled | 0018; "a report also blocks" (0024). One row covers both directions: neither is offered the other |
 | `people` | `status` gains `pending`. New: the consent wording and its time, the 18+ confirmation time, when they're free, whether they want people as well as plans, the limits | 0018, 0023, 0030; design 0003, round 2 |
 | `intros` | New. The two passes, the plan, status | 0024, rule 1 |
