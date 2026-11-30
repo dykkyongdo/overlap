@@ -20,7 +20,8 @@ alter table people
   add column wants_company      boolean not null default false, -- someone to go with
   add column wants_intro        boolean not null default false, -- an introduction
   -- Hard limits (decision 0030): named fields, so matching can check each in SQL. The defaults
-  -- limit nothing.
+  -- here limit nothing, for rows added by hand; the form has its own (design 0003, round 2) and
+  -- writes every field.
   add column pair_with          text not null default 'anyone'
                                 check (pair_with in ('anyone', 'women', 'men')),
   add column gender             text check (gender in ('woman', 'man', 'nonbinary')), -- null: not said
@@ -29,9 +30,18 @@ alter table people
   add column alcohol_ok         boolean not null default true,
   add column max_cost_cents     integer check (max_cost_cents >= 0);  -- null: any; 0: free only
 
+-- "A row is saved only with both boxes ticked" (design 0004, section 7), held here as well as
+-- in the form's action.
+alter table people add constraint people_pending_consented
+  check (status <> 'pending' or (consent_text is not null and consented_at is not null
+                                 and adult_confirmed_at is not null));
+
 -- migrate:down
 
--- A pending member never confirmed their number, so nothing of theirs is kept.
+-- A pending member never confirmed their number, so the row goes. Their passes, requests and
+-- blocks go with it; their texts and reports stay, unlinked, as for any deleted member
+-- (decision 0021).
+alter table people drop constraint people_pending_consented;
 delete from people where status = 'pending';
 
 alter table people

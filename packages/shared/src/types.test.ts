@@ -16,7 +16,9 @@ import {
 // Each status union in types.ts must match a check constraint in the migration, so the database
 // and the code can't drift apart.
 // A later migration replaces a check, so all of them are searched.
-const sql = core + dayAfter + signUp;
+// Only what `up` leaves behind: a `down` section holds the list it goes back to.
+const up = (file: string) => file.split("-- migrate:down")[0] ?? "";
+const sql = up(core) + up(dayAfter) + up(signUp);
 const checkList = (values: readonly string[]) => `in (${values.map((v) => `'${v}'`).join(", ")})`;
 
 test.each([
