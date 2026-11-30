@@ -29,7 +29,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0021](0021-member-deletion.md) | Deleting a member: delete the profile, keep texts unlinked | Accepted | 2026-11-09 |
 | [0022](0022-find-events-and-stay-in-the-chat.md) | overlap finds events, and stays in the chat after it connects people | Accepted | 2026-11-10 |
 | [0023](0023-texting-in-canada.md) | Texting in Canada: a toll-free number, and CASL on every pass | Accepted | 2026-11-10 |
-| [0024](0024-introductions-both-say-yes.md) | Introductions: both say yes, and a report also blocks | Accepted | 2026-11-10 |
+| [0024](0024-introductions-both-say-yes.md) | Introductions: both say yes, and a report also blocks | Accepted; who a report is about amended (2026-11-29) | 2026-11-10 |
 | [0025](0025-the-number-that-matters.md) | The number that matters: a second plan with someone from the first | Accepted | 2026-11-10 |
 | [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
 | [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Proposed | 2026-11-10 |

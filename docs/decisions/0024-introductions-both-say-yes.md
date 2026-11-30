@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-10
+- **Amended:** 2026-11-29, with the owner, before [design 0004](../design/0004-safety.md): rule 2's "from that moment" holds when overlap introduced the two, so the server knows who was reported. For anyone else (someone met at a plan, whose name overlap never gave), the member says which plan and describes the person, and the block starts when the owner identifies them in the inbox.
 - **Decision:** Four rules, added to [0018](0018-safety-before-launch.md):
   1. **Both say yes first.** Each person gets their own pass with no name in it. Each learns the other's first name and the meeting point only when both have said yes. A no is never reported to the other person.
   2. **A report also blocks.** Once A reports B, the two are never matched to the same small plan or introduced again, from that moment, before anyone has reviewed the report.
