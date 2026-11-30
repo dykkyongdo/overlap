@@ -4,7 +4,7 @@
 
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
-import { DRY_RUN, type SmsConfig, sendText, smsConfig } from "./sms.ts";
+import { DRY_RUN, type SmsConfig, sendAlert, sendText, smsConfig } from "./sms.ts";
 
 test("smsConfig: dry run unless live, and live needs Twilio's settings", () => {
   expect(smsConfig({})).toBe(DRY_RUN);
@@ -18,6 +18,12 @@ test("smsConfig: dry run unless live, and live needs Twilio's settings", () => {
     TWILIO_MESSAGING_SERVICE_SID: "MG1",
   });
   expect(live.onlyTo).toEqual(["+16045550100", "+16045550101"]);
+  expect(live.alertTo).toBeUndefined();
+  // The owner's alert number is kept in a dry run too, so the alert is saved where it can be seen.
+  expect(smsConfig({ OWNER_ALERT_TO: " +16045550199 " })).toEqual({
+    ...DRY_RUN,
+    alertTo: "+16045550199",
+  });
 });
 
 // No @types/node in shared: read DATABASE_URL through globalThis.
@@ -27,6 +33,7 @@ const url = (globalThis as { process?: { env: Record<string, string | undefined>
 describe.skipIf(!url)("sendText against Postgres", () => {
   const sql = postgres(url ?? "", { onnotice: () => {} });
   const phone = `+1604556${String(Date.now()).slice(-4)}`;
+  const ownerPhone = `+1604559${String(Date.now()).slice(-4)}`; // for sendAlert
   let personId = "";
 
   /** A fake Twilio: what it received, and whether to drop its answer after the next send. */
@@ -88,7 +95,7 @@ describe.skipIf(!url)("sendText against Postgres", () => {
   });
 
   afterAll(async () => {
-    await sql`delete from messages where phone = ${phone}`;
+    await sql`delete from messages where phone in (${phone}, ${ownerPhone})`;
     await sql`delete from people where phone = ${phone}`;
     await sql.end();
   });
@@ -103,6 +110,31 @@ describe.skipIf(!url)("sendText against Postgres", () => {
     await sendText(sql, live(), text); // and a third run does nothing
     expect(twilio.sent).toHaveLength(1);
     expect(await row(text.key)).toEqual({ status: "sent", provider_sid: "SM1" });
+  });
+
+  test("the owner's alert: once per key, to a number that needn't be on SEND_ONLY_TO", async () => {
+    const alert = { body: "overlap: a report is waiting.", key: key("alert") };
+    // No number set: nothing is saved or sent, and the caller is told.
+    expect(await sendAlert(sql, live(), alert)).toBe(false);
+    expect(await row(alert.key)).toBeUndefined();
+
+    // A dry run saves it and sends nothing.
+    const dry = { body: alert.body, key: key("alert-dry") };
+    expect(await sendAlert(sql, { ...DRY_RUN, alertTo: ownerPhone }, dry)).toBe(true);
+    expect(await row(dry.key)).toEqual({ status: "dry_run", provider_sid: null });
+    expect(twilio.sent).toHaveLength(0);
+
+    // Live: sent once, even when the first answer was lost and the turn runs again.
+    const config = { ...live(), alertTo: ownerPhone };
+    twilio.loseAnswer = true;
+    await expect(sendAlert(sql, config, alert)).rejects.toThrow("network lost");
+    expect(await sendAlert(sql, config, alert)).toBe(true);
+    expect(await sendAlert(sql, config, alert)).toBe(true);
+    expect(twilio.sent).toEqual([expect.objectContaining({ to: ownerPhone, body: alert.body })]);
+    expect((await row(alert.key))?.status).toBe("sent");
+    const [saved] = await sql`
+      select person_id, kind from messages where idempotency_key = ${alert.key}`;
+    expect(saved).toEqual({ person_id: null, kind: "owner_alert" });
   });
 
   test("live: a retry after a send that never got through sends it", async () => {

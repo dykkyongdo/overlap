@@ -88,6 +88,7 @@ describe("the words", () => {
       copy.reportWho(),
       copy.blockWho(),
       copy.reportThanks(),
+      copy.ownerAlertUnsafe(),
     ]) {
       expect(text).toBe(copy.smsSafe(text));
       expect(text.length).toBeLessThanOrEqual(160);
