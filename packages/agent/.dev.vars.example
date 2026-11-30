@@ -17,3 +17,6 @@ SEND_MODE=
 SEND_ONLY_TO=
 TWILIO_ACCOUNT_SID=
 TWILIO_MESSAGING_SERVICE_SID=
+# The owner's own phone (E.164). "Felt unsafe" saves an alert row for it (a dry run unless
+# SEND_MODE is live, when it is really texted). Empty: the report is only logged.
+OWNER_ALERT_TO=

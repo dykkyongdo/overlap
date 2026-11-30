@@ -17,6 +17,7 @@ function deps(
     closeOpenWork: vi.fn(async () => {}),
     restart: vi.fn(async () => {}),
     saveReport: vi.fn(async () => {}),
+    alertOwner: vi.fn(async () => true),
     saveReply: vi.fn(async () => {}),
     // No report conversation unless a test says so; db.test.ts runs the real one on Postgres.
     reportForText: vi.fn(async () => undefined),
@@ -101,6 +102,12 @@ test("felt unsafe: the fixed reply and a report, before anything else, without t
     key: "unsafe:SM2",
   });
   expect(d.signal).not.toHaveBeenCalled();
+  // The owner's alert: once per text, and none of the member's words in it.
+  expect(d.db.alertOwner).toHaveBeenCalledWith({
+    body: copy.ownerAlertUnsafe(),
+    key: "alert:unsafe:SM2",
+  });
+  expect(copy.ownerAlertUnsafe()).not.toMatch(/follow|p1|\+1/);
 });
 
 test("felt unsafe and STOP: the reply first, then the stop", async () => {
@@ -115,6 +122,7 @@ test("felt unsafe from a stopped member: a report for a person, no text", async 
   expect(await runTurn("p1", ["someone grabbed me"], d, ["SM1"])).toBe("felt unsafe");
   expect(d.db.saveReport).toHaveBeenCalled();
   expect(d.db.saveReply).not.toHaveBeenCalled();
+  expect(d.db.alertOwner).toHaveBeenCalledTimes(1); // the owner still hears
 });
 
 test("what the fast path doesn't settle goes to the model, once", async () => {
@@ -191,4 +199,44 @@ test("REPORT from a stopped member is saved for a person, with no text back", as
     sid: "SM1",
   });
   expect(d.db.saveReply).not.toHaveBeenCalled();
+});
+
+test("picking 4 in a report alerts the owner once per report, whichever text a retry comes through", async () => {
+  const alert = { body: copy.ownerAlertUnsafe(), key: "alert:unsafe:r1" };
+  const d = deps("active");
+  d.db.openReport.mockResolvedValue({ id: "r1", kind: "other", step: "category" });
+  await runTurn("p1", ["4"], d, ["SM9"]);
+  expect(d.db.alertOwner.mock.calls).toEqual([[alert]]);
+
+  // The turn again after a crash before the alert, with the text that opened the report (SM8)
+  // and the one that picked 4 (SM9): the report holds both, and one key covers both.
+  const again = deps("active");
+  again.db.reportForText.mockResolvedValue({ id: "r1", kind: "felt_unsafe", step: "who" } as never);
+  await runTurn("p1", ["REPORT", "4"], again, ["SM8", "SM9"]);
+  expect(again.db.alertOwner.mock.calls).toEqual([[alert]]);
+  expect(again.db.moveReport).not.toHaveBeenCalled();
+
+  // Any other category alerts nobody.
+  const other = deps("active");
+  other.db.openReport.mockResolvedValue({ id: "r1", kind: "other", step: "category" });
+  await runTurn("p1", ["2"], other, ["SM9"]);
+  expect(other.db.alertOwner).not.toHaveBeenCalled();
+});
+
+test("an alert that can't be sent fails the turn only after the reply and the stop are done", async () => {
+  const d = deps("active", [], { passIds: ["a"], requestIds: [] });
+  d.db.alertOwner.mockRejectedValue(new Error("sms: Twilio answered 503"));
+  await expect(runTurn("p1", ["someone grabbed me", "STOP"], d, ["SM1", "SM2"])).rejects.toThrow(
+    "503",
+  );
+  expect(d.db.saveReport).toHaveBeenCalled();
+  expect(d.db.saveReply).toHaveBeenCalled();
+  expect(d.db.setStopped).toHaveBeenCalledWith("p1");
+
+  // In a REPORT conversation too: the questions go out before the alert is tried.
+  const report = deps("active");
+  report.db.openReport.mockResolvedValue({ id: "r1", kind: "other", step: "category" });
+  report.db.alertOwner.mockRejectedValue(new Error("sms: Twilio answered 503"));
+  await expect(runTurn("p1", ["4"], report, ["SM9"])).rejects.toThrow("503");
+  expect(report.db.saveReply).toHaveBeenCalledTimes(2);
 });

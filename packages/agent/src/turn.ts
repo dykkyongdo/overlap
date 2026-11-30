@@ -5,7 +5,7 @@
 
 import { feelsUnsafe, passWorkflowId, readReply, type SignalName } from "@overlap/shared";
 import type { Db } from "./db.ts";
-import { reportTurn, reportUnsafe, reportWhileStopped } from "./safety.ts";
+import { alertUnsafe, reportTurn, reportUnsafe, reportWhileStopped } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
 export interface TurnDeps {
@@ -18,6 +18,7 @@ export interface TurnDeps {
     | "closeOpenWork"
     | "restart"
     | "saveReport"
+    | "alertOwner"
     | "saveReply"
     | "reportForText"
     | "openReport"
@@ -62,17 +63,18 @@ export async function runTurn(
 
   // Felt unsafe, anywhere in the turn: fixed words at once and a report for a person, before
   // anything else and without the model (decision 0029, item 4). A STOP in the same turn still
-  // stops them, after the reply.
+  // stops them, after the reply and before the owner's alert.
   const unsafe = texts.findIndex(feelsUnsafe);
   if (unsafe >= 0) {
     const sid = sids[unsafe] ?? `${personId}:${unsafe}`;
     await db.closeReports(personId); // an open REPORT conversation ends as it stands
     await reportUnsafe(personId, sid, deps, { reply: status !== "stopped" });
-    if (status !== "stopped" && replies.includes("stop")) {
-      await stopMember(personId, deps);
-      return "stopped";
-    }
-    return "felt unsafe";
+    const stopping = status !== "stopped" && replies.includes("stop");
+    if (stopping) await stopMember(personId, deps);
+    // The owner's alert last: if Twilio can't be reached it throws and the turn runs again,
+    // and by then the reply is out and the stop is done.
+    await alertUnsafe(personId, sid, deps);
+    return stopping ? "stopped" : "felt unsafe";
   }
 
   // A stopped member's texts are kept but never act, except a start word (design 0001, section 6).

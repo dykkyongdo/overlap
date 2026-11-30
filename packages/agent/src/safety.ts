@@ -18,9 +18,9 @@ export interface SafetyDeps {
 }
 
 /**
- * Saves the report for a person, then the fixed reply, each once per text. The log line names
- * the member, never their words. A stopped member gets the report but no text: they opted out,
- * and the carrier blocks it anyway (decision 0023).
+ * Saves the report for a person, then the fixed reply, each once per text. A stopped member
+ * gets the report but no text: they opted out, and the carrier blocks it anyway (decision 0023).
+ * The caller then calls alertUnsafe, last: it can throw, and nothing else should wait on it.
  */
 export async function reportUnsafe(
   personId: string,
@@ -29,7 +29,6 @@ export async function reportUnsafe(
   opts: { reply: boolean },
 ): Promise<void> {
   await deps.db.saveReport({ personId, kind: "felt_unsafe", sid });
-  alertUnsafe(personId);
   if (opts.reply) {
     await deps.db.saveReply({
       personId,
@@ -41,15 +40,32 @@ export async function reportUnsafe(
 }
 
 /**
- * Tells a person today (decisions 0024, 0029). The line names the member, never their words.
- * ponytail: a log line until S1.5 texts the owner's phone; the inbox lists it after S2.
+ * Tells a person today (decisions 0024, 0029): a log line that names the member, never their
+ * words, and a text to the owner's phone that names nobody.
+ *
+ * Always the last thing a caller does: after the member's own reply and after a STOP in the same
+ * turn. If Twilio can't be reached it throws, so the turn runs again and sends it; everything
+ * before it is already done and keyed, and `about` keeps it to one text per report (the text's
+ * sid on the fast path, the report's id in a REPORT conversation).
  */
-function alertUnsafe(personId: string): void {
+export async function alertUnsafe(
+  personId: string,
+  about: string,
+  deps: { db: Pick<Db, "alertOwner"> },
+): Promise<void> {
   console.warn(`SAFETY: ${personId} said they feel unsafe; a person must follow up today`);
+  const texted = await deps.db.alertOwner({
+    body: copy.ownerAlertUnsafe(),
+    key: `alert:unsafe:${about}`,
+  });
+  if (!texted) console.warn("SAFETY: OWNER_ALERT_TO isn't set, so nobody was texted");
 }
 
 export interface ReportDeps {
-  db: Pick<Db, "reportForText" | "openReport" | "startReport" | "moveReport" | "saveReply">;
+  db: Pick<
+    Db,
+    "reportForText" | "openReport" | "startReport" | "moveReport" | "saveReply" | "alertOwner"
+  >;
 }
 
 /**
@@ -80,11 +96,15 @@ export async function reportTurn(
   };
 
   let handled = false;
+  let unsafeReport: string | undefined;
   for (const [i, text] of texts.entries()) {
     const sid = sids[i] ?? `${personId}:${i}`;
     const done = await db.reportForText(personId, sid);
     if (done) {
       await send(sid, done.kind, done.step);
+      // A run that died before the alert. Keyed by the report, not the text: the text that
+      // opened it and the one that picked "felt unsafe" both land here on a retry.
+      if (done.kind === "felt_unsafe" && done.step === "who") unsafeReport = done.id;
       handled = true;
       continue;
     }
@@ -102,10 +122,12 @@ export async function reportTurn(
     if (!open) continue;
     const next = nextReportStep(open, text);
     await db.moveReport(open.id, { ...next, sid });
-    if (next.unsafe) alertUnsafe(personId);
     await send(sid, next.kind, next.step);
+    if (next.unsafe) unsafeReport = open.id;
     handled = true;
   }
+  // Last, so every text of the turn is answered before anything that can throw.
+  if (unsafeReport) await alertUnsafe(personId, unsafeReport, deps);
   return handled;
 }
 

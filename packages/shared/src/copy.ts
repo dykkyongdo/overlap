@@ -109,6 +109,13 @@ export const feltUnsafe = () =>
 export const personWillReply = () =>
   smsSafe("Got it. A person from overlap will read your texts and get back to you.");
 
+/**
+ * To the owner's phone, never a member's (design 0004, section 5). It says a report is waiting
+ * and nothing else: no name, no number, none of the member's words.
+ */
+export const ownerAlertUnsafe = () =>
+  smsSafe("overlap: a member says they feel unsafe. A report is waiting for you.");
+
 // REPORT and BLOCK (decision 0018; design 0004, section 5): fixed words, sent without the model.
 // The numbers are a shortcut, not a code: any other answer is filed in the member's own words.
 // ponytail: draft wording, like feltUnsafe; the lawyer's session reads these too.

@@ -21,6 +21,8 @@ export interface SmsConfig {
   authToken?: string;
   /** Sends through the Messaging Service, which carries Advanced Opt-Out (research 17). */
   messagingServiceSid?: string;
+  /** The owner's own phone, for sendAlert. Unset, alerts are only logged. */
+  alertTo?: string;
   /** Tests pass a fake. */
   fetch?: typeof fetch;
 }
@@ -34,10 +36,19 @@ export function smsConfig(env: {
   TWILIO_ACCOUNT_SID?: string;
   TWILIO_AUTH_TOKEN?: string;
   TWILIO_MESSAGING_SERVICE_SID?: string;
+  OWNER_ALERT_TO?: string;
 }): SmsConfig {
-  if (env.SEND_MODE !== "live") return DRY_RUN;
+  // Checked here because Twilio refuses a mistyped number for good, which sendText treats as
+  // settled: without this the alert would be marked failed and nobody told.
+  let alertTo = env.OWNER_ALERT_TO?.trim() || undefined;
+  if (alertTo && !/^\+[1-9]\d{6,14}$/.test(alertTo)) {
+    console.warn("sms: OWNER_ALERT_TO isn't a phone number in E.164, so it is ignored");
+    alertTo = undefined;
+  }
+  if (env.SEND_MODE !== "live") return alertTo ? { ...DRY_RUN, alertTo } : DRY_RUN;
   const config: SmsConfig = {
     mode: "live",
+    alertTo,
     onlyTo: (env.SEND_ONLY_TO ?? "")
       .split(",")
       .map((n) => n.trim())
@@ -84,6 +95,43 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
     from people where id = ${text.personId} and (not ${text.activeOnly ?? false} or status = 'active')
     on conflict (idempotency_key) do nothing
     returning id`;
+  await deliver(sql, sms, text, fresh.length > 0, live);
+}
+
+/**
+ * A text to the owner's own phone, not to a member (design 0004, section 5): saved with no
+ * person, and sent once per key when live. The number is the owner's and set on purpose, so it
+ * needn't be on SEND_ONLY_TO. False if no number is set. Throws like sendText, so the caller's
+ * retry sends it.
+ * ponytail: every alert has the same words and number, so a retry's look on Twilio can take
+ * another report's alert for this one, and two reports within a minute then get one text. The
+ * owner still hears, and both reports are saved; add a short id to the words if it matters.
+ */
+export async function sendAlert(
+  sql: Sql,
+  sms: SmsConfig,
+  alert: { body: string; key: string },
+): Promise<boolean> {
+  if (!sms.alertTo) return false;
+  const live = sms.mode === "live";
+  const fresh = await sql`
+    insert into messages (phone, direction, body, kind, status, idempotency_key)
+    values (${sms.alertTo}, 'out', ${alert.body}, 'owner_alert',
+            ${live ? "queued" : "dry_run"}, ${alert.key})
+    on conflict (idempotency_key) do nothing
+    returning id`;
+  await deliver(sql, sms, alert, fresh.length > 0, live);
+  return true;
+}
+
+/** The row for this key, sent if it is still `queued`. `fresh`: this run made the row. */
+async function deliver(
+  sql: Sql,
+  sms: SmsConfig,
+  text: { body: string; key: string; activeOnly?: boolean },
+  fresh: boolean,
+  live: boolean,
+): Promise<void> {
   const [row] = await sql<
     { id: string; phone: string; status: string; createdAt: Date; active: boolean }[]
   >`
@@ -92,7 +140,7 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
     from messages m left join people pe on pe.id = m.person_id
     where m.idempotency_key = ${text.key}`;
   if (row?.status !== "queued") {
-    if (live && row?.status === "dry_run" && fresh.length) {
+    if (live && row?.status === "dry_run" && fresh) {
       console.warn(`sms: ${text.key} not sent, the number isn't on SEND_ONLY_TO`);
     }
     return; // stopped, already sent, failed, held or a dry run
@@ -106,7 +154,7 @@ export async function sendText(sql: Sql, sms: SmsConfig, text: OutText): Promise
   }
 
   const twilio = new Twilio(sms);
-  const already = fresh.length ? undefined : await twilio.find(row.phone, text.body, row.createdAt);
+  const already = fresh ? undefined : await twilio.find(row.phone, text.body, row.createdAt);
   const sent = already ?? (await twilio.send(row.phone, text.body));
   if ("sid" in sent) {
     await sql`update messages set status = 'sent', provider_sid = ${sent.sid} where id = ${row.id}`;

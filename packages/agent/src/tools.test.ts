@@ -93,6 +93,10 @@ function turn(
       openWork: async () => ({ passIds: ["p9"], requestIds: ["r9"] }),
       closeOpenWork: async () => void calls.db.push("closeOpenWork"),
       saveReport: async (r) => void calls.db.push(`report:${r.kind}:${r.sid}`),
+      alertOwner: async (a) => {
+        calls.db.push(a.key);
+        return true;
+      },
     },
     signal: async (...args) => {
       calls.signals.push(args);
@@ -441,8 +445,13 @@ describe("record_feedback, answer_pass and stop_texts", () => {
 test("report_unsafe sends the fixed words and reports once, and leaves room for one reply", async () => {
   const { ctx, calls } = turn();
   expect(await HANDLERS.report_unsafe?.({} as never, ctx)).toMatchObject({ reported: true });
-  // The report is saved before the reply, so a person hears of it even if the reply fails.
-  expect(calls.db).toEqual(["report:felt_unsafe:SMturn1", "saveReply:unsafe:SMturn1"]);
+  // The report is saved before the reply, so a person hears of it even if the reply fails; the
+  // owner's alert comes after the member's own words.
+  expect(calls.db).toEqual([
+    "report:felt_unsafe:SMturn1",
+    "saveReply:unsafe:SMturn1",
+    "alert:unsafe:SMturn1",
+  ]);
   expect(calls.replies).toEqual([
     { personId: "person-1", body: copy.feltUnsafe(), kind: "reply", key: "unsafe:SMturn1" },
   ]);

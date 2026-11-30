@@ -143,11 +143,17 @@ The agent Worker's. The Worker doesn't exist yet, so wrangler makes an empty one
 ```
 jq -n --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-account-sid)" --arg a "$(k overlap-twilio-auth-token)" \
   --arg m "$(k overlap-twilio-messaging-service-sid)" --arg p "$(k overlap-my-phone)" --arg c "$(k overlap-anthropic-api-key)" --arg d "$(k overlap-admin-token)" \
-  '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p, ANTHROPIC_API_KEY: $c, ADMIN_TOKEN: $d, SEND_MODE: "live"}' |
+  '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p, OWNER_ALERT_TO: $p, ANTHROPIC_API_KEY: $c, ADMIN_TOKEN: $d, SEND_MODE: "live"}' |
   CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret bulk --env production
 ```
 
-**Check** (names only): `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret list --env production | jq -r '.[].name'` lists eight.
+**Check** (names only): `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret list --env production | jq -r '.[].name'` lists nine.
+
+`OWNER_ALERT_TO` is your own phone: when a member says they feel unsafe, the Worker texts it "a report is waiting", with no name and none of their words (design 0004, section 5). Unset, the report is only a `SAFETY:` line in the Worker's log. On a Worker that is already deployed, add it by itself; it takes effect at once, with no deploy:
+
+```
+k overlap-my-phone | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret put OWNER_ALERT_TO --env production
+```
 
 Then add `send_mode = "live"` to `infra/terraform.tfvars`, `plan` (the worker's task definition is replaced; nothing runs it yet) and `apply`. Live, the worker and the agent text only the numbers in `SEND_ONLY_TO`.
 

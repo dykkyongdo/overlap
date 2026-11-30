@@ -77,7 +77,7 @@ One SQL function answers "may this person be offered this plan?" (no one across 
 
 **A report protects at once and punishes nothing** (0024, rule 4). The reported person is told nothing and keeps getting passes. The inbox shows the reporter's own count of reports next to the reports against the other person.
 
-**"Felt unsafe"** keeps its own word list (`feelsUnsafe`) and the model's `report_unsafe` tool. New here: it texts the owner's phone, "overlap: a member says they feel unsafe. Open the inbox." Never the member's words, their name or their number. One text per report, keyed like every other send.
+**"Felt unsafe"** keeps its own word list (`feelsUnsafe`) and the model's `report_unsafe` tool. New here: it texts the owner's phone, "overlap: a member says they feel unsafe. A report is waiting for you." Never the member's words, their name or their number. One text per report, keyed like every other send, and sent after the member's own reply. The number is `OWNER_ALERT_TO`, a secret of the agent Worker only: the Fargate worker never takes a report, so it has no such key. Unset, the report is only logged.
 
 ## 6. The owner's inbox
 

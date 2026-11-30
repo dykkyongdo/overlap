@@ -9,7 +9,7 @@ import {
   type ReportKind,
   type ReportStep,
 } from "@overlap/shared";
-import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
+import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
 
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
@@ -278,6 +278,14 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
+     * A text to the owner's phone, once per key (sms.ts, sendAlert). False if OWNER_ALERT_TO
+     * isn't set, so the caller can say nobody was texted.
+     */
+    async alertOwner(alert: { body: string; key: string }): Promise<boolean> {
+      return sendAlert(sql, sms, alert);
+    },
+
+    /**
      * The last `limit` texts in and out, oldest first, leaving out this turn's own texts (by
      * Twilio sid), which the prompt shows separately. Held replies weren't sent, so they're out.
      */
@@ -315,9 +323,9 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     async reportForText(
       personId: string,
       sid: string,
-    ): Promise<{ kind: ReportKind; step: ReportStep | null } | undefined> {
-      const [row] = await sql<{ kind: ReportKind; step: ReportStep | null }[]>`
-        select kind, step from reports
+    ): Promise<{ id: string; kind: ReportKind; step: ReportStep | null } | undefined> {
+      const [row] = await sql<{ id: string; kind: ReportKind; step: ReportStep | null }[]>`
+        select id, kind, step from reports
         where person_id = ${personId} and last_sid is not null
           and (message_sid = ${sid} or last_sid = ${sid})
         order by created_at desc limit 1`;
