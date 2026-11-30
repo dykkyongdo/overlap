@@ -11,6 +11,7 @@ catalog:
   "@types/node": 22.20.5
   postgres: 3.4.9
   "@anthropic-ai/sdk": 1.8.0
+  wrangler: 4.153.0
 
 # Install scripts we don't need: @swc/core gets its binary from an optional package, and
 # protobufjs's script only prints a version warning.

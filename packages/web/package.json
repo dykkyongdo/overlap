@@ -24,6 +24,6 @@
     "@types/react-dom": "19.3.0",
     "typescript": "catalog:",
     "vitest": "catalog:",
-    "wrangler": "4.153.0"
+    "wrangler": "catalog:"
   }
 }
