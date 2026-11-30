@@ -158,6 +158,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @overlap/web...
+      - name: The Worker's secret is set
+        run: |
+          pnpm exec wrangler secret list --env production --format json | jq -e 'any(.[]; .name == "ADMIN_TOKEN")' >/dev/null ||
+            { echo "::error::Missing the web Worker's secret ADMIN_TOKEN (runbook, section 5)"; exit 1; }
       - run: pnpm exec opennextjs-cloudflare build
       - run: pnpm exec opennextjs-cloudflare deploy --env production
       - run: echo "Web Worker deployed at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
