@@ -4,7 +4,7 @@
 // rest of /admin is the owner's inbox (admin.ts). Every /admin route needs the bearer token.
 
 import { passWorkflowId, type SIGNALS } from "@overlap/shared";
-import { inboxRoutes } from "./admin.ts";
+import { inboxRoutes, UUID } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { stopMember } from "./stop.ts";
 import { isValidTwilioSignature } from "./twilio.ts";
@@ -29,7 +29,6 @@ const LEADS_TO = { approve: "approved", reject: "expired" } as const;
 
 const EMPTY_TWIML = () => new Response("<Response/>", { headers: { "content-type": "text/xml" } });
 const ADMIN_PASS = /^\/admin\/passes\/([^/]+)\/(approve|reject)$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -43,6 +42,8 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     }
     const pass = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
     if (pass) return decide(deps, pass[1] ?? "", pass[2] as Decision);
+    // The pass decision stays here beside its workflow signal; the inbox's other routes need
+    // only the database.
     const inbox = await inboxRoutes(request, deps.db);
     if (inbox) return inbox;
   }

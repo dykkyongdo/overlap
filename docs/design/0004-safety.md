@@ -95,9 +95,9 @@ The page is drawn from the agent Worker's admin routes, all behind the bearer to
 | --- | --- |
 | `GET /admin/inbox` | Open reports ("felt unsafe" first), held replies, suggested passes |
 | `GET /admin/reports/:id` | The report; the member's texts from a day either side; how many reports they have made; the plans they said yes to in the last 30 days, each with who else said yes and the reports already about each of them |
-| `POST /admin/reports/:id/resolve` | Body `{ aboutPersonId, planId? }`: records who it was about and the block between the two. Safe to repeat |
+| `POST /admin/reports/:id/resolve` | Body `{ aboutPersonId, planId? }`: records who it was about and the block between the two. Safe to repeat with the same person; refused once the report is handled or is already about someone else |
 | `POST /admin/reports/:id/handled` | A person has followed up |
-| `POST /admin/replies/:id/send`, `/discard` | Sends a held reply as the member's reply, once, or throws it away |
+| `POST /admin/replies/:id/send`, `/discard` | Sends a held reply as the member's reply, once, or throws it away. Send is refused for a member who has stopped since, and outside 9 am to 9 pm where they are (rule 7); the reply stays in the inbox |
 | `POST /admin/passes/:id/approve`, `/reject` | As in design 0001 |
 
 The member names the plan in words, so the report's own `plan_id` is empty until the owner picks one of those plans when resolving.

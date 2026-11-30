@@ -548,6 +548,12 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       expect(await db.resolveReport(id, otherId, p0)).toBe("blocked");
       expect(await db.resolveReport(id, otherId, p0)).toBe("blocked"); // pressed twice
       expect(await blocks()).toEqual([{ report_id: id }]);
+      // Naming a second person would leave the first block behind, so it's refused.
+      const [third] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        values (${`${otherPhone}9`}, 'Cy', ${CITY}, 'America/Vancouver') returning id`;
+      expect(await db.resolveReport(id, third?.id ?? "", p0)).toBe("already resolved");
+      await sql`delete from people where id = ${third?.id ?? ""}`;
       const detail = await db.reportDetail(id);
       expect(detail?.report).toMatchObject({ aboutPersonId: otherId, planId: p0 });
       expect(detail?.plans[0]?.attendees[0]?.reportsAbout).toBe(1);
@@ -557,23 +563,53 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       await sql`delete from passes where person_id = ${otherId}`;
       const seen = (await db.searchPlans(otherId, "", ...window)).map((p) => p.id);
       expect(seen).not.toContain(p0);
+
+      // Once a person has followed up, the report is closed to changes.
+      await db.handleReport(id);
+      expect(await db.resolveReport(id, otherId, p0)).toBe("already handled");
     });
 
-    test("a held reply: found while held, sent as a new reply, gone from history either way", async () => {
+    test("a held reply: claimed by one caller, sent as a new reply, out of history either way", async () => {
       const { personId } = await two();
-      await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key: "SMh1:held" });
-      const [row] = await sql<{ id: string }[]>`
-        select id from messages where idempotency_key = 'SMh1:held'`;
-      const id = row?.id ?? "";
-      expect(await db.heldReply(id)).toEqual({ personId, body: "About Bo...", kind: "reply_held" });
+      const hold = async (key: string) => {
+        await db.saveReply({ personId, body: "About Bo...", kind: "reply_held", key });
+        const [row] = await sql<{ id: string }[]>`
+          select id from messages where idempotency_key = ${key}`;
+        return row?.id ?? "";
+      };
+      const id = await hold("SMh1:held");
+      expect(await db.heldReply(id)).toEqual({
+        personId,
+        body: "About Bo...",
+        kind: "reply_held",
+        status: "active",
+        timezone: "America/Vancouver",
+      });
 
-      await db.saveReply({ personId, body: "About Bo...", kind: "reply", key: `held:${id}` });
-      await db.closeHeldReply(id, "sent");
-      await db.closeHeldReply(id, "discarded"); // too late: it stays sent
-      expect((await db.heldReply(id))?.kind).toBe("reply_held_sent");
-      expect((await db.inbox()).held.map((h) => h.id)).not.toContain(id);
-      // The model's history shows what was sent, once, and not the held original.
+      // Send and discard at the same moment: the database lets one through.
+      const claims = await Promise.all([
+        db.claimHeldReply(id, "sent"),
+        db.claimHeldReply(id, "discarded"),
+      ]);
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      await db.unclaimHeldReply(id); // back in the inbox only if it was the send that won
+      await db.claimHeldReply(id, "sent");
+      const sentOrDiscarded = (await db.heldReply(id))?.kind;
+      expect(["reply_held_sent", "reply_held_discarded"]).toContain(sentOrDiscarded);
+
+      const second = await hold("SMh2:held");
+      expect(await db.claimHeldReply(second, "sent")).toBe(true);
+      expect(await db.sendHeldReply(second, { personId, body: "About Bo..." })).toBe(true);
+      expect(await db.sendHeldReply(second, { personId, body: "About Bo..." })).toBe(true);
+      expect((await db.inbox()).held.map((h) => h.id)).not.toContain(second);
+      // The model's history shows what was sent, once, and neither held original.
       expect((await db.recentMessages(personId, [])).map((m) => m.kind)).toEqual(["reply"]);
+
+      // A member who stopped since it was held gets nothing, and the caller is told.
+      const third = await hold("SMh3:held");
+      await db.setStopped(personId);
+      expect(await db.sendHeldReply(third, { personId, body: "About Bo..." })).toBe(false);
+      expect((await db.heldReply(third))?.status).toBe("stopped");
     });
   });
 

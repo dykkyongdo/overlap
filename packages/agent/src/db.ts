@@ -70,6 +70,30 @@ export interface InboundText {
   key: string;
 }
 
+/** A reply held for a person (decision 0020), and what they did with it. */
+export const HELD = {
+  held: "reply_held",
+  sent: "reply_held_sent",
+  discarded: "reply_held_discarded",
+} as const;
+
+export interface HeldReply {
+  personId: string;
+  body: string;
+  kind: (typeof HELD)[keyof typeof HELD];
+  /** The member now, not when it was held. */
+  status: PersonStatus;
+  timezone: string;
+}
+
+export type ResolveResult =
+  | "blocked"
+  | "no report"
+  | "same person"
+  | "no such person or plan"
+  | "already handled"
+  | "already resolved";
+
 /** What waits for a person (GET /admin/inbox). */
 export interface Inbox {
   reports: {
@@ -333,6 +357,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       body: string;
       kind: "reply" | "reply_held";
       key: string;
+      /** Skip anyone who isn't `active`: for a text sent later than the turn that wrote it. */
+      activeOnly?: boolean;
     }): Promise<void> {
       await sendText(sql, sms, { ...reply, held: reply.kind === "reply_held" });
     },
@@ -357,7 +383,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     ): Promise<RecentMessage[]> {
       const rows = await sql<RecentMessage[]>`
         select direction, kind, body, created_at as "createdAt" from messages
-        where person_id = ${personId} and kind not like 'reply\\_held%'
+        where person_id = ${personId} and kind not in ${sql(Object.values(HELD))}
           and (provider_sid is null or provider_sid <> all(${excludeSids}::text[]))
         order by created_at desc, id desc
         limit ${limit}`;
@@ -466,7 +492,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         select m.id, m.person_id as "personId", pe.first_name as "firstName", m.body,
                m.created_at as "createdAt"
         from messages m join people pe on pe.id = m.person_id
-        where m.kind = 'reply_held'
+        where m.kind = ${HELD.held}
         order by m.created_at desc`;
       const passes = await sql<Inbox["passes"]>`
         select p.id, pe.first_name as "firstName", pl.title, pl.starts_at as "startsAt",
@@ -522,17 +548,24 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     /**
      * Who the report is about, and the block between the two (one row per pair, so a second
-     * report about the same person changes nothing). In one transaction.
+     * call with the same person changes nothing). A handled report, or one already about
+     * someone else, is refused. In one transaction.
      */
     async resolveReport(
       id: string,
       aboutPersonId: string,
       planId: string | null,
-    ): Promise<"blocked" | "no report" | "same person" | "no such person or plan"> {
+    ): Promise<ResolveResult> {
       return sql.begin(async (tx) => {
-        const [report] = await tx<{ personId: string | null }[]>`
-          select person_id as "personId" from reports where id = ${id} for update`;
+        const [report] = await tx<
+          { personId: string | null; about: string | null; handled: boolean }[]
+        >`
+          select person_id as "personId", about_person_id as about, handled_at is not null as handled
+          from reports where id = ${id} for update`;
         if (!report?.personId) return "no report";
+        if (report.handled) return "already handled";
+        // Naming someone else would leave the first block in place with nothing pointing at it.
+        if (report.about && report.about !== aboutPersonId) return "already resolved";
         if (report.personId === aboutPersonId) return "same person";
         const [known] = await tx`
           select 1 from people pe
@@ -559,21 +592,40 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return rows.length === 1;
     },
 
-    /** A held reply and what became of it: `reply_held`, `reply_held_sent` or `reply_held_discarded`. */
-    async heldReply(
-      id: string,
-    ): Promise<{ personId: string; body: string; kind: string } | undefined> {
-      const [row] = await sql<{ personId: string; body: string; kind: string }[]>`
-        select person_id as "personId", body, kind from messages
-        where id = ${id} and kind like 'reply\\_held%' and person_id is not null`;
+    /** A held reply, what became of it, and who it would go to. */
+    async heldReply(id: string): Promise<HeldReply | undefined> {
+      const [row] = await sql<HeldReply[]>`
+        select m.person_id as "personId", m.body, m.kind, pe.status, pe.timezone
+        from messages m join people pe on pe.id = m.person_id
+        where m.id = ${id} and m.kind in ${sql(Object.values(HELD))}`;
       return row;
     },
 
-    /** Out of the inbox: the owner sent it (as a new `reply` row) or threw it away. */
-    async closeHeldReply(id: string, how: "sent" | "discarded"): Promise<void> {
-      await sql`
-        update messages set kind = ${`reply_held_${how}`}
-        where id = ${id} and kind = 'reply_held'`;
+    /**
+     * Takes a held reply out of the inbox as sent or discarded. True only for the one caller
+     * that moved it, so a send and a discard at the same moment can't both happen.
+     */
+    async claimHeldReply(id: string, how: "sent" | "discarded"): Promise<boolean> {
+      const rows = await sql`
+        update messages set kind = ${HELD[how]}
+        where id = ${id} and kind = ${HELD.held} returning id`;
+      return rows.length === 1;
+    },
+
+    /** Puts it back in the inbox: the send it was claimed for didn't go. */
+    async unclaimHeldReply(id: string): Promise<void> {
+      await sql`update messages set kind = ${HELD.held} where id = ${id} and kind = ${HELD.sent}`;
+    },
+
+    /**
+     * Sends a claimed held reply as the member's reply, once per held reply. False if nothing
+     * was written, because the member stopped since it was held.
+     */
+    async sendHeldReply(id: string, held: { personId: string; body: string }): Promise<boolean> {
+      const key = `held:${id}`;
+      await sendText(sql, sms, { ...held, kind: "reply", key, activeOnly: true });
+      const [row] = await sql`select 1 from messages where idempotency_key = ${key}`;
+      return row !== undefined;
     },
 
     /** The short summary matching reads (design 0001, section 6, `update_preferences`). */
