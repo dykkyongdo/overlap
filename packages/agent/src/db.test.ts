@@ -1,7 +1,7 @@
 // The agent's SQL against a real Postgres, migrated by `pnpm db:up`. Runs when DATABASE_URL is
 // set (CI sets it); skipped otherwise. Mirrors packages/workers/src/activities.test.ts.
 
-import { copy } from "@overlap/shared";
+import { copy, OPEN_PASS_STATUSES } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createDb } from "./db.ts";
@@ -186,6 +186,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     // plans are compared, since a local database may hold others.
     const all = mine(await db.searchPlans(personId, " ", ...window));
     expect(all.map((p) => p.id).sort()).toEqual([planIds[0], planIds[1], planIds[4]].sort());
+    // Tabs and newlines are empty too, not words that match nothing.
+    expect(mine(await db.searchPlans(personId, "\n\t ", ...window))).toHaveLength(3);
 
     // A pass for a plan, even a closed one, hides it.
     await pass(personId, planIds[0], "declined");
@@ -224,6 +226,13 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     // queue_pass's own check, for a plan found before the block was made.
     expect((await db.passFacts(personId, p0)).blockedAtPlan).toBe(true);
     expect((await db.passFacts(personId, p1)).blockedAtPlan).toBe(false);
+  });
+
+  test("blocked_at_plan counts the same pass statuses as OPEN_PASS_STATUSES", async () => {
+    const [fn] = await sql<{ def: string }[]>`
+      select pg_get_functiondef('blocked_at_plan(uuid, uuid)'::regprocedure) as def`;
+    const listed = /p\.status in \(([^)]*)\)/.exec(fn?.def ?? "")?.[1] ?? "";
+    expect(listed.replace(/['\s]/g, "").split(",").sort()).toEqual([...OPEN_PASS_STATUSES].sort());
   });
 
   test("a pass they asked for: inserted once, and the facts for the weekly rule", async () => {

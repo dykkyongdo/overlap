@@ -126,6 +126,14 @@ describe.skipIf(!url)("activities against Postgres", () => {
     ).toHaveLength(1);
   });
 
+  test("a request with no words queues nothing, though plans_for would match every plan", async () => {
+    const { personId } = await seed();
+    const [request] = await sql<{ id: string }[]>`
+      insert into requests (person_id, text, expires_at)
+      values (${personId}, ${" \n\t "}, ${new Date(startsAt.getTime() + 86_400_000)}) returning id`;
+    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBe(false);
+  });
+
   test("a block: the request finds nothing where the other is going, and a queued pass doesn't go out", async () => {
     const { personId, planId } = await seed();
     const [other] = await sql<{ id: string }[]>`

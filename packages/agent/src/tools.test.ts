@@ -220,6 +220,19 @@ describe("queue_pass", () => {
     expect(calls.started).toEqual([]);
   });
 
+  test("a plan someone they're blocked from is going to is refused without saying why", async () => {
+    const { ctx, calls } = turn({ facts: { blockedAtPlan: true } });
+    await searchPlans({ query: "run", from: null, to: null }, ctx);
+    await expect(
+      queuePass(
+        { plan_id: run.id, text_reason: "You said runs.", page_reason: "You said runs." },
+        ctx,
+      ),
+    ).rejects.toThrow("Can't queue this pass: not_available.");
+    expect(calls.passes).toEqual([]);
+    expect(calls.started).toEqual([]);
+  });
+
   test("an asked pass skips the weekly limit", async () => {
     const { ctx } = turn({ facts: { passesSentInLast7Days: 5 } });
     await searchPlans({ query: "run", from: null, to: null }, ctx);

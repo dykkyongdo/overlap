@@ -146,7 +146,8 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
       await sql`
         with r as (
           select r.person_id, r.text, r.expires_at from requests r
-          where r.id = ${requestId} and r.status = 'open'
+          -- A request with no words finds nothing: plans_for would match every plan for it.
+          where r.id = ${requestId} and r.status = 'open' and r.text ~ '[^[:space:]]'
         ), pick as (
           -- plans_for is the agent's search too (packages/agent/src/db.ts), blocks included.
           select pl.id from r, plans_for(r.person_id, r.text, now(), r.expires_at) pl
