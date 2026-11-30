@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import { inboxRoutes } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { type Deps, handle } from "./inbound.ts";
 
@@ -241,4 +242,188 @@ test("only POST reaches the admin routes, and only approve or reject", async () 
   });
   expect((await handle(get, d)).status).toBe(404);
   expect((await handle(decide("delete"), d)).status).toBe(404);
+});
+
+// The inbox routes (admin.ts). The queries themselves run on Postgres in db.test.ts.
+
+const REPORT = "00000000-0000-4000-8000-000000000004";
+const REPLY = "00000000-0000-4000-8000-000000000005";
+const OTHER = "00000000-0000-4000-8000-000000000006";
+const admin = (path: string, init: RequestInit = {}, token: string | null = ADMIN) =>
+  new Request(`http://localhost:8787/admin/${path}`, {
+    ...init,
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+/** The member a held reply would go to: active, in Vancouver. */
+const HELD_REPLY = {
+  personId: "p1",
+  body: "About Sam...",
+  kind: "reply_held",
+  status: "active",
+  timezone: "America/Vancouver",
+} as const;
+const NOON = new Date("2026-11-30T20:00:00Z"); // midday in Vancouver
+const LATE = new Date("2026-11-30T07:00:00Z"); // 11 pm or midnight the night before
+
+/** A database with only the inbox's queries, each a spy; one held reply that moves as claimed. */
+function inbox(sendHeldReply = vi.fn(async (): Promise<boolean> => true)) {
+  let kind: string = HELD_REPLY.kind;
+  const db = {
+    inbox: vi.fn(async () => ({ reports: [], held: [], passes: [] })),
+    reportDetail: vi.fn(async () => ({ report: { id: REPORT }, texts: [], plans: [] })),
+    resolveReport: vi.fn(async (): Promise<string> => "blocked"),
+    handleReport: vi.fn(async () => true),
+    heldReply: vi.fn(
+      async (): Promise<Record<string, string> | undefined> => ({ ...HELD_REPLY, kind }),
+    ),
+    claimHeldReply: vi.fn(async (_id: string, how: string) => {
+      if (kind !== "reply_held") return false;
+      kind = `reply_held_${how}`;
+      return true;
+    }),
+    unclaimHeldReply: vi.fn(async () => {
+      kind = "reply_held";
+    }),
+    sendHeldReply,
+  };
+  const opened = vi.fn(() => db as unknown as Db);
+  const d: Deps = { ...deps().d, db: opened };
+  return { d, db, opened };
+}
+const send = (d: Deps, now = NOON) =>
+  inboxRoutes(admin(`replies/${REPLY}/send`, { method: "POST" }), d.db, now);
+const discard = (d: Deps) =>
+  inboxRoutes(admin(`replies/${REPLY}/discard`, { method: "POST" }), d.db);
+
+test("every inbox route is 403 without the token, and the database isn't opened", async () => {
+  const requests = [
+    admin("inbox", {}, null),
+    admin(`reports/${REPORT}`, {}, "wrong"),
+    admin(`reports/${REPORT}/resolve`, { method: "POST" }, null),
+    admin(`reports/${REPORT}/handled`, { method: "POST" }, null),
+    admin(`replies/${REPLY}/send`, { method: "POST" }, null),
+    admin(`replies/${REPLY}/discard`, { method: "POST" }, null),
+    admin("nothing-here", {}, null), // unknown paths too: no token, no map of what exists
+  ];
+  for (const request of requests) {
+    const { d, opened } = inbox();
+    expect((await handle(request, d)).status).toBe(403);
+    expect(opened).not.toHaveBeenCalled();
+  }
+});
+
+test("the inbox and a report come back as JSON; an unknown report or path is 404", async () => {
+  const { d, db } = inbox();
+  const list = await handle(admin("inbox"), d);
+  expect(list.status).toBe(200);
+  expect(await list.json()).toEqual({ reports: [], held: [], passes: [] });
+  expect(await (await handle(admin(`reports/${REPORT}`), d)).json()).toMatchObject({
+    report: { id: REPORT },
+  });
+
+  db.reportDetail.mockResolvedValue(undefined as never);
+  expect((await handle(admin(`reports/${REPORT}`), d)).status).toBe(404);
+  expect((await handle(admin("reports/not-a-uuid"), d)).status).toBe(404);
+  expect((await handle(admin("nothing-here"), d)).status).toBe(404);
+  expect((await handle(admin("inbox", { method: "POST" }), d)).status).toBe(404);
+});
+
+test("resolving a report records who it was about; a bad body changes nothing", async () => {
+  const body = (b: unknown) => ({ method: "POST", body: JSON.stringify(b) });
+  const { d, db } = inbox();
+  const ok = await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER })), d);
+  expect(ok.status).toBe(200);
+  expect(db.resolveReport).toHaveBeenCalledWith(REPORT, OTHER, null);
+  await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER, planId: PASS })), d);
+  expect(db.resolveReport).toHaveBeenLastCalledWith(REPORT, OTHER, PASS);
+
+  db.resolveReport.mockClear();
+  for (const bad of [{}, { aboutPersonId: "sam" }, { aboutPersonId: OTHER, planId: 7 }]) {
+    expect((await handle(admin(`reports/${REPORT}/resolve`, body(bad)), d)).status).toBe(400);
+  }
+  const noJson = admin(`reports/${REPORT}/resolve`, { method: "POST", body: "nope" });
+  expect((await handle(noJson, d)).status).toBe(400);
+  expect(db.resolveReport).not.toHaveBeenCalled();
+
+  for (const [result, status] of [
+    ["no report", 404],
+    ["same person", 400],
+    ["no such person or plan", 400],
+    ["already handled", 409],
+    ["already resolved", 409],
+  ] as const) {
+    db.resolveReport.mockResolvedValueOnce(result);
+    const res = await handle(admin(`reports/${REPORT}/resolve`, body({ aboutPersonId: OTHER })), d);
+    expect(res.status).toBe(status);
+  }
+});
+
+test("a report is marked handled once", async () => {
+  const { d, db } = inbox();
+  expect((await handle(admin(`reports/${REPORT}/handled`, { method: "POST" }), d)).status).toBe(
+    200,
+  );
+  db.handleReport.mockResolvedValue(false);
+  expect((await handle(admin(`reports/${REPORT}/handled`, { method: "POST" }), d)).status).toBe(
+    409,
+  );
+});
+
+test("a held reply is claimed, sent once, and says so when pressed again", async () => {
+  const { d, db } = inbox();
+  const res = await send(d);
+  expect(res?.status).toBe(200);
+  expect(db.claimHeldReply).toHaveBeenCalledWith(REPLY, "sent");
+  expect(db.sendHeldReply).toHaveBeenCalledWith(REPLY, expect.objectContaining(HELD_REPLY));
+
+  const again = await send(d);
+  expect([again?.status, await again?.text()]).toEqual([409, "Already sent"]);
+  const tooLate = await discard(d);
+  expect([tooLate?.status, await tooLate?.text()]).toEqual([409, "Already sent"]);
+  expect(db.sendHeldReply).toHaveBeenCalledTimes(1);
+});
+
+test("send and discard at once: one wins, and a discarded reply is never sent", async () => {
+  const { d, db } = inbox();
+  // Both read it as held; the claim decides.
+  const [sent, discarded] = await Promise.all([send(d), discard(d)]);
+  expect([sent?.status, discarded?.status].sort()).toEqual([200, 409]);
+  const reply = await discard(inbox().d);
+  expect(await reply?.json()).toEqual({ discarded: true });
+  expect(db.sendHeldReply.mock.calls.length).toBe(sent?.status === 200 ? 1 : 0);
+});
+
+test("a held reply isn't sent outside 9 to 9 where the member is, or to one who stopped", async () => {
+  const late = inbox();
+  const res = await send(late.d, LATE);
+  expect(res?.status).toBe(409);
+  expect(await res?.text()).toMatch(/outside 9 am to 9 pm/);
+  expect(late.db.claimHeldReply).not.toHaveBeenCalled();
+
+  const stopped = inbox();
+  stopped.db.heldReply.mockResolvedValue({ ...HELD_REPLY, status: "stopped" });
+  expect((await send(stopped.d))?.status).toBe(409);
+  expect(stopped.db.sendHeldReply).not.toHaveBeenCalled();
+  // It can still be thrown away, at any hour.
+  expect((await discard(stopped.d))?.status).toBe(200);
+});
+
+test("a send that fails, or writes nothing, puts the reply back in the inbox", async () => {
+  const failing = inbox(
+    vi.fn(async (): Promise<boolean> => {
+      throw new Error("Twilio is down");
+    }),
+  );
+  await expect(send(failing.d)).rejects.toThrow("Twilio is down");
+  expect(failing.db.unclaimHeldReply).toHaveBeenCalledWith(REPLY);
+  expect((await failing.db.heldReply())?.kind).toBe("reply_held");
+
+  // They sent STOP between the check and the send: nothing went, and it says so.
+  const stoppedJustNow = inbox(vi.fn(async () => false));
+  expect((await send(stoppedJustNow.d))?.status).toBe(409);
+  expect(stoppedJustNow.db.unclaimHeldReply).toHaveBeenCalled();
+
+  const gone = inbox();
+  gone.db.heldReply.mockResolvedValue(undefined);
+  expect((await send(gone.d))?.status).toBe(404);
 });
