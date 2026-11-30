@@ -89,6 +89,19 @@ One page, newest first within each group, in this order:
 4. **Held replies** (0020): the agent's draft with the texts it answers. Send or discard.
 5. **Suggested passes:** approve or reject, as the endpoint does today.
 
+The page is drawn from the agent Worker's admin routes, all behind the bearer token (`packages/agent/src/admin.ts`, built in S2.2):
+
+| Route | What it does |
+| --- | --- |
+| `GET /admin/inbox` | Open reports ("felt unsafe" first), held replies, suggested passes |
+| `GET /admin/reports/:id` | The report; the member's texts from a day either side; how many reports they have made; the plans they said yes to in the last 30 days, each with who else said yes and the reports already about each of them |
+| `POST /admin/reports/:id/resolve` | Body `{ aboutPersonId, planId? }`: records who it was about and the block between the two. Safe to repeat |
+| `POST /admin/reports/:id/handled` | A person has followed up |
+| `POST /admin/replies/:id/send`, `/discard` | Sends a held reply as the member's reply, once, or throws it away |
+| `POST /admin/passes/:id/approve`, `/reject` | As in design 0001 |
+
+The member names the plan in words, so the report's own `plan_id` is empty until the owner picks one of those plans when resolving.
+
 Login is the admin token once, then a signed cookie; every server action checks it itself (rule 5). What a person does after reading a report (a note, a warning, a pause, a removal, and the appeal) is written in `infra/deploy-runbook.md` as steps, not code (0024).
 
 ## 7. Sign-up
