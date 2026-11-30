@@ -39,7 +39,8 @@ export async function validSession(
   return crypto.subtle.verify("HMAC", await key(secret), bytes, text.encode(`admin:${expires}`));
 }
 
-/** The typed token against the real one, in constant time (as the agent's own check). */
+/** The typed token against the real one, in constant time. A copy of `sameToken` in
+ * packages/agent/src/inbound.ts, since web imports nothing from the agent. */
 export async function sameToken(given: string, secret: string | undefined): Promise<boolean> {
   if (!secret) return false;
   const hash = async (s: string) =>

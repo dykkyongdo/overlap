@@ -54,7 +54,8 @@ function ReportItem({ r }: { r: Report }) {
 }
 
 // Design 0004, section 6: reports ("felt unsafe" first, as the agent sorts them), block
-// requests, held replies, suggested passes. Introductions join in S4; the buttons in S2.5.
+// requests, held replies, suggested passes. S2.5 adds the buttons, each report's own page
+// (GET /admin/reports/:id) and the texts a held reply answers; introductions join in S4.
 export default async function Home() {
   if (!(await isAdmin())) {
     return (

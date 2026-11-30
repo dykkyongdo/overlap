@@ -14,7 +14,8 @@ const FLAGS = { httpOnly: true, secure: true, sameSite: "strict", path: "/" } as
 export async function login(_previous: string, form: FormData): Promise<string> {
   const { env } = await getCloudflareContext({ async: true });
   const given = String(form.get("token") ?? "").trim();
-  if (!(await sameToken(given, env.ADMIN_TOKEN))) return "That isn't the admin token.";
+  // Trimmed both sides: a secret piped in from `k` can end in a newline.
+  if (!(await sameToken(given, env.ADMIN_TOKEN?.trim()))) return "That isn't the admin token.";
   const value = await sessionCookie(given, new Date());
   (await cookies()).set(COOKIE, value, { ...FLAGS, maxAge: DAYS * 86_400 });
   return "";
