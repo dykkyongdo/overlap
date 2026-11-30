@@ -2,6 +2,7 @@
 
 - **Status:** Accepted; region amended by [0034](0034-aws-region-us-west-2.md) (`us-west-2`, not `ca-central-1`); triggers and the plan role amended 2026-11-24 in M6 iteration 6 (Amended in M6, below)
 - **Date:** 2026-11-09
+- **Amended:** 2026-11-29, with the owner ([research 18](../../research/18-web-on-workers.md), section 4): a preview's service binding reaches the production agent, so a web preview must not hold the admin token. `preview.yml` will use `wrangler preview` (the branch feature); `wrangler versions upload` now makes Version URLs. No `preview.yml` is built in slice 2.
 - **Decision:** Five GitHub Actions workflows, following the patterns in [research 01](../../research/01-deploy-pipeline.md):
 
 | Workflow | Trigger | Does |

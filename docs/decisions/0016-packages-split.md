@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-09
+- **Checked:** 2026-11-29 ([research 18](../../research/18-web-on-workers.md)): Cloudflare now recommends vinext, in beta, over OpenNext. The owner kept OpenNext; look again when vinext leaves beta. The evidence below is now [V]: "Version URLs are not generated for Workers that implement a Durable Object".
 - **Decision:** A pnpm workspace with these packages:
 
   ```
