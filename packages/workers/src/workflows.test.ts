@@ -1,7 +1,7 @@
 // The workflows against Temporal's time-skipping test server: days of waiting run in
 // milliseconds. Activities are in-memory fakes; activities.test.ts covers the SQL.
 
-import { followUpTime, localDayAt, WORKFLOW_TYPES } from "@overlap/shared";
+import { type CanIntroduce, followUpTime, localDayAt, WORKFLOW_TYPES } from "@overlap/shared";
 import { ApplicationFailure } from "@temporalio/activity";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import {
@@ -13,7 +13,17 @@ import {
 } from "@temporalio/worker";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import type { Activities, PassPlan, PassText } from "./activities.ts";
-import { answer, approve, feedback, newPlan, PassWorkflow, RequestWorkflow } from "./workflows.ts";
+import {
+  answer,
+  approve,
+  feedback,
+  IntroWorkflow,
+  introAnswer,
+  newPlan,
+  PassWorkflow,
+  RequestWorkflow,
+  reject,
+} from "./workflows.ts";
 
 const TZ = "America/Vancouver";
 const DAY = 86_400_000;
@@ -44,6 +54,11 @@ function fakes(plan: PassPlan) {
     published: false,
     queuedPass: undefined as string | undefined,
     foundAt: Number.NaN,
+    // An introduction: "asker:offer", "other:introduced", ...; and what the rules say when asked.
+    intro: [] as string[],
+    introAt: [] as number[],
+    answers: undefined as { asker: boolean | null; other: boolean | null } | undefined,
+    mayIntroduce: { offer: true, release: true },
   };
   const at = () => env.currentTimeMs();
   const activities: Activities = {
@@ -53,6 +68,17 @@ function fakes(plan: PassPlan) {
     sendPassText: async (_id, kind) => void log.texts.push({ kind, at: await at() }),
     recordFeedback: async (_id, f, note, seeAgain) => {
       log.feedback = [f, note, seeAgain];
+    },
+    getIntroPlan: async () => ({ ...plan }),
+    canIntroduce: async (_id, before): Promise<CanIntroduce> =>
+      log.mayIntroduce[before] ? { ok: true } : { ok: false, reason: "not_available" },
+    setIntroStatus: async (_id, status, said) => {
+      log.statuses.push(status);
+      if (said) log.answers = said;
+    },
+    sendIntroText: async (_id, side, kind) => {
+      log.intro.push(`${side}:${kind}`);
+      log.introAt.push(await at());
     },
     getRequest: async () => ({ expiresAt: plan.startsAt }),
     queuePassForRequest: async (_id, passId) => {
@@ -275,4 +301,141 @@ test("the workflow names the agent uses match the exports", async () => {
   expect(Object.keys(exports)).toEqual(expect.arrayContaining(Object.values(WORKFLOW_TYPES)));
   expect(PassWorkflow.name).toBe(WORKFLOW_TYPES.pass);
   expect(RequestWorkflow.name).toBe(WORKFLOW_TYPES.request);
+});
+
+// An introduction (decision 0024; design 0004, section 8).
+
+/** Starts an IntroWorkflow, runs `play` against it, and gives back its result and the log. */
+async function intro(
+  play: (
+    h: Awaited<ReturnType<typeof env.client.workflow.start<typeof IntroWorkflow>>>,
+    log: ReturnType<typeof fakes>["log"],
+  ) => Promise<void>,
+  days = 5,
+) {
+  const plan = await planIn(days);
+  const { log, activities } = fakes(plan);
+  const taskQueue = `q${n++}`;
+  const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+    const h = await env.client.workflow.start(IntroWorkflow, {
+      args: ["i1"],
+      workflowId: `intro-${taskQueue}`,
+      taskQueue,
+    });
+    await play(h, log);
+    return h.result();
+  });
+  return { result, log, plan };
+}
+
+/** Waits (in test-server time) until both offers have gone out. */
+async function offered(log: ReturnType<typeof fakes>["log"]) {
+  while (log.intro.length < 2) await env.sleep("1 hour");
+}
+
+test("an introduction: both say yes, and only then does a name go out", async () => {
+  const { result, log } = await intro(async (h, log) => {
+    await h.signal(approve);
+    await offered(log);
+    await h.signal(introAnswer, "other", true);
+    await env.sleep("3 hours");
+    // One yes is not enough: nothing but the two offers so far.
+    expect(log.intro).toEqual(["asker:offer", "other:offer"]);
+    await h.signal(introAnswer, "asker", true);
+  });
+  expect(result).toBe("introduced");
+  expect(log.intro).toEqual(["asker:offer", "other:offer", "asker:introduced", "other:introduced"]);
+  expect(log.statuses).toEqual(["offered", "introduced"]);
+  expect(log.answers).toEqual({ asker: true, other: true });
+});
+
+test("an introduction: one no ends it at once, and the other isn't told why", async () => {
+  const { result, log } = await intro(async (h, log) => {
+    await h.signal(approve);
+    await offered(log);
+    await h.signal(introAnswer, "asker", true);
+    await h.signal(introAnswer, "other", false);
+    await h.signal(introAnswer, "other", true); // a change of mind after a no: the first counts
+  });
+  expect(result).toBe("declined");
+  // The same words the asker would get for silence or a block; no name ever goes out.
+  expect(log.intro.slice(2)).toEqual(["asker:off", "other:declined"]);
+  expect(log.statuses).toEqual(["offered", "declined"]);
+  // It didn't wait out the two days.
+  expect((log.introAt[2] ?? 0) - (log.introAt[1] ?? 0)).toBeLessThan(DAY);
+});
+
+test("an introduction: one never answers, so it times out after two days", async () => {
+  const { result, log } = await intro(async (h, log) => {
+    await h.signal(approve);
+    await offered(log);
+    await h.signal(introAnswer, "asker", true);
+  });
+  expect(result).toBe("expired");
+  // The one who said yes is told; the one who never answered hears nothing more.
+  expect(log.intro.slice(2)).toEqual(["asker:off"]);
+  expect(log.statuses).toEqual(["offered", "expired"]);
+  expect(log.answers).toEqual({ asker: true, other: null });
+  const waited = (log.introAt[2] ?? 0) - (log.introAt[1] ?? 0);
+  expect(waited).toBeGreaterThanOrEqual(2 * DAY);
+  expect(waited).toBeLessThan(3 * DAY);
+});
+
+test("an introduction: a block made while they decide cancels it, and no name goes out", async () => {
+  const { result, log } = await intro(async (h, log) => {
+    await h.signal(approve);
+    await offered(log);
+    await h.signal(introAnswer, "asker", true);
+    log.mayIntroduce.release = false; // one of them blocks or reports the other
+    await h.signal(introAnswer, "other", true);
+  });
+  expect(result).toBe("cancelled");
+  expect(log.intro.slice(2)).toEqual(["asker:off", "other:off"]);
+  expect(log.intro.join()).not.toContain("introduced");
+  expect(log.statuses).toEqual(["offered", "cancelled"]);
+});
+
+test("an introduction: rejected, never approved, or no longer allowed, nobody is texted", async () => {
+  const rejected = await intro((h) => h.signal(reject));
+  expect([rejected.result, rejected.log.statuses, rejected.log.intro]).toEqual([
+    "not approved",
+    ["rejected"],
+    [],
+  ]);
+
+  const ignored = await intro(async () => {}, 1);
+  expect([ignored.result, ignored.log.statuses, ignored.log.intro]).toEqual([
+    "not approved",
+    ["expired"],
+    [],
+  ]);
+
+  // Approved, but one of them stopped or was blocked before the offer went out.
+  const blocked = await intro(async (h, log) => {
+    log.mayIntroduce.offer = false;
+    await h.signal(approve);
+  });
+  expect([blocked.result, blocked.log.statuses, blocked.log.intro]).toEqual([
+    "not available",
+    ["cancelled"],
+    [],
+  ]);
+});
+
+test("an introduction's texts go out within texting hours", async () => {
+  const { log } = await intro(async (h, log) => {
+    await h.signal(approve);
+    await offered(log);
+    await h.signal(introAnswer, "asker", true);
+    await h.signal(introAnswer, "other", true);
+  });
+  for (const at of log.introAt) {
+    const hour = Number(
+      new Intl.DateTimeFormat("en-CA", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(
+        at,
+      ),
+    );
+    expect(hour).toBeGreaterThanOrEqual(9);
+    expect(hour).toBeLessThan(21);
+  }
 });

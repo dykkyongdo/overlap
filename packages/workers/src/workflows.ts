@@ -6,6 +6,7 @@ import {
   FEEDBACKS,
   type Feedback,
   followUpTime,
+  type IntroSide,
   nextTextingTime,
   passWorkflowId,
   reminderTime,
@@ -41,6 +42,7 @@ export const feedback = defineSignal<
   [feedback: Feedback, note?: string | null, seeAgain?: boolean | null]
 >(SIGNALS.feedback);
 export const newPlan = defineSignal(SIGNALS.newPlan);
+export const introAnswer = defineSignal<[side: IntroSide, yes: boolean]>(SIGNALS.introAnswer);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
 const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
@@ -157,6 +159,87 @@ async function pass(passId: string): Promise<string> {
   await act.recordFeedback(passId, heard.feedback, heard.note, heard.seeAgain);
   await act.sendPassText(passId, "thanks");
   return "done";
+}
+
+/** How long the two have to answer an introduction, if the plan isn't sooner. */
+const INTRO_ANSWER_WITHIN = 2 * DAY;
+
+/**
+ * One introduction: two members and a plan (decision 0024; design 0004, section 8). Each is
+ * asked on their own, with no name; first names go out only when both said yes. Id: intro-<id>.
+ */
+export const IntroWorkflow = (introId: string) => endIfGone(() => intro(introId));
+
+async function intro(introId: string): Promise<string> {
+  let approved: boolean | undefined;
+  const said: { asker?: boolean; other?: boolean } = {};
+  setHandler(approve, () => {
+    approved ??= true;
+  });
+  setHandler(reject, () => {
+    approved ??= false;
+  });
+  setHandler(introAnswer, (side, yes) => {
+    if (side === "asker" || side === "other") said[side] ??= yes;
+  });
+
+  let plan = await act.getIntroPlan(introId);
+
+  // 1. A person approves every introduction (rule 2), before the plan starts.
+  if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
+    await act.setIntroStatus(introId, approved === false ? "rejected" : "expired");
+    return "not approved";
+  }
+
+  // 2. Ask each of them, within texting hours, if the rules still allow it by then.
+  await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+  plan = await act.getIntroPlan(introId);
+  if (!(await act.canIntroduce(introId, "offer")).ok || Date.now() >= plan.startsAt) {
+    await act.setIntroStatus(introId, "cancelled");
+    return "not available";
+  }
+  // An answer that arrived before the question isn't one.
+  said.asker = undefined;
+  said.other = undefined;
+  await act.sendIntroText(introId, "asker", "offer");
+  await act.sendIntroText(introId, "other", "offer");
+  await act.setIntroStatus(introId, "offered");
+
+  // 3. Two yeses, or the first no, or time runs out.
+  const aNo = () => said.asker === false || said.other === false;
+  const bothYes = () => said.asker === true && said.other === true;
+  await waitUntil(
+    () => aNo() || bothYes(),
+    Math.min(plan.startsAt, Date.now() + INTRO_ANSWER_WITHIN),
+  );
+  // Fixed here: an answer that arrives during the steps below changes nothing.
+  const answers = { asker: said.asker ?? null, other: said.other ?? null };
+  const both = answers.asker === true && answers.other === true;
+
+  // 4. The outcome goes out within texting hours (rule 7): one of them may have answered late
+  // at night. A block or a report made while they were deciding still stops it here, before any
+  // name is released. ponytail: the one who just answered waits until morning too.
+  await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+  if (both && (await act.canIntroduce(introId, "release")).ok) {
+    await act.setIntroStatus(introId, "introduced", answers);
+    await act.sendIntroText(introId, "asker", "introduced");
+    await act.sendIntroText(introId, "other", "introduced");
+    return "introduced";
+  }
+
+  // A no ends it quietly for both (0024, rule 1): whoever said yes hears the same words
+  // whatever the reason, and whoever hasn't answered hears nothing.
+  const status = both
+    ? "cancelled"
+    : answers.asker === false || answers.other === false
+      ? "declined"
+      : "expired";
+  await act.setIntroStatus(introId, status, answers);
+  for (const side of ["asker", "other"] as const) {
+    if (answers[side] === true) await act.sendIntroText(introId, side, "off");
+    if (answers[side] === false) await act.sendIntroText(introId, side, "declined");
+  }
+  return status;
 }
 
 /**
