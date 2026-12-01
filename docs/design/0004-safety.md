@@ -111,6 +111,8 @@ Design 0003, round 2, as settled on 2026-11-11: five questions, two boxes that t
 - **Four questions for now, not five.** The limits on distance, drinks and cost (design 0003's question 4) are left off the form until plans have fields to check them against; the owner chose this on 2026-11-30. The pairing limit stays, asked only when pairing is on (0030). The columns exist (S3.1).
 - **A row is saved only with both boxes ticked,** holding the exact consent wording shown and the time (0023), and the 18+ time (0018).
 - **The member starts `pending`.** One text asks for YES. A pending member's YES makes them `active`; anything else stays pending and never reaches Claude. Pending members get no passes.
+- **The confirmation text goes at any hour.** It is the one text outside 9 am to 9 pm (rule 7): it answers something the person did seconds ago and they are waiting for it. A wrong or misused number can therefore get one text at night; Turnstile and the one-a-day limit bound that. The owner chose this on 2026-11-30.
+- **Signing up again while pending keeps the latest answers,** and records the consent again. Keeping the first would stop the number's owner correcting an entry someone else made; the text names whoever a YES will activate. The owner chose this on 2026-11-30.
 - **This form makes overlap text a stranger,** so it has Turnstile and sends at most one confirmation text per number per day.
 - **The words pages:** terms with the 18+ line and overlap's mailing address, privacy, and how REPORT and BLOCK work (0018).
 
@@ -143,7 +145,7 @@ One iteration is one pull request. From S1 on, every merge that isn't docs-only 
 
 | What | Before |
 | --- | --- |
-| The look ([0027](../decisions/0027-visual-direction.md)): accept it, or the sign-up page is built plain and its pull request is labelled `needs-decision` | S3 |
+| The look ([0027](../decisions/0027-visual-direction.md)): accepted on 2026-11-30, so the sign-up page is built in it | S3 |
 | overlap's mailing address ([0023](../decisions/0023-texting-in-canada.md)) | S3 ships |
 | A second phone number for the run, added to `SEND_ONLY_TO` | S3's done when |
 
