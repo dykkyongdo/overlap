@@ -523,6 +523,54 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
         await sql`delete from reports where message_sid = ${SID}`;
       }
     });
+    test("find_company's plans and propose_intro's row: one at a time, the server picks who", async () => {
+      const { personId, planIds } = await seed();
+      const [row] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone, wants_company)
+        values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver', true) returning id`;
+      const otherId = row?.id ?? "";
+      const [plan = "", spare = ""] = planIds;
+      const now = new Date();
+      const intro = (n: number) => ({
+        id: `00000000-0000-4000-8000-00000000000${n}`,
+        personId,
+        planId: plan,
+        workflowId: `intro-test-${n}`,
+        now,
+      });
+      await pass(otherId, plan, "accepted");
+
+      // No pass of their own yet: the plan isn't theirs to bring anyone to.
+      expect(await db.companyPlans(personId, now)).toEqual([]);
+      expect(await db.insertIntro(intro(1))).toBe(false);
+
+      await pass(personId, plan, "sent");
+      await pass(personId, spare, "sent"); // a plan nobody else holds a pass to
+      const plans = await db.companyPlans(personId, now);
+      expect(plans.map((p) => [p.id, p.someone])).toEqual(
+        expect.arrayContaining([
+          [plan, true],
+          [spare, false],
+        ]),
+      );
+      // Nothing of the other member is in what the tool gets.
+      expect(JSON.stringify(plans)).not.toContain("Bo");
+      expect(JSON.stringify(plans)).not.toContain(otherId);
+
+      expect(await db.insertIntro(intro(1))).toBe(true);
+      expect(await db.insertIntro(intro(1))).toBe(true); // the turn runs again
+      expect(await db.insertIntro(intro(2))).toBe(false); // a later turn, the first still waiting
+      expect(await db.insertIntro({ ...intro(3), planId: spare })).toBe(false);
+      const rows = await sql`
+        select asker_id, other_id, status, workflow_id from intros where plan_id = ${plan}`;
+      expect(rows).toEqual([
+        { asker_id: personId, other_id: otherId, status: "suggested", workflow_id: "intro-test-1" },
+      ]);
+      // Once proposed, the pair isn't offered this plan again.
+      expect((await db.companyPlans(personId, now)).find((p) => p.id === plan)?.someone).toBe(
+        false,
+      );
+    });
   });
 
   // The REPORT conversation end to end: the real queries under the real fast path.
