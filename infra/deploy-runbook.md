@@ -273,7 +273,9 @@ infra/prod-sql.sh "delete from blocks where report_id = '<report id>'"
 infra/prod-sql.sh "update reports set about_person_id = null, plan_id = null where id = '<report id>' and handled_at is null"
 ```
 
-**Not built yet, and needed before the first real member:** a way for the owner to send a hand-written text (the warning, and the answer to "felt unsafe"), and a `removed` status that `START` can't undo. Today overlap texts only the owner's phone, so neither can come up.
+**Not built yet, and needed before the first real member:** a way for the owner to send a hand-written text (the warning, and the answer to "felt unsafe"), a `removed` status that `START` can't undo, deleting a member as the privacy page describes it ([0021](../docs/decisions/0021-member-deletion.md)), and overlap's mailing address (`ADDRESS` in `packages/web/src/app/site.tsx`, [0023](../docs/decisions/0023-texting-in-canada.md)). Today overlap texts only the owner's phone, so none of these can come up.
+
+A member who asks what overlap holds about them, or for a correction, is answered by a person, by hand: the privacy page promises it and there is no code for it.
 
 ## When it fails
 

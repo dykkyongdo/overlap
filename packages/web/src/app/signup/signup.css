@@ -114,6 +114,11 @@ footer { border-top: 1px solid var(--line); padding-block: 28px 40px; font-size:
 footer .in { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between }
 footer nav { display: flex; flex-wrap: wrap; gap: 8px 20px }
 
+/* the words pages: terms, privacy, safety */
+.prose { display: grid; gap: 14px; max-width: 40em }
+.prose h2 { margin-top: 22px }
+.prose ul { list-style: disc; padding-left: 22px; display: grid; gap: 8px }
+
 /* Turnstile's widget, and the line under it when it is missing */
 .human { min-height: 65px }
 
