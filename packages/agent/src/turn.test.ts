@@ -28,6 +28,7 @@ function deps(
     startReport: vi.fn(async () => "r1"),
     moveReport: vi.fn(async () => {}),
     closeReports: vi.fn(async () => {}),
+    confirmNumber: vi.fn(async () => true),
   };
   return {
     db,
@@ -239,4 +240,53 @@ test("an alert that can't be sent fails the turn only after the reply and the st
   report.db.alertOwner.mockRejectedValue(new Error("sms: Twilio answered 503"));
   await expect(runTurn("p1", ["4"], report, ["SM9"])).rejects.toThrow("503");
   expect(report.db.saveReply).toHaveBeenCalledTimes(2);
+});
+
+// A member who signed up and hasn't confirmed their number (design 0004, section 7).
+test("a pending member's YES confirms them; nothing else does anything, and none reach the model", async () => {
+  for (const texts of [
+    ["YES"],
+    ["yes!"],
+    ["hi", "Yes"],
+    ["yes it's me"],
+    ["Yep, that's my number"],
+  ]) {
+    const d = { ...deps("pending"), model: vi.fn(async () => "x") };
+    expect(await runTurn("p1", texts, d)).toBe("confirmed");
+    expect(d.db.confirmNumber).toHaveBeenCalledWith("p1");
+    expect(d.model).not.toHaveBeenCalled();
+  }
+  for (const texts of [
+    ["who is this?"],
+    ["no"],
+    ["REPORT"],
+    ["yesterday?"],
+    ["oh yes"],
+    ["start"],
+  ]) {
+    const d = { ...deps("pending", [offer]), model: vi.fn(async () => "x") };
+    expect(await runTurn("p1", texts, d)).toBe("ignored: not confirmed");
+    expect(d.db.confirmNumber).not.toHaveBeenCalled();
+    expect(d.model).not.toHaveBeenCalled();
+    expect(d.signal).not.toHaveBeenCalled();
+    expect(d.db.saveReply).not.toHaveBeenCalled(); // no text to a number nobody confirmed
+    expect(d.db.startReport).not.toHaveBeenCalled();
+  }
+});
+
+test("STOP and felt unsafe still win for a pending member", async () => {
+  const stop = deps("pending");
+  expect(await runTurn("p1", ["yes", "STOP"], stop)).toBe("stopped");
+  expect(stop.db.setStopped).toHaveBeenCalledWith("p1");
+  expect(stop.db.confirmNumber).not.toHaveBeenCalled();
+
+  const unsafe = deps("pending");
+  expect(await runTurn("p1", ["I feel unsafe"], unsafe, ["SM1"])).toBe("felt unsafe");
+  expect(unsafe.db.confirmNumber).not.toHaveBeenCalled();
+});
+
+test("a yes from someone who became a member a moment ago isn't logged as a confirmation", async () => {
+  const d = deps("pending");
+  d.db.confirmNumber.mockResolvedValue(false);
+  expect(await runTurn("p1", ["yes"], d)).toBe("ignored: not confirmed");
 });
