@@ -1,7 +1,7 @@
 // The agent's SQL against a real Postgres, migrated by `pnpm db:up`. Runs when DATABASE_URL is
 // set (CI sets it); skipped otherwise. Mirrors packages/workers/src/activities.test.ts.
 
-import { copy, OPEN_PASS_STATUSES } from "@overlap/shared";
+import { CONSENT_WORDING, copy, OPEN_PASS_STATUSES, type SignUp } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createDb } from "./db.ts";
@@ -449,6 +449,71 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       const { personId } = await seed();
       await db.saveReport({ personId, kind: "felt_unsafe", sid: "SMm1" });
       expect(await turn(personId, ["it got weird at the end"], ["SMm1"])).toBe("for the model");
+    });
+  });
+
+  // Sign-up (signup.ts), on the real tables.
+  describe("sign-up", () => {
+    const form: SignUp = {
+      words: "easy evening runs",
+      freeTimes: ["Weekend days"],
+      wantsCompany: true,
+      wantsIntro: false,
+      pairWith: "women",
+      gender: null,
+      firstName: "Ari",
+      phone,
+      consentText: CONSENT_WORDING,
+    };
+    const NOW = new Date("2026-12-01T18:00:00Z");
+    const confirms = async () =>
+      (await sql`select body, status from messages where phone = ${phone} and kind = 'confirm'`)
+        .length;
+
+    test("the same number twice is one pending row and one text", async () => {
+      await clear();
+      const id = await db.signUp(form, NOW);
+      const again = await db.signUp({ ...form, firstName: "Arielle", words: "board games" }, NOW);
+      expect(again).toBe(id);
+      const rows = await sql`
+        select status, first_name, about, consent_text, consented_at, adult_confirmed_at,
+               free_times, wants_company, pair_with, gender, city, timezone
+        from people where phone = ${phone}`;
+      expect(rows).toEqual([
+        {
+          status: "pending",
+          first_name: "Arielle", // the later answers replace the earlier ones
+          about: "board games",
+          consent_text: CONSENT_WORDING,
+          consented_at: NOW,
+          adult_confirmed_at: NOW,
+          free_times: ["Weekend days"],
+          wants_company: true,
+          pair_with: "women",
+          gender: null,
+          city: "Vancouver",
+          timezone: "America/Vancouver",
+        },
+      ]);
+
+      const text = { personId: id ?? "", body: copy.confirmNumber("Ari"), key: `confirm:${id}:d1` };
+      await db.sendConfirm(text);
+      await db.sendConfirm(text); // the same day: the same key
+      expect(await confirms()).toBe(1);
+    });
+
+    test("a member's or a stopped number's row is left alone, and gets no text", async () => {
+      for (const status of ["active", "stopped", "paused"]) {
+        await clear();
+        const { personId } = await seed();
+        await sql`update people set status = ${status} where id = ${personId}`;
+        expect(await db.signUp({ ...form, firstName: "Someone Else" }, NOW)).toBeNull();
+        const [row] = await sql`select first_name, status from people where id = ${personId}`;
+        expect(row).toEqual({ first_name: "Ari", status });
+        // Even handed the id, the confirmation only goes to someone still pending.
+        await db.sendConfirm({ personId, body: "x", key: `confirm:${personId}:d1` });
+        expect(await confirms()).toBe(0);
+      }
     });
   });
 

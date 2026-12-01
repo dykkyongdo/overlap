@@ -32,7 +32,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0024](0024-introductions-both-say-yes.md) | Introductions: both say yes, and a report also blocks | Accepted; who a report is about amended (2026-11-29) | 2026-11-10 |
 | [0025](0025-the-number-that-matters.md) | The number that matters: a second plan with someone from the first | Accepted | 2026-11-10 |
 | [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
-| [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Proposed | 2026-11-10 |
+| [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Accepted | 2026-11-10 |
 | [0028](0028-pilot-gate-and-order-of-v1.md) | The pilot gate, and the order v1 is built in | Rejected (2026-11-11) | 2026-11-11 |
 | [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Accepted | 2026-11-11 |
 | [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Accepted | 2026-11-11 |
@@ -68,7 +68,7 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 - Deletion: a lawyer's confirmation that kept texts may stay for 12 months ([0021](0021-member-deletion.md)).
 - The words of the instant "felt unsafe" reply: a lawyer's read ([0029](0029-weekly-rhythm-and-plan-approval.md)).
 - What share counts as working for the number that matters ([0025](0025-the-number-that-matters.md)).
-- The look ([0027](0027-visual-direction.md)) stays Proposed until 3 to 5 people in the audience have seen the mockup.
+- The look ([0027](0027-visual-direction.md)) was accepted on 2026-11-30 before anyone in the audience had seen the mockup; 3 to 5 of them still should.
 - Host checks for outside hosts' plans ([0018](0018-safety-before-launch.md) covers members).
 - BC PIPA: is storing member Durable Object data in the US acceptable? The Act has no rule against it and expects notice and reasonable security ([0010](0010-storage-hybrid.md), [research 13](../../research/13-open-questions-checked.md)). Open only for a lawyer's read before launch.
 - Which mailing address overlap gives in its texts' identification ([0023](0023-texting-in-canada.md)).

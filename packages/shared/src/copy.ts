@@ -137,3 +137,12 @@ export const reportThanks = () =>
 
 export const stopped = () =>
   smsSafe("Okay, I'll stop texting you. Text START if you ever want me back.");
+
+/**
+ * The one text a sign-up sends, to a number nobody has confirmed yet (design 0003, round 2;
+ * decision 0023): who it is, what to reply, and how to stop. At most one a day per number.
+ */
+export const confirmNumber = (firstName: string) =>
+  smsSafe(
+    `overlap: Hi ${firstName}, this is your agent. Reply YES to confirm this is your number. Reply STOP to stop.`,
+  );

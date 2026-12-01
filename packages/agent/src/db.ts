@@ -8,6 +8,7 @@ import {
   type PersonStatus,
   type ReportKind,
   type ReportStep,
+  type SignUp,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
@@ -484,6 +485,42 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     /** STOP or "felt unsafe" ends an open conversation as it stands; a person still reads it. */
     async closeReports(personId: string): Promise<void> {
       await sql`update reports set step = null where person_id = ${personId} and step is not null`;
+    },
+
+    // Sign-up (signup.ts; design 0004, section 7).
+
+    /**
+     * Saves a pending member with the consent they ticked, or updates one who signed up before
+     * and hasn't confirmed. Returns their id, or null when the number already belongs to a
+     * member or to someone who stopped: that row is left exactly as it is.
+     * The latest answers win, and the consent is recorded again: the number's owner can then
+     * correct an entry, their own or one someone else made (design 0004, section 7).
+     * ponytail: Vancouver is the only city (design 0003), so city and time zone are fixed here.
+     */
+    async signUp(form: SignUp, now: Date): Promise<string | null> {
+      const [row] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone, about, status, consent_text,
+                            consented_at, adult_confirmed_at, free_times, wants_company,
+                            wants_intro, pair_with, gender)
+        values (${form.phone}, ${form.firstName}, 'Vancouver', 'America/Vancouver', ${form.words},
+                'pending', ${form.consentText}, ${now}, ${now}, ${form.freeTimes},
+                ${form.wantsCompany}, ${form.wantsIntro}, ${form.pairWith}, ${form.gender})
+        on conflict (phone) do update set
+          first_name = excluded.first_name, about = excluded.about,
+          consent_text = excluded.consent_text, consented_at = excluded.consented_at,
+          adult_confirmed_at = excluded.adult_confirmed_at, free_times = excluded.free_times,
+          wants_company = excluded.wants_company, wants_intro = excluded.wants_intro,
+          pair_with = excluded.pair_with, gender = excluded.gender, updated_at = now()
+        where people.status = 'pending'
+        returning id`;
+      return row?.id ?? null;
+    },
+
+    /** The confirmation text, once per key. Only to someone still pending. */
+    async sendConfirm(text: { personId: string; body: string; key: string }): Promise<void> {
+      const [pending] = await sql`
+        select 1 from people where id = ${text.personId} and status = 'pending'`;
+      if (pending) await sendText(sql, sms, { ...text, kind: "confirm" });
     },
 
     // The owner's inbox (admin.ts; design 0004, section 6).

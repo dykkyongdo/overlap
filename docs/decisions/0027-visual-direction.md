@@ -1,7 +1,8 @@
 # 0027 The look: the ticket, with City signal's structure
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-10
+- **Accepted:** 2026-11-30, by the owner, when the sign-up page was built in this look (design 0004, S3.2). The 3 to 5 people in the audience haven't seen the mockup yet; what they say can still change it, by a new decision.
 - **Decision:**
   1. overlap's v1 look is **the MVP's ticket look with the structure of the "City signal" direction**: the mix drawn in [`design/mockups/00-directions.html`](../design/mockups/00-directions.html), first column.
   2. **Kept from the ticket:** warm off-white and ink; harbour, ochre and plum; the three overlapping circles; the sky that follows the plan's hour; the pass as a ticket with a perforation and a date stub; the reason as the pass's headline.

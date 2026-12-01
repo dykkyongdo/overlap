@@ -21,3 +21,17 @@ export async function adminCall(
   const { env } = await getCloudflareContext({ async: true });
   return callAgent(env.AGENT, path, { ...init, token: env.ADMIN_TOKEN?.trim() });
 }
+
+/**
+ * The sign-up form's call, and the one agent call a visitor who isn't logged in can cause. It
+ * reaches exactly one route, with a body the agent reads and checks itself (Turnstile included),
+ * so the token it carries opens nothing else.
+ */
+export async function signUpCall(body: unknown): Promise<Response> {
+  const { env } = await getCloudflareContext({ async: true });
+  return callAgent(env.AGENT, "/admin/signup", {
+    method: "POST",
+    token: env.ADMIN_TOKEN?.trim(),
+    body,
+  });
+}

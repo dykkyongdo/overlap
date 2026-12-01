@@ -163,6 +163,18 @@ k overlap-admin-token | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-toke
 
 To rotate the token, put the new one in both Workers; every browser is then logged out.
 
+**Turnstile, for the sign-up form** (design 0004, section 7). Who: the owner, once. The form makes overlap text a stranger's number, so the agent asks Turnstile whether a person sent it. Without the secret, the agent refuses every sign-up, and nothing else is affected.
+
+1. Dashboard, Turnstile, Add widget: name `overlap sign-up`, hostname `overlap-web.<your subdomain>.workers.dev`, mode Managed. Whether a `workers.dev` hostname is accepted isn't stated [?]; if it's refused, sign-up waits for the domain.
+2. The site key is public: put it in `packages/web/wrangler.jsonc`, in `env.production`'s `TURNSTILE_SITE_KEY`, in a pull request.
+3. The secret key: copy it, `keep overlap-turnstile-secret`, then:
+
+```
+k overlap-turnstile-secret | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret put TURNSTILE_SECRET --env production
+```
+
+Locally, `packages/web` already has Cloudflare's test site key, which always passes; add its test secret to `packages/agent/.dev.vars` as `TURNSTILE_SECRET=1x0000000000000000000000000000000AA`.
+
 Then add `send_mode = "live"` to `infra/terraform.tfvars`, `plan` (the worker's task definition is replaced; nothing runs it yet) and `apply`. Live, the worker and the agent text only the numbers in `SEND_ONLY_TO`.
 
 ### 6. GitHub
