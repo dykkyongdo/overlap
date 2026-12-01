@@ -20,7 +20,9 @@ export function Site({ children }: { children: ReactNode }) {
       <link rel="stylesheet" href={FONTS} precedence="default" />
       <header className="site">
         <div className="in">
-          <span className="logo">overlap</span>
+          <a className="logo" href="/signup">
+            overlap
+          </a>
           <span className="small">Vancouver · by text</span>
         </div>
       </header>

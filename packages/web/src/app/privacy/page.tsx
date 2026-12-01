@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 
 // Design 0004, section 7; what is kept and for how long is decisions 0021, 0033 and 0034.
 // ponytail: plain words written by us; a lawyer hasn't read them (docs/decisions/README.md, open
-// questions: the 12 months, and storing in the US).
+// questions: the 12 months, and storing in the US). Decision 0033 still has "what deletion does
+// to their texts" open: re-read the deletion paragraph when it closes.
 export default function Privacy() {
   return (
     <Words title="Privacy">
@@ -36,7 +37,8 @@ export default function Privacy() {
       <ul>
         <li>
           <strong>The person who runs overlap</strong> can read your texts and your answers. During
-          the pilot a person approves every pass and every introduction, and reads every report.
+          the pilot a person approves every pass overlap sends unasked and every introduction, and
+          reads every report.
         </li>
         <li>
           <strong>Other members</strong> never see your number, your answers or your words. If you
@@ -80,9 +82,10 @@ export default function Privacy() {
         <li>Ask what overlap holds about you, or for a correction, and a person will answer.</li>
         <li>
           Ask to be deleted and a person deletes your name, your number, your answers, the agent's
-          notes and your passes. The texts themselves are kept for up to 12 months as a record of
-          what was sent, with your number replaced by a code that can't be turned back into it, and
-          are then deleted. Until then your own words are still in those texts.
+          notes, your passes and your introductions. A report you made, or one made about you, is
+          kept without your name or number. The texts themselves are kept for up to 12 months as a
+          record of what was sent, with your number replaced by a code that can't be turned back
+          into it, and are then deleted. Until then your own words are still in those texts.
         </li>
       </ul>
       <Reach />

@@ -23,12 +23,12 @@ export default function Terms() {
       <h2>The texts</h2>
       <ul>
         <li>
-          Passes to plans that fit you: two a week at most, on Tuesdays at about 6 pm. Answers
-          whenever you text it.
+          Passes to plans that fit you: two a week at most, on Tuesdays at about 6 pm. Answers when
+          you text it.
         </li>
         <li>
-          Only between 9 am and 9 pm, apart from the one text that confirms your number right after
-          you sign up.
+          The texts overlap starts itself come only between 9 am and 9 pm, apart from the one that
+          confirms your number right after you sign up.
         </li>
         <li>Message and data rates may apply.</li>
         <li>

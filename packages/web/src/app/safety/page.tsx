@@ -28,7 +28,10 @@ export default function Safety() {
           overlap asks what happened. Send a number (1 made me uncomfortable, 2 harassment, 3 didn't
           show, 4 felt unsafe, 5 something else) or say it in your own words.
         </li>
-        <li>Then it asks which plan it was and who. A name or what they looked like is fine.</li>
+        <li>
+          If you sent a number, it then asks which plan it was and who. A name or what they looked
+          like is fine.
+        </li>
         <li>A person at overlap reads it and texts you back.</li>
       </ul>
 
@@ -36,7 +39,7 @@ export default function Safety() {
       <p>
         Text BLOCK to be kept apart from someone, without saying why. overlap asks who and which
         plan. After that you're never introduced to each other, and never offered a plan the other
-        has said yes to.
+        has been offered or has said yes to.
       </p>
 
       <h2>What happens next</h2>
