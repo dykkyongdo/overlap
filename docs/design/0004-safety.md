@@ -108,6 +108,7 @@ Login is the admin token once, then a signed cookie; every server action checks 
 
 Design 0003, round 2, as settled on 2026-11-11: five questions, two boxes that the member ticks, and the number confirmed by replying YES.
 
+- **Four questions for now, not five.** The limits on distance, drinks and cost (design 0003's question 4) are left off the form until plans have fields to check them against; the owner chose this on 2026-11-30. The pairing limit stays, asked only when pairing is on (0030). The columns exist (S3.1).
 - **A row is saved only with both boxes ticked,** holding the exact consent wording shown and the time (0023), and the 18+ time (0018).
 - **The member starts `pending`.** One text asks for YES. A pending member's YES makes them `active`; anything else stays pending and never reaches Claude. Pending members get no passes.
 - **This form makes overlap text a stranger,** so it has Turnstile and sends at most one confirmation text per number per day.
