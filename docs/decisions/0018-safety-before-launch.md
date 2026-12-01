@@ -33,4 +33,4 @@ v1 puts strangers in touch one-to-one ([0002](0002-audience-and-v1-scope.md)), w
 - REPORT and BLOCK are fast-path words: they never go through the model, and they work even when the agent is down.
 - Every report lands in the admin inbox at the top, and gets an answer from a person.
 - "Public place" is a server rule on the `propose_intro` tool's input, not just a prompt instruction.
-- The sign-up page and terms gain the 18+ line; the How it works page says how REPORT and BLOCK work.
+- The sign-up page and terms gain the 18+ line; the How it works page says how REPORT and BLOCK work. *Added 2026-12-01: the explanation lives on its own page, `/safety`, and the How it works page will link to it when it is built.*
