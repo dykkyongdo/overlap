@@ -8,12 +8,22 @@ export const SIGNALS = {
   answer: "answer",
   feedback: "feedback",
   newPlan: "newPlan",
+  /** One side of an introduction answers: ("asker" | "other", yes). */
+  introAnswer: "introAnswer",
 } as const;
 export type SignalName = (typeof SIGNALS)[keyof typeof SIGNALS];
 
 /** The one task queue, and the workflow types the agent starts by name over HTTP. */
 export const TASK_QUEUE = "overlap";
-export const WORKFLOW_TYPES = { pass: "PassWorkflow", request: "RequestWorkflow" } as const;
+export const WORKFLOW_TYPES = {
+  pass: "PassWorkflow",
+  request: "RequestWorkflow",
+  intro: "IntroWorkflow",
+} as const;
+
+/** The two members of an introduction: who asked for company, and who was found. */
+export type IntroSide = "asker" | "other";
 
 export const passWorkflowId = (passId: string) => `pass-${passId}`;
+export const introWorkflowId = (introId: string) => `intro-${introId}`;
 export const requestWorkflowId = (requestId: string) => `request-${requestId}`;

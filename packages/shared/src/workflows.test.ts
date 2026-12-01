@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import {
+  introWorkflowId,
   passWorkflowId,
   requestWorkflowId,
   SIGNALS,
@@ -15,9 +16,15 @@ test("signal names and workflow ids stay fixed", () => {
     answer: "answer",
     feedback: "feedback",
     newPlan: "newPlan",
+    introAnswer: "introAnswer",
   });
   expect(passWorkflowId("p1")).toBe("pass-p1");
   expect(requestWorkflowId("r1")).toBe("request-r1");
+  expect(introWorkflowId("i1")).toBe("intro-i1");
   expect(TASK_QUEUE).toBe("overlap");
-  expect(WORKFLOW_TYPES).toEqual({ pass: "PassWorkflow", request: "RequestWorkflow" });
+  expect(WORKFLOW_TYPES).toEqual({
+    pass: "PassWorkflow",
+    request: "RequestWorkflow",
+    intro: "IntroWorkflow",
+  });
 });

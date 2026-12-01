@@ -80,6 +80,36 @@ export const youreIn = (plan: Plan) =>
 
 export const noWorries = () => smsSafe("No worries. I'll keep looking.");
 
+// An introduction (decision 0024; design 0004, section 8). ponytail: draft wording.
+
+/**
+ * The offer each of the two gets: no name and nothing about the other member (0024, rule 1),
+ * and the plan by its place and time, never its title (decision 0030). The member who asked for
+ * company gets it as an answer; the other didn't ask, so theirs ends like a pass (0023).
+ */
+export const introOffer = (plan: Plan, asked: boolean) =>
+  smsSafe(
+    `Someone else is going to ${plan.venue} ${when(plan.startsAt, plan.timezone)} too. Want to walk in together? If you both say yes, I'll share first names.${asked ? "" : `\n${SIGN_OFF}`}`,
+  );
+
+/** Both said yes: the other's first name and the plan's meeting point, and nothing else. */
+export const introduced = (plan: Plan, firstName: string) =>
+  smsSafe(
+    `You're walking in with ${firstName}. Meet at ${plan.meetPoint}, ${when(plan.startsAt, plan.timezone)}.`,
+  );
+
+/**
+ * To someone who said yes when it didn't happen. The same words whether the other said no,
+ * never answered, or the two are now kept apart, so it tells them nothing about the other.
+ */
+export const introOff = (plan: Plan) =>
+  smsSafe(
+    `No one to walk in with for ${when(plan.startsAt, plan.timezone)} this time. The plan itself hasn't changed.`,
+  );
+
+/** To the one who said no. */
+export const introDeclined = () => smsSafe("No worries. The plan itself hasn't changed.");
+
 /** A question, so they say if they can't make it (decision 0025). */
 export const reminder = (plan: Plan) =>
   smsSafe(
