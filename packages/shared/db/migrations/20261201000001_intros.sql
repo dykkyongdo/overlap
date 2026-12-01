@@ -33,8 +33,9 @@ create unique index intros_one_per_pair_and_plan
   on intros (plan_id, least(asker_id, other_id), greatest(asker_id, other_id));
 
 create index intros_asker on intros (asker_id);
--- The weekly limit counts the offers a member didn't ask for.
-create index intros_other_offered on intros (other_id, offered_at) where offered_at is not null;
+-- The weekly limit counts the offers a member didn't ask for. Not partial, so deleting a member
+-- finds their rows here too.
+create index intros_other_offered on intros (other_id, offered_at);
 
 -- True if the two must be kept apart: a block between them, or a report by either about the
 -- other, reviewed or not (0024, rule 2).
@@ -58,19 +59,22 @@ $$;
 
 -- The members who may be introduced to `member` at `plan`, as of `at`: canIntroduce in
 -- packages/shared/src/rules.ts is the same rule as a pure function, and the agent's db.test.ts
--- checks the two agree. The plan is live and still to come. The other is active, asked for
--- someone to go with, holds a pass to the plan they were sent or said yes to, and is under the
--- weekly limit for texts they didn't ask for. Each is inside the other's pairing limit, the two
--- aren't kept apart, and they haven't been offered this plan together before.
+-- checks the two agree. The plan is live and still to come. Both are active and hold a pass to
+-- the plan that they were sent or said yes to. The other asked for someone to go with and is
+-- under the weekly limit for texts they didn't ask for. Each is inside the other's pairing
+-- limit, the two aren't kept apart, and they haven't been offered this plan together before.
+-- It returns an id and a first name and nothing else of the other member's row (rule 1).
 create function company_for(member uuid, plan uuid, at timestamptz, weekly_limit integer)
-returns setof people
+returns table (id uuid, first_name text)
 language sql stable as $$
-  select o.*
+  select o.id, o.first_name
   from people me
   join plans pl on pl.id = plan and pl.status = 'live' and pl.starts_at > at
   join people o on o.id <> me.id
   where me.id = member and me.status = 'active'
     and o.status = 'active' and o.wants_company
+    and exists (select 1 from passes p
+                where p.person_id = me.id and p.plan_id = plan and p.status in ('sent', 'accepted'))
     and exists (select 1 from passes p
                 where p.person_id = o.id and p.plan_id = plan and p.status in ('sent', 'accepted'))
     and pairs_with(me.pair_with, o.gender) and pairs_with(o.pair_with, me.gender)
@@ -80,9 +84,9 @@ language sql stable as $$
                       and least(i.asker_id, i.other_id) = least(me.id, o.id)
                       and greatest(i.asker_id, i.other_id) = greatest(me.id, o.id))
     and (select count(*) from passes p
-         where p.person_id = o.id and not p.asked and p.sent_at > at - interval '7 days')
+         where p.person_id = o.id and not p.asked and p.sent_at > at - interval '7 days' and p.sent_at <= at)
       + (select count(*) from intros i
-         where i.other_id = o.id and i.offered_at > at - interval '7 days') < weekly_limit
+         where i.other_id = o.id and i.offered_at > at - interval '7 days' and i.offered_at <= at) < weekly_limit
 $$;
 
 -- migrate:down

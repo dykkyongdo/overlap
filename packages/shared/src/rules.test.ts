@@ -169,7 +169,7 @@ describe("hasSensitiveWord", () => {
 
 describe("canIntroduce", () => {
   const ok = {
-    asker: { status: "active", pairWith: "anyone", gender: null },
+    asker: { status: "active", pairWith: "anyone", gender: null, hasPassForPlan: true },
     other: {
       status: "active",
       pairWith: "anyone",
@@ -219,21 +219,21 @@ describe("canIntroduce", () => {
     }
     expect(canIntroduce({ ...ok, keptApart: true })).toEqual(no("not_available"));
     expect(canIntroduce({ ...ok, planIsOpen: false })).toEqual(no("not_available"));
-    // Being kept apart is never reported as anything more telling, whatever else is true.
-    expect(canIntroduce({ ...ok, keptApart: true, alreadyOffered: true })).toEqual(
-      no("not_available"),
-    );
-  });
-
-  test("an asker who isn't active, a pair offered before, and the other's weekly limit", () => {
-    expect(canIntroduce({ ...ok, asker: { ...ok.asker, status: "paused" } })).toEqual(
-      no("not_active"),
-    );
-    expect(canIntroduce({ ...ok, alreadyOffered: true })).toEqual(no("already_offered"));
+    // Nor does the asker learn of an earlier quiet no, or of the other's week.
+    expect(canIntroduce({ ...ok, alreadyOffered: true })).toEqual(no("not_available"));
     const full = { ...ok.other, unaskedInLast7Days: MAX_PASSES_PER_WEEK };
-    expect(canIntroduce({ ...ok, other: full })).toEqual(no("weekly_limit"));
+    expect(canIntroduce({ ...ok, other: full })).toEqual(no("not_available"));
     expect(
       canIntroduce({ ...ok, other: { ...full, unaskedInLast7Days: MAX_PASSES_PER_WEEK - 1 } }),
     ).toEqual({ ok: true });
+  });
+
+  test("the asker's own side gets a reason the agent can act on", () => {
+    expect(canIntroduce({ ...ok, asker: { ...ok.asker, status: "paused" } })).toEqual(
+      no("not_active"),
+    );
+    expect(canIntroduce({ ...ok, asker: { ...ok.asker, hasPassForPlan: false } })).toEqual(
+      no("no_pass"),
+    );
   });
 });

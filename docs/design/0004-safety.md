@@ -120,7 +120,7 @@ Design 0003, round 2, as settled on 2026-11-11: five questions, two boxes that t
 
 ## 8. Introductions, and the public-place rule
 
-An introduction is two passes to the same plan, each waiting for a yes (0024, rule 1).
+An introduction is between two members who each hold a pass to the same plan, and it waits for a yes from each (0024, rule 1). The asker needs a pass too: one they were sent or said yes to (settled in S4.1).
 
 - **The public-place rule is the shape of the tool,** not a sentence in the prompt. `propose_intro` takes a `plan_id` and the other member. The plan must be live. There is no field for a place, a time or an address, so the only place an introduction can name is a plan a person already approved.
 - **`find_company(plan)`** returns members who may be introduced: no block or report either way, each inside the other's "who I'll be paired with" limit, not stopped or pending, under the weekly limit. One SQL query; the same rules as pure functions in `packages/shared/src/rules.ts` for the workflow.

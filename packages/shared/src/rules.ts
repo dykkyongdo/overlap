@@ -56,17 +56,24 @@ export function pairsWith(pairWith: PairWith, gender: Gender): boolean {
 
 export type CanIntroduce =
   | { ok: true }
-  | { ok: false; reason: "not_active" | "not_available" | "weekly_limit" | "already_offered" };
+  | { ok: false; reason: "not_active" | "no_pass" | "not_available" };
 
 /**
  * Whether two members may be introduced at a plan (decisions 0024, 0030; design 0004, section
  * 8). The SQL function company_for is the same rule as one query; the agent's db.test.ts checks
- * the two agree. Whatever is wrong on the other member's side is "not_available" and nothing
- * more: the model may repeat a reason, and no member learns another's limits or reports.
+ * the two agree. The asker's own side gets a reason the agent can act on. Whatever is wrong on
+ * the other member's side, or between the two, is "not_available" and nothing more: the model
+ * may repeat a reason, and no member learns another's limits, reports, week or earlier no.
  */
 export function canIntroduce(facts: {
   /** The member who asked for someone to go with. */
-  asker: { status: PersonStatus; pairWith: PairWith; gender: Gender };
+  asker: {
+    status: PersonStatus;
+    pairWith: PairWith;
+    gender: Gender;
+    /** As for the other: an introduction is two passes to the same plan (0024). */
+    hasPassForPlan: boolean;
+  };
   other: {
     status: PersonStatus;
     pairWith: PairWith;
@@ -87,6 +94,7 @@ export function canIntroduce(facts: {
 }): CanIntroduce {
   const { asker, other } = facts;
   if (asker.status !== "active") return { ok: false, reason: "not_active" };
+  if (!asker.hasPassForPlan) return { ok: false, reason: "no_pass" };
   if (
     !facts.planIsOpen ||
     facts.keptApart ||
@@ -94,12 +102,12 @@ export function canIntroduce(facts: {
     !other.wantsCompany ||
     !other.hasPassForPlan ||
     !pairsWith(asker.pairWith, other.gender) ||
-    !pairsWith(other.pairWith, asker.gender)
+    !pairsWith(other.pairWith, asker.gender) ||
+    facts.alreadyOffered ||
+    other.unaskedInLast7Days >= MAX_PASSES_PER_WEEK
   ) {
     return { ok: false, reason: "not_available" };
   }
-  if (facts.alreadyOffered) return { ok: false, reason: "already_offered" };
-  if (other.unaskedInLast7Days >= MAX_PASSES_PER_WEEK) return { ok: false, reason: "weekly_limit" };
   return { ok: true };
 }
 

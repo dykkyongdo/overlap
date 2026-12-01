@@ -329,7 +329,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       spare: string[];
     }
     const base: Facts = {
-      asker: { status: "active", pairWith: "anyone", gender: null },
+      asker: { status: "active", pairWith: "anyone", gender: null, hasPassForPlan: true },
       other: {
         status: "active",
         pairWith: "anyone",
@@ -386,6 +386,31 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
         (i) => sql`update passes set status = 'declined' where person_id = ${i.other}`,
         other({ hasPassForPlan: false }),
         false,
+      ],
+      [
+        "the asker holds no pass to the plan",
+        (i) => sql`delete from passes where person_id = ${i.me}`,
+        { ...base, asker: { ...base.asker, hasPassForPlan: false } },
+        false,
+      ],
+      [
+        "the other's pass is still waiting for a person",
+        (i) => sql`update passes set status = 'suggested' where person_id = ${i.other}`,
+        other({ hasPassForPlan: false }),
+        false,
+      ],
+      [
+        "an introduction that was never offered doesn't count toward the other's week",
+        async (i) => {
+          await sql`
+            insert into passes (person_id, plan_id, reason, fit, status, sent_at)
+            values (${i.other}, ${i.spare[0] ?? ""}, 'You said parks.', 'good', 'sent', now())`;
+          await sql`
+            insert into intros (plan_id, asker_id, other_id, status)
+            values (${i.spare[1] ?? ""}, ${i.me}, ${i.other}, 'suggested')`;
+        },
+        other({ unaskedInLast7Days: 1 }),
+        true,
       ],
       [
         "the asker pairs with women only and the other hasn't said",
@@ -487,6 +512,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       const [plan = "", ...spare] = planIds;
       const ids = { me: personId, other: row?.id ?? "", plan, spare };
       await pass(ids.other, plan, "sent");
+      await pass(ids.me, plan, "accepted");
       try {
         await arrange(ids);
         const found = await sql<{ id: string }[]>`
