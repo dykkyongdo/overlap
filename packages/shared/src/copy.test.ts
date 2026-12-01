@@ -81,6 +81,24 @@ describe("the words", () => {
     }
   });
 
+  test("an introduction's texts: no name until both said yes, one segment each", () => {
+    const asked = copy.introOffer(plan, true);
+    const unasked = copy.introOffer(plan, false);
+    expect(asked).toBe(
+      "Someone else is going to Kits Beach Thu 6pm too. Want to walk in together? If you both say yes, I'll share first names.",
+    );
+    // Only the member who didn't ask gets it as a pass does, with how to stop (decision 0023).
+    expect(unasked).toBe(`${asked}\n${copy.SIGN_OFF}`);
+    expect(copy.introduced(plan, "Priya")).toBe(
+      "You're walking in with Priya. Meet at the Kits pool steps, Thu 6pm.",
+    );
+    for (const text of [asked, unasked, copy.introOff(plan), copy.introDeclined()]) {
+      expect(text).not.toContain(plan.title); // the title can be sensitive (decision 0030)
+      expect(text).toBe(copy.smsSafe(text));
+      expect(text.length).toBeLessThanOrEqual(160);
+    }
+  });
+
   // Kept out of allTexts on purpose: the category question is the one text with numbers in it.
   test("the report texts use plain characters and fit one segment", () => {
     for (const text of [

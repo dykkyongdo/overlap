@@ -225,4 +225,68 @@ describe.skipIf(!url)("activities against Postgres", () => {
       select timestamp '2026-11-12 18:00' at time zone 'America/Vancouver' as t`;
     expect(row?.t.getTime()).toBe(t.getTime());
   });
+  test("an introduction: the rule read again, names only once it is made, texts sent once", async () => {
+    const { personId, planId } = await seed();
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone, wants_company)
+      values (${otherPhone}, 'Priya', ${CITY}, 'America/Vancouver', true) returning id`;
+    const otherId = other?.id ?? "";
+    await sql`
+      insert into passes (person_id, plan_id, reason, fit, status, asked)
+      select id, ${planId}, 'You asked.', 'good', 'sent', true
+      from people where id in (${personId}, ${otherId})`;
+    const [row] = await sql<{ id: string }[]>`
+      insert into intros (plan_id, asker_id, other_id)
+      values (${planId}, ${personId}, ${otherId}) returning id`;
+    const id = row?.id ?? "";
+    const texts = (who: string) => sql<{ kind: string; body: string }[]>`
+      select kind, body from messages where person_id = ${who} and kind like 'intro_%'
+      order by created_at, id`;
+
+    expect((await act.getIntroPlan(id)).startsAt).toBe(startsAt.getTime());
+    expect(await act.canIntroduce(id, "offer")).toEqual({ ok: true });
+
+    await act.sendIntroText(id, "asker", "offer");
+    await act.sendIntroText(id, "asker", "offer"); // a retry
+    await act.sendIntroText(id, "other", "offer");
+    await act.setIntroStatus(id, "offered");
+    const plan = { venue: "Test Beach", startsAt, timezone: "America/Vancouver" } as never;
+    expect(await texts(personId)).toEqual([
+      { kind: "intro_offer", body: copy.introOffer(plan, true) },
+    ]);
+    // The other didn't ask, so theirs says how to stop; neither carries a name.
+    expect(await texts(otherId)).toEqual([
+      { kind: "intro_offer", body: copy.introOffer(plan, false) },
+    ]);
+    // Its own offer doesn't count against the other's week when the rule is read again.
+    expect(await act.canIntroduce(id, "offer")).toEqual({ ok: true });
+
+    // A name can't go out before the introduction is recorded as made.
+    await expect(act.sendIntroText(id, "asker", "introduced")).rejects.toThrow("isn't introduced");
+
+    await act.setIntroStatus(id, "introduced", { asker: true, other: true });
+    await act.sendIntroText(id, "asker", "introduced");
+    await act.sendIntroText(id, "other", "introduced");
+    expect((await texts(personId))[1]?.body).toBe(
+      "You're walking in with Priya. Meet at the pool steps, " +
+        `${copy.when(startsAt, "America/Vancouver")}.`,
+    );
+    expect((await texts(otherId))[1]?.body).toContain("walking in with Sam.");
+    const [saved] = await sql`
+      select status, asker_yes, other_yes, offered_at is not null as offered from intros where id = ${id}`;
+    expect(saved).toEqual({ status: "introduced", askerYes: true, otherYes: true, offered: true });
+
+    // A block between them stops it at either step; so does the other stopping.
+    await sql`
+      insert into blocks (person_a, person_b)
+      values (least(${personId}::uuid, ${otherId}::uuid), greatest(${personId}::uuid, ${otherId}::uuid))`;
+    expect(await act.canIntroduce(id, "release")).toEqual({ ok: false, reason: "not_available" });
+    await sql`delete from blocks where person_a in (${personId}, ${otherId})`;
+    await sql`update people set status = 'stopped' where id = ${otherId}`;
+    expect(await act.canIntroduce(id, "release")).toEqual({ ok: false, reason: "not_available" });
+
+    // A deleted member takes the introduction with them, and the workflow ends on "Gone".
+    await sql`delete from people where id = ${otherId}`;
+    await expect(act.getIntroPlan(id)).rejects.toThrow("no intro");
+  });
 });

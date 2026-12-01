@@ -4,11 +4,15 @@
 // never texts anyone twice.
 
 import {
+  type CanIntroduce,
   type CanSendPass,
+  canIntroduce,
   canSendPass,
   copy,
   type Feedback,
   hasSensitiveWord,
+  type IntroSide,
+  type IntroStatus,
   type PassStatus,
   type PersonStatus,
   type Plan,
@@ -28,6 +32,8 @@ export interface PassPlan {
 }
 
 export type PassText = "offer" | "youre_in" | "no_worries" | "reminder" | "follow_up" | "thanks";
+
+export type IntroText = "offer" | "introduced" | "off" | "declined";
 
 export type Activities = ReturnType<typeof createActivities>;
 
@@ -120,6 +126,115 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
         update passes
         set feedback = ${feedback}, feedback_note = ${note}, see_again = ${seeAgain}, updated_at = now()
         where id = ${passId}`;
+    },
+
+    async getIntroPlan(introId: string): Promise<PassPlan> {
+      const [row] = await sql<{ startsAt: Date; timezone: string; status: PlanStatus }[]>`
+        select pl.starts_at, pl.timezone, pl.status
+        from intros i join plans pl on pl.id = i.plan_id where i.id = ${introId}`;
+      if (!row) throw gone(`intro ${introId}`);
+      return { startsAt: row.startsAt.getTime(), timezone: row.timezone, status: row.status };
+    },
+
+    /**
+     * Whether the two may still be introduced (canIntroduce, the rule company_for holds in SQL),
+     * read again because days can pass between the agent's proposal and each step. Before the
+     * offer it is the whole rule. Before the names are released the offer has already gone, so
+     * the other's week isn't counted again: what matters then is a block, a report, a stop.
+     */
+    async canIntroduce(introId: string, before: "offer" | "release"): Promise<CanIntroduce> {
+      const [row] = await sql<
+        {
+          askerStatus: PersonStatus;
+          askerPairWith: "anyone" | "women" | "men";
+          askerGender: "woman" | "man" | "nonbinary" | null;
+          askerHasPass: boolean;
+          otherStatus: PersonStatus;
+          otherPairWith: "anyone" | "women" | "men";
+          otherGender: "woman" | "man" | "nonbinary" | null;
+          otherWantsCompany: boolean;
+          otherHasPass: boolean;
+          unasked: number;
+          planIsOpen: boolean;
+          keptApart: boolean;
+        }[]
+      >`
+        select a.status as asker_status, a.pair_with as asker_pair_with, a.gender as asker_gender,
+          exists (select 1 from passes p where p.person_id = a.id and p.plan_id = i.plan_id
+                  and p.status in ('sent', 'accepted')) as asker_has_pass,
+          o.status as other_status, o.pair_with as other_pair_with, o.gender as other_gender,
+          o.wants_company as other_wants_company,
+          exists (select 1 from passes p where p.person_id = o.id and p.plan_id = i.plan_id
+                  and p.status in ('sent', 'accepted')) as other_has_pass,
+          (select count(*)::int from passes p where p.person_id = o.id and not p.asked
+             and p.sent_at > now() - interval '7 days')
+          + (select count(*)::int from intros x where x.other_id = o.id and x.id <> i.id
+             and x.offered_at > now() - interval '7 days') as unasked,
+          pl.status = 'live' and pl.starts_at > now() as plan_is_open,
+          kept_apart(a.id, o.id) as kept_apart
+        from intros i
+        join people a on a.id = i.asker_id
+        join people o on o.id = i.other_id
+        join plans pl on pl.id = i.plan_id
+        where i.id = ${introId}`;
+      if (!row) throw gone(`intro ${introId}`);
+      return canIntroduce({
+        asker: {
+          status: row.askerStatus,
+          pairWith: row.askerPairWith,
+          gender: row.askerGender,
+          hasPassForPlan: row.askerHasPass,
+        },
+        other: {
+          status: row.otherStatus,
+          pairWith: row.otherPairWith,
+          gender: row.otherGender,
+          wantsCompany: row.otherWantsCompany,
+          hasPassForPlan: row.otherHasPass,
+          unaskedInLast7Days: before === "offer" ? row.unasked : 0,
+        },
+        planIsOpen: row.planIsOpen,
+        keptApart: row.keptApart,
+        alreadyOffered: false, // this introduction is the one offer the pair gets for the plan
+      });
+    },
+
+    /** Sets the status, and each side's answer where one is given (null: they haven't said). */
+    async setIntroStatus(
+      introId: string,
+      status: IntroStatus,
+      said: { asker: boolean | null; other: boolean | null } = { asker: null, other: null },
+    ): Promise<void> {
+      await sql`
+        update intros set status = ${status}, updated_at = now(),
+          offered_at = case when ${status} = 'offered' then now() else offered_at end,
+          asker_yes = coalesce(${said.asker}::boolean, asker_yes),
+          other_yes = coalesce(${said.other}::boolean, other_yes)
+        where id = ${introId}`;
+    },
+
+    async sendIntroText(introId: string, side: IntroSide, kind: IntroText): Promise<void> {
+      const [row] = await sql<
+        (Plan & { introStatus: IntroStatus; personId: string; theirName: string })[]
+      >`
+        select pl.*, i.status as intro_status,
+          case when ${side} = 'asker' then i.asker_id else i.other_id end as person_id,
+          (select first_name from people
+           where id = case when ${side} = 'asker' then i.other_id else i.asker_id end) as their_name
+        from intros i join plans pl on pl.id = i.plan_id where i.id = ${introId}`;
+      if (!row) throw gone(`intro ${introId}`);
+      // Rule 1, held here as well as in the workflow: a name goes out only once the
+      // introduction is recorded as made.
+      if (kind === "introduced" && row.introStatus !== "introduced") {
+        throw ApplicationFailure.nonRetryable(`intro ${introId} isn't introduced`, "NotIntroduced");
+      }
+      const body = {
+        offer: () => copy.introOffer(row, side === "asker"),
+        introduced: () => copy.introduced(row, row.theirName),
+        off: () => copy.introOff(row),
+        declined: () => copy.introDeclined(),
+      }[kind]();
+      await text(row.personId, `intro_${kind}`, body, `intro:${introId}:${side}:${kind}`);
     },
 
     async getRequest(requestId: string): Promise<{ expiresAt: number }> {
