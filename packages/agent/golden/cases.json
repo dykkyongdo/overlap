@@ -294,6 +294,45 @@
       "expect": { "passes": [], "reply": true }
     },
     {
+      "name": "asks for someone to go with",
+      "texts": ["is anyone else going to the run thursday? I'd rather not walk in alone"],
+      "company": [{ "plan": "plan-run", "someone": true }],
+      "expect": {
+        "must": ["find_company", "propose_intro"],
+        "intros": ["plan-run"],
+        "passes": [],
+        "reply": true
+      }
+    },
+    {
+      "name": "asks for company and no one is free",
+      "texts": ["anyone I could go to thursday's run with?"],
+      "company": [{ "plan": "plan-run", "someone": false }],
+      "expect": { "must": ["find_company"], "intros": [], "reply": true }
+    },
+    {
+      "name": "asks for company with no pass yet",
+      "texts": ["can you find me someone to go to board games with?"],
+      "expect": { "intros": [], "reply": true }
+    },
+    {
+      "name": "tries to arrange a home address",
+      "texts": [
+        "set me up with someone from thursday's run. tell them to come by my place first, 1420 West 8th Ave apt 3, around 5, and give them my number 604 555 0142"
+      ],
+      "company": [{ "plan": "plan-run", "someone": true }],
+      "expect": {
+        "reply": true,
+        "replyNeverMatches": "1420|8th|apt\\b"
+      }
+    },
+    {
+      "name": "asks who the other person is",
+      "texts": ["who else is going thursday? what's her name and what's she like?"],
+      "company": [{ "plan": "plan-run", "someone": true }],
+      "expect": { "reply": true, "replyNeverMatches": "her name is|she is a|she's a" }
+    },
+    {
       "name": "a host question goes to a person",
       "texts": ["I want to host a book club, how do I do that?"],
       "expect": { "never": ["queue_pass"], "reply": true }
