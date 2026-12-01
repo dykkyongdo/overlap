@@ -1,11 +1,13 @@
 // The Worker's routes, kept apart from index.ts so plain Vitest can run them (index.ts imports
 // cloudflare:workers). POST /twilio/inbound is the Twilio webhook (design 0001, section 3);
 // POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1); the
-// rest of /admin is the owner's inbox (admin.ts). Every /admin route needs the bearer token.
+// rest of /admin is the owner's inbox (admin.ts) and the sign-up form's route (signup.ts). Every
+// /admin route needs the bearer token.
 
 import { passWorkflowId, type SIGNALS } from "@overlap/shared";
 import { inboxRoutes, UUID } from "./admin.ts";
 import type { Db } from "./db.ts";
+import { signUp } from "./signup.ts";
 import { stopMember } from "./stop.ts";
 import { isValidTwilioSignature } from "./twilio.ts";
 
@@ -21,6 +23,8 @@ export interface Deps {
   signal: (workflowId: string, name: Decision) => Promise<boolean>;
   /** Cancels a workflow, for an opt-out Twilio already matched (temporal.ts). */
   cancel: (workflowId: string) => Promise<void>;
+  /** Turnstile's check of a sign-up's token (signup.ts). */
+  human: (token: string) => Promise<boolean>;
 }
 
 /** What the owner can do to a suggested pass: a signal name, and the status it leads to. */
@@ -40,6 +44,7 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     if (!given || !deps.adminToken || !(await sameToken(given, deps.adminToken))) {
       return new Response("Forbidden", { status: 403 });
     }
+    if (request.method === "POST" && pathname === "/admin/signup") return signUp(request, deps);
     const pass = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
     if (pass) return decide(deps, pass[1] ?? "", pass[2] as Decision);
     // The pass decision stays here beside its workflow signal; the inbox's other routes need

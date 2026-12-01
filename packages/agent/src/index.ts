@@ -8,6 +8,7 @@ import { createDb, type Db } from "./db.ts";
 import { handle } from "./inbound.ts";
 import { capGate, costUsd, createClaude, monthStart, runModel } from "./model.ts";
 import { buildUserMessage } from "./prompt.ts";
+import { verifyTurnstile } from "./signup.ts";
 import { cancelWorkflow, signalWorkflow, startWorkflow } from "./temporal.ts";
 import { runTurn } from "./turn.ts";
 
@@ -200,11 +201,14 @@ export default {
         adminToken: env.ADMIN_TOKEN,
         db: () => {
           sql = connect(env);
-          return createDb(sql); // the webhook only reads and saves; it sends nothing
+          // Live when SEND_MODE says so: the inbox sends a held reply, and sign-up sends its
+          // confirmation text, from here.
+          return createDb(sql, smsConfig(env));
         },
         deliver: (personId, text) => memberAgent(env, personId).deliver({ personId, ...text }),
         signal: (workflowId, name) => signalWorkflow(env, workflowId, name),
         cancel: (workflowId) => cancelWorkflow(env, workflowId),
+        human: (token) => verifyTurnstile(env.TURNSTILE_SECRET, token),
       });
     } finally {
       if (sql) ctx.waitUntil(sql.end());

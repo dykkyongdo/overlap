@@ -15,4 +15,6 @@ interface Env {
   TWILIO_ACCOUNT_SID?: string;
   /** The Messaging Service replies go out through; it carries Advanced Opt-Out. */
   TWILIO_MESSAGING_SERVICE_SID?: string;
+  /** Turnstile's secret for the sign-up form's widget. Unset, every sign-up is refused. */
+  TURNSTILE_SECRET?: string;
 }

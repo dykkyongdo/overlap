@@ -1,7 +1,9 @@
+import { CONSENT_WORDING, copy, type SignUp } from "@overlap/shared";
 import { expect, test, vi } from "vitest";
 import { inboxRoutes } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { type Deps, handle } from "./inbound.ts";
+import { verifyTurnstile } from "./signup.ts";
 
 const URL_ = "http://localhost:8787/twilio/inbound";
 const TOKEN = "made-up";
@@ -61,6 +63,7 @@ function deps(person?: { id: string }, passStatus?: string) {
     adminToken: ADMIN,
     db: () => db as unknown as Db,
     deliver,
+    human: async () => true,
     signal,
     cancel,
   };
@@ -426,4 +429,88 @@ test("a send that fails, or writes nothing, puts the reply back in the inbox", a
   const gone = inbox();
   gone.db.heldReply.mockResolvedValue(undefined);
   expect((await send(gone.d))?.status).toBe(404);
+});
+
+// The sign-up form's route (signup.ts). Its two queries run on Postgres in db.test.ts.
+const FORM = {
+  words: "easy evening runs",
+  freeTimes: ["Weekend days"],
+  wantsCompany: false,
+  wantsIntro: false,
+  firstName: "Sam",
+  phone: "604 555 0142",
+  adult: true,
+  consent: true,
+  consentText: CONSENT_WORDING,
+  human: "a-turnstile-token",
+};
+function signup(saved: string | null = "p9") {
+  const db = {
+    signUp: vi.fn(async (_form: SignUp, _now: Date) => saved),
+    sendConfirm: vi.fn(async (_text: { personId: string; body: string; key: string }) => {}),
+  };
+  const human = vi.fn(async (_token: string) => true);
+  const opened = vi.fn(() => db as unknown as Db);
+  const d: Deps = { ...deps().d, db: opened, human };
+  const post = (body: unknown, token: string | null = ADMIN) =>
+    handle(admin("signup", { method: "POST", body: JSON.stringify(body) }, token), d);
+  return { db, human, opened, post };
+}
+
+test("sign-up saves a pending member and sends one confirmation, keyed by the day", async () => {
+  const { db, human, post } = signup();
+  const res = await post(FORM);
+  expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  expect(human).toHaveBeenCalledWith("a-turnstile-token");
+  expect(db.signUp.mock.calls[0]?.[0]).toMatchObject({ phone: "+16045550142", firstName: "Sam" });
+  const [text] = db.sendConfirm.mock.calls[0] ?? [];
+  expect(text).toMatchObject({ personId: "p9", body: copy.confirmNumber("Sam") });
+  expect(text?.key).toMatch(/^confirm:p9:\d{4}-\d{2}-\d{2}$/);
+});
+
+test("without the 18+ box or the consent, nothing is saved and Turnstile isn't asked", async () => {
+  for (const missing of [{ adult: false }, { consent: false }, { consentText: "Text me." }]) {
+    const { db, human, opened, post } = signup();
+    const res = await post({ ...FORM, ...missing });
+    expect(res.status).toBe(400);
+    expect(human).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(db.signUp).not.toHaveBeenCalled();
+  }
+});
+
+test("Turnstile says no, or there's no token: 403, and the database isn't opened", async () => {
+  const none = signup();
+  expect((await none.post({ ...FORM, human: "" })).status).toBe(403);
+  expect(none.human).not.toHaveBeenCalled();
+
+  const bot = signup();
+  bot.human.mockResolvedValue(false);
+  expect((await bot.post(FORM)).status).toBe(403);
+  expect(bot.opened).not.toHaveBeenCalled();
+});
+
+test("a number that is already a member gets the same answer and no text", async () => {
+  const { db, post } = signup(null);
+  const res = await post(FORM);
+  expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  expect(db.sendConfirm).not.toHaveBeenCalled();
+});
+
+test("sign-up needs the admin token like every admin route", async () => {
+  const { opened, human, post } = signup();
+  expect((await post(FORM, null)).status).toBe(403);
+  expect(human).not.toHaveBeenCalled();
+  expect(opened).not.toHaveBeenCalled();
+});
+
+test("Turnstile's check: closed without a secret, and only `success: true` passes", async () => {
+  const answer = (body: unknown, status = 200) =>
+    vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json(body, { status }));
+  expect(await verifyTurnstile(undefined, "t", answer({ success: true }))).toBe(false);
+  expect(await verifyTurnstile("s", "t", answer({ success: false }))).toBe(false);
+  expect(await verifyTurnstile("s", "t", answer({ success: true }, 500))).toBe(false);
+  const ok = answer({ success: true });
+  expect(await verifyTurnstile("s", "t", ok as unknown as typeof fetch)).toBe(true);
+  expect(String(ok.mock.calls[0]?.[1]?.body)).toBe("secret=s&response=t");
 });
