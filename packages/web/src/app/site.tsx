@@ -9,7 +9,8 @@ const FONTS =
 
 /**
  * overlap's mailing address, which every page that asks for consent must show (decision 0023).
- * ponytail: empty until the owner picks one; needed before the first real member.
+ * ponytail: empty until the owner picks one (put off on 2026-12-01), and the pages say nothing
+ * about post until then; needed before the first real member.
  */
 export const ADDRESS = "";
 
@@ -59,8 +60,8 @@ export function Reach() {
     <>
       <h2>Reaching overlap</h2>
       <p>
-        Reply to any text from overlap and a person can read it. By post: overlap,{" "}
-        {ADDRESS || "Vancouver, Canada (the full mailing address goes here before overlap opens)"}.
+        Reply to any text from overlap and a person can read it.
+        {ADDRESS && ` By post: overlap, ${ADDRESS}.`}
       </p>
     </>
   );
