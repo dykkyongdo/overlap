@@ -11,8 +11,9 @@ export interface SignUpState {
   /** What went wrong, and the form control to go back to. */
   error?: string;
   field?: string;
-  /** Set once the agent has taken it: the name to greet. */
+  /** Set once the agent has taken it: the name to greet, and the text it sent. */
   name?: string;
+  text?: string;
 }
 
 export async function signUp(form: FormData): Promise<SignUpState> {
@@ -33,8 +34,9 @@ export async function signUp(form: FormData): Promise<SignUpState> {
     consentText: CONSENT,
     human: one("cf-turnstile-response"),
   });
-  if (res.ok) return { name: one("name").trim() };
-  const refusal = (await res.json().catch(() => null)) as SignUpState | null;
+  const answer = (await res.json().catch(() => null)) as SignUpState | null;
+  if (res.ok) return { name: one("name").trim(), text: answer?.text };
+  const refusal = answer;
   return {
     error: refusal?.error ?? "Sign-up isn't working right now. Try again in a few minutes.",
     field: refusal?.field,

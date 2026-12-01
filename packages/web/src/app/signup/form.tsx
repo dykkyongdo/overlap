@@ -4,9 +4,9 @@ import { type FormEvent, useState, useTransition } from "react";
 import { type SignUpState, signUp } from "./actions.ts";
 import { CONSENT } from "./words.ts";
 
-const FREE = ["Weekday mornings", "Weekday evenings", "Weekend days", "Weekend evenings"];
-const WITH = { anyone: "Anyone", women: "Women only", men: "Men only" };
-const ME = { woman: "Woman", man: "Man", nonbinary: "Non-binary", "": "Rather not say" };
+export const FREE = ["Weekday mornings", "Weekday evenings", "Weekend days", "Weekend evenings"];
+export const WITH = { anyone: "Anyone", women: "Women only", men: "Men only" };
+export const ME = { woman: "Woman", man: "Man", nonbinary: "Non-binary", "": "Rather not say" };
 const PEOPLE = { company: "Someone to go with", intro: "Introductions" };
 
 /** "Your agent's notes": what the form says so far, in the agent's words. */
@@ -51,7 +51,7 @@ export function SignUpForm({ siteKey }: { siteKey: string }) {
     });
   }
 
-  if (state.name) return <Done name={state.name} />;
+  if (state.name) return <Done name={state.name} text={state.text} />;
 
   const row = (label: string, value: string, empty: string) => (
     <div>
@@ -234,7 +234,7 @@ export function SignUpForm({ siteKey }: { siteKey: string }) {
   );
 }
 
-function Done({ name }: { name: string }) {
+function Done({ name, text }: { name: string; text?: string }) {
   return (
     <section className="done">
       <div className="top">
@@ -250,10 +250,8 @@ function Done({ name }: { name: string }) {
             <span className="logo">overlap</span>
             <span className="small">Now</span>
           </div>
-          <p className="bubble ov">
-            overlap: Hi {name}, this is your agent. Reply YES to confirm this is your number. Reply
-            STOP to stop.
-          </p>
+          {/* The words the agent sent, not a copy of them (rule 4). */}
+          {text && <p className="bubble ov">{text}</p>}
         </div>
       </div>
       <div className="stack">

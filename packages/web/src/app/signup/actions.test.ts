@@ -1,6 +1,8 @@
 import { expect, test, vi } from "vitest";
 
-const agent = { fetch: vi.fn(async (_: Request) => Response.json({ ok: true })) };
+const agent = {
+  fetch: vi.fn(async (_: Request) => Response.json({ ok: true, text: "overlap: Hi Sam..." })),
+};
 vi.mock("@opennextjs/cloudflare", () => ({
   getCloudflareContext: async () => ({ env: { ADMIN_TOKEN: "secret", AGENT: agent } }),
 }));
@@ -29,7 +31,7 @@ const FILLED: [string, string][] = [
 ];
 
 test("the form goes to the agent's sign-up route as it was filled in, with no login", async () => {
-  expect(await signUp(form(FILLED))).toEqual({ name: "Sam" });
+  expect(await signUp(form(FILLED))).toEqual({ name: "Sam", text: "overlap: Hi Sam..." });
   const sent = agent.fetch.mock.calls[0]?.[0];
   expect(`${sent?.method} ${new URL(sent?.url ?? "").pathname}`).toBe("POST /admin/signup");
   expect(sent?.headers.get("authorization")).toBe("Bearer secret");
@@ -62,7 +64,11 @@ test("an unticked box is sent as unticked, and the agent's refusal comes back as
   expect(await agent.fetch.mock.calls[0]?.[0].json()).toMatchObject({ adult: false });
 });
 
-test("the consent sentence is the agent's, word for word", async () => {
+test("the consent sentence and the form's choices are the agent's, word for word", async () => {
   const shared = await import("../../../../shared/src/signup.ts");
+  const page = await import("./form.tsx");
   expect(CONSENT).toBe(shared.CONSENT_WORDING);
+  expect(page.FREE).toEqual([...shared.FREE_TIMES]);
+  expect(Object.keys(page.WITH)).toEqual([...shared.PAIR_WITH]);
+  expect(Object.keys(page.ME)).toEqual([...shared.GENDERS, ""]);
 });
