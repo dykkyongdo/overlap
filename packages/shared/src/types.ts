@@ -35,6 +35,21 @@ export type Feedback = (typeof FEEDBACKS)[number];
 export const REQUEST_STATUSES = ["open", "found", "expired", "cancelled"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
+/**
+ * An introduction (decision 0024; design 0004, section 8). `suggested` waits for a person,
+ * `offered` for two yeses; `introduced` is the only one where first names were released.
+ */
+export const INTRO_STATUSES = [
+  "suggested",
+  "offered",
+  "introduced",
+  "declined",
+  "expired",
+  "cancelled",
+  "rejected",
+] as const;
+export type IntroStatus = (typeof INTRO_STATUSES)[number];
+
 export const MESSAGE_STATUSES = ["received", "dry_run", "queued", "sent", "failed"] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 

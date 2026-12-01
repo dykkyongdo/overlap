@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
+  canIntroduce,
   canSendPass,
   followUpTime,
   hasSensitiveWord,
   MAX_PASSES_PER_WEEK,
   nextTextingTime,
+  pairsWith,
   reminderTime,
 } from "./rules.ts";
 import { fromLocal, toLocal } from "./time.ts";
@@ -162,5 +164,76 @@ describe("hasSensitiveWord", () => {
     ]) {
       expect(hasSensitiveWord(text), text).toBe(false);
     }
+  });
+});
+
+describe("canIntroduce", () => {
+  const ok = {
+    asker: { status: "active", pairWith: "anyone", gender: null, hasPassForPlan: true },
+    other: {
+      status: "active",
+      pairWith: "anyone",
+      gender: null,
+      wantsCompany: true,
+      hasPassForPlan: true,
+      unaskedInLast7Days: 0,
+    },
+    planIsOpen: true,
+    keptApart: false,
+    alreadyOffered: false,
+  } as const;
+  const no = (reason: string) => ({ ok: false, reason });
+
+  test("two active members at a live plan, one of whom asked for company", () => {
+    expect(canIntroduce(ok)).toEqual({ ok: true });
+  });
+
+  test("a pairing limit holds from either side, and not saying isn't a yes", () => {
+    expect(pairsWith("anyone", null)).toBe(true);
+    expect(pairsWith("women", "woman")).toBe(true);
+    expect(pairsWith("women", "man")).toBe(false);
+    expect(pairsWith("women", "nonbinary")).toBe(false);
+    expect(pairsWith("women", null)).toBe(false);
+    expect(pairsWith("men", "man")).toBe(true);
+
+    const women = { ...ok.asker, pairWith: "women" } as const;
+    expect(canIntroduce({ ...ok, asker: women })).toEqual(no("not_available"));
+    expect(canIntroduce({ ...ok, asker: women, other: { ...ok.other, gender: "woman" } })).toEqual({
+      ok: true,
+    });
+    // The other's limit, against the asker.
+    expect(canIntroduce({ ...ok, other: { ...ok.other, pairWith: "men" } })).toEqual(
+      no("not_available"),
+    );
+  });
+
+  test("whatever is wrong on the other side reads the same: not available", () => {
+    for (const other of [
+      { ...ok.other, status: "paused" },
+      { ...ok.other, status: "stopped" },
+      { ...ok.other, status: "pending" },
+      { ...ok.other, wantsCompany: false },
+      { ...ok.other, hasPassForPlan: false },
+    ] as const) {
+      expect(canIntroduce({ ...ok, other })).toEqual(no("not_available"));
+    }
+    expect(canIntroduce({ ...ok, keptApart: true })).toEqual(no("not_available"));
+    expect(canIntroduce({ ...ok, planIsOpen: false })).toEqual(no("not_available"));
+    // Nor does the asker learn of an earlier quiet no, or of the other's week.
+    expect(canIntroduce({ ...ok, alreadyOffered: true })).toEqual(no("not_available"));
+    const full = { ...ok.other, unaskedInLast7Days: MAX_PASSES_PER_WEEK };
+    expect(canIntroduce({ ...ok, other: full })).toEqual(no("not_available"));
+    expect(
+      canIntroduce({ ...ok, other: { ...full, unaskedInLast7Days: MAX_PASSES_PER_WEEK - 1 } }),
+    ).toEqual({ ok: true });
+  });
+
+  test("the asker's own side gets a reason the agent can act on", () => {
+    expect(canIntroduce({ ...ok, asker: { ...ok.asker, status: "paused" } })).toEqual(
+      no("not_active"),
+    );
+    expect(canIntroduce({ ...ok, asker: { ...ok.asker, hasPassForPlan: false } })).toEqual(
+      no("no_pass"),
+    );
   });
 });

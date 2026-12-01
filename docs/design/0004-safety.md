@@ -53,7 +53,7 @@ owner's browser ──▶ packages/web (Next.js on Workers): inbox, sign-up, wor
 | `reports` | `kind` becomes the category: `uncomfortable`, `harassment`, `no_show`, `felt_unsafe`, `other`, `block`. The column keeps its name, so the running code's insert still works while the migration is ahead of the deploy ([0017](../decisions/0017-migrations-dbmate.md)). One open conversation per member, by a unique index. New: `step` (which question is open, null when done), `plan_id`, `about_person_id` (null until known), `details_sid` (the text that says who), `last_sid` (the last text the conversation applied, written with the step, so a retried turn applies no text twice), `asked_at` (when the open question was asked; it lapses an hour later) | 0024, rule 3. The member's words stay in `messages`, found by sid, as today |
 | `blocks` | New. Two people stored in a fixed order so a pair has one row, the report it came from, when. Kept when a report is handled | 0018; "a report also blocks" (0024). One row covers both directions: neither is offered the other |
 | `people` | `status` gains `pending`. New: the consent wording and its time, the 18+ confirmation time, when they're free, whether they want people as well as plans, the limits | 0018, 0023, 0030; design 0003, round 2 |
-| `intros` | New. The two passes, the plan, status | 0024, rule 1 |
+| `intros` | New. The two members, the plan, each one's yes, status. Their passes to the plan stay in `passes`, found by member and plan (settled in S4.1) | 0024, rule 1 |
 
 One SQL function answers "may this person be offered this plan?" (no one across a block from them holds an open or accepted pass to it). The agent's `searchPlans` and the worker's `queuePassForRequest` both call it, which also retires the duplicated match that `db.ts` flags.
 
@@ -120,7 +120,7 @@ Design 0003, round 2, as settled on 2026-11-11: five questions, two boxes that t
 
 ## 8. Introductions, and the public-place rule
 
-An introduction is two passes to the same plan, each waiting for a yes (0024, rule 1).
+An introduction is between two members who each hold a pass to the same plan, and it waits for a yes from each (0024, rule 1). The asker needs a pass too: one they were sent or said yes to (settled in S4.1).
 
 - **The public-place rule is the shape of the tool,** not a sentence in the prompt. `propose_intro` takes a `plan_id` and the other member. The plan must be live. There is no field for a place, a time or an address, so the only place an introduction can name is a plan a person already approved.
 - **`find_company(plan)`** returns members who may be introduced: no block or report either way, each inside the other's "who I'll be paired with" limit, not stopped or pending, under the weekly limit. One SQL query; the same rules as pure functions in `packages/shared/src/rules.ts` for the workflow.
