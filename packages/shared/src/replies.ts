@@ -62,6 +62,16 @@ export function readReply(text: string): QuickReply | null {
   return null;
 }
 
+/**
+ * A new member confirming their number (design 0004, section 7): a quick yes, or a longer text
+ * that opens with one ("yes it's me", "yep, that's my number"). Wider than readReply because the
+ * only question open is the one the confirmation text asked.
+ * ponytail: "yes but who is this?" confirms too; they typed yes, and STOP still works.
+ */
+export function confirmsNumber(text: string): boolean {
+  return readReply(text) === "yes" || /^\W*(yes|yep|yeah|yup|sure)\b/i.test(text);
+}
+
 // ponytail: a word list, like the sensitive-word check (decision 0030): a floor, not a judge. A
 // false alarm ("scared of heights") costs one kind fixed text and a report a person closes; a
 // miss costs far more, so the list leans wide. The model's report_unsafe tool catches other
