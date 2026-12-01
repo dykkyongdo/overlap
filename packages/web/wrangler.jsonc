@@ -14,11 +14,17 @@
     { "binding": "WORKER_SELF_REFERENCE", "service": "overlap-web" },
     { "binding": "AGENT", "service": "overlap-agent" }
   ],
+  // The sign-up form's Turnstile widget (public; its secret is the agent's TURNSTILE_SECRET).
+  // This is Cloudflare's test key, which always passes against the test secret.
+  "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" },
   // Production: deploy.yml only (decision 0013). Bindings aren't inherited, so both are declared
   // again. No previews: a preview's binding would reach the production agent (0013, amended).
   "env": {
     "production": {
       "name": "overlap-web",
+      // The real widget's site key (runbook, section 5). With the test key here, the agent's
+      // real secret refuses every sign-up.
+      "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" },
       "services": [
         { "binding": "WORKER_SELF_REFERENCE", "service": "overlap-web" },
         { "binding": "AGENT", "service": "overlap-agent" }
