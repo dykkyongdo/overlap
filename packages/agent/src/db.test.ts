@@ -1,7 +1,14 @@
 // The agent's SQL against a real Postgres, migrated by `pnpm db:up`. Runs when DATABASE_URL is
 // set (CI sets it); skipped otherwise. Mirrors packages/workers/src/activities.test.ts.
 
-import { CONSENT_WORDING, copy, OPEN_PASS_STATUSES, type SignUp } from "@overlap/shared";
+import {
+  CONSENT_WORDING,
+  canIntroduce,
+  copy,
+  MAX_PASSES_PER_WEEK,
+  OPEN_PASS_STATUSES,
+  type SignUp,
+} from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createDb } from "./db.ts";
@@ -308,6 +315,188 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await sql`update requests set status = 'found' where person_id = ${personId}`;
     const second = crypto.randomUUID();
     expect((await db.insertRequest(request(second))).ours).toBe(true);
+  });
+
+  // Who may be introduced (design 0004, section 8): company_for in SQL and canIntroduce in
+  // shared are the same rule, so each case sets up the rows, states the facts, and both must
+  // give the answer written beside it.
+  describe("who may be introduced", () => {
+    type Facts = Parameters<typeof canIntroduce>[0];
+    interface Ids {
+      me: string;
+      other: string;
+      plan: string;
+      spare: string[];
+    }
+    const base: Facts = {
+      asker: { status: "active", pairWith: "anyone", gender: null },
+      other: {
+        status: "active",
+        pairWith: "anyone",
+        gender: null,
+        wantsCompany: true,
+        hasPassForPlan: true,
+        unaskedInLast7Days: 0,
+      },
+      planIsOpen: true,
+      keptApart: false,
+      alreadyOffered: false,
+    };
+    const other = (patch: Partial<Facts["other"]>): Facts => ({
+      ...base,
+      other: { ...base.other, ...patch },
+    });
+    const SID = "SMintro-test";
+    const sentPasses = (i: Ids, asked: boolean, ago: string) => sql`
+      insert into passes (person_id, plan_id, reason, fit, status, asked, sent_at)
+      select ${i.other}, id, 'You said parks.', 'good', 'sent', ${asked}, now() - ${ago}::interval
+      from plans where id in ${sql(i.spare.slice(0, 2))}`;
+    const report = (from: string, about: string) => sql`
+      insert into reports (person_id, kind, message_sid, about_person_id)
+      values (${from}, 'other', ${SID}, ${about})`;
+
+    const cases: [string, (i: Ids) => Promise<unknown>, Facts, boolean][] = [
+      ["an active member with a pass who asked for company", async () => {}, base, true],
+      [
+        "the other is paused",
+        (i) => sql`update people set status = 'paused' where id = ${i.other}`,
+        other({ status: "paused" }),
+        false,
+      ],
+      [
+        "the other has stopped",
+        (i) => sql`update people set status = 'stopped' where id = ${i.other}`,
+        other({ status: "stopped" }),
+        false,
+      ],
+      [
+        "the asker is paused",
+        (i) => sql`update people set status = 'paused' where id = ${i.me}`,
+        { ...base, asker: { ...base.asker, status: "paused" } },
+        false,
+      ],
+      [
+        "the other never asked for company",
+        (i) => sql`update people set wants_company = false where id = ${i.other}`,
+        other({ wantsCompany: false }),
+        false,
+      ],
+      [
+        "the other said no to the plan",
+        (i) => sql`update passes set status = 'declined' where person_id = ${i.other}`,
+        other({ hasPassForPlan: false }),
+        false,
+      ],
+      [
+        "the asker pairs with women only and the other hasn't said",
+        (i) => sql`update people set pair_with = 'women' where id = ${i.me}`,
+        { ...base, asker: { ...base.asker, pairWith: "women" } },
+        false,
+      ],
+      [
+        "the asker pairs with women only and the other is a woman",
+        async (i) => {
+          await sql`update people set pair_with = 'women' where id = ${i.me}`;
+          await sql`update people set gender = 'woman' where id = ${i.other}`;
+        },
+        { ...other({ gender: "woman" }), asker: { ...base.asker, pairWith: "women" } },
+        true,
+      ],
+      [
+        "the other pairs with men only and the asker is a woman",
+        async (i) => {
+          await sql`update people set gender = 'woman' where id = ${i.me}`;
+          await sql`update people set pair_with = 'men' where id = ${i.other}`;
+        },
+        { ...other({ pairWith: "men" }), asker: { ...base.asker, gender: "woman" } },
+        false,
+      ],
+      [
+        "a block between them",
+        (i) => sql`
+          insert into blocks (person_a, person_b)
+          values (least(${i.me}::uuid, ${i.other}::uuid), greatest(${i.me}::uuid, ${i.other}::uuid))`,
+        { ...base, keptApart: true },
+        false,
+      ],
+      [
+        "the asker reported the other",
+        (i) => report(i.me, i.other),
+        { ...base, keptApart: true },
+        false,
+      ],
+      [
+        "the other reported the asker",
+        (i) => report(i.other, i.me),
+        { ...base, keptApart: true },
+        false,
+      ],
+      [
+        "they were offered this plan together before, the other way round",
+        (i) => sql`
+          insert into intros (plan_id, asker_id, other_id, status)
+          values (${i.plan}, ${i.other}, ${i.me}, 'declined')`,
+        { ...base, alreadyOffered: true },
+        false,
+      ],
+      [
+        "the other got two passes they didn't ask for this week",
+        (i) => sentPasses(i, false, "1 day"),
+        other({ unaskedInLast7Days: 2 }),
+        false,
+      ],
+      ["passes the other asked for don't count", (i) => sentPasses(i, true, "1 day"), base, true],
+      [
+        "nor do passes from more than a week ago",
+        (i) => sentPasses(i, false, "8 days"),
+        base,
+        true,
+      ],
+      [
+        "an introduction offered to the other counts toward their week",
+        async (i) => {
+          await sql`
+            insert into passes (person_id, plan_id, reason, fit, status, sent_at)
+            values (${i.other}, ${i.spare[0] ?? ""}, 'You said parks.', 'good', 'sent', now())`;
+          await sql`
+            insert into intros (plan_id, asker_id, other_id, status, offered_at)
+            values (${i.spare[1] ?? ""}, ${i.me}, ${i.other}, 'offered', now())`;
+        },
+        other({ unaskedInLast7Days: 2 }),
+        false,
+      ],
+      [
+        "the plan was cancelled",
+        (i) => sql`update plans set status = 'cancelled' where id = ${i.plan}`,
+        { ...base, planIsOpen: false },
+        false,
+      ],
+      [
+        "the plan has started",
+        (i) => sql`update plans set starts_at = now() - interval '1 hour' where id = ${i.plan}`,
+        { ...base, planIsOpen: false },
+        false,
+      ],
+    ];
+
+    test.each(cases)("%s", async (_name, arrange, facts, expected) => {
+      const { personId, planIds } = await seed();
+      const [row] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone, wants_company)
+        values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver', true) returning id`;
+      const [plan = "", ...spare] = planIds;
+      const ids = { me: personId, other: row?.id ?? "", plan, spare };
+      await pass(ids.other, plan, "sent");
+      try {
+        await arrange(ids);
+        const found = await sql<{ id: string }[]>`
+          select id from company_for(${ids.me}, ${plan}, now(), ${MAX_PASSES_PER_WEEK})`;
+        expect(found.map((p) => p.id)).toEqual(expected ? [ids.other] : []);
+        expect(canIntroduce(facts).ok).toBe(expected);
+      } finally {
+        await sql`delete from reports where message_sid = ${SID}`;
+      }
+    });
   });
 
   // The REPORT conversation end to end: the real queries under the real fast path.

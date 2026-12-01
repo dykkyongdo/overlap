@@ -2,6 +2,7 @@
 // the rule decides. Every place that sends a pass asks canSendPass, so the limit holds
 // everywhere ("one place for behaviour").
 
+import type { GENDERS, PAIR_WITH } from "./signup.ts";
 import { localDayAt, toLocal } from "./time.ts";
 import type { PersonStatus } from "./types.ts";
 
@@ -40,6 +41,65 @@ export function canSendPass(facts: {
   if (!facts.asked && facts.passesSentInLast7Days >= MAX_PASSES_PER_WEEK) {
     return { ok: false, reason: "weekly_limit" };
   }
+  return { ok: true };
+}
+
+type PairWith = (typeof PAIR_WITH)[number];
+type Gender = (typeof GENDERS)[number] | null;
+
+/** Whether someone with this pairing limit may be paired with someone of this gender (0030). */
+export function pairsWith(pairWith: PairWith, gender: Gender): boolean {
+  if (pairWith === "anyone") return true;
+  // A limit and no answer: no. The limit is a promise, so not knowing isn't a yes.
+  return gender === (pairWith === "women" ? "woman" : "man");
+}
+
+export type CanIntroduce =
+  | { ok: true }
+  | { ok: false; reason: "not_active" | "not_available" | "weekly_limit" | "already_offered" };
+
+/**
+ * Whether two members may be introduced at a plan (decisions 0024, 0030; design 0004, section
+ * 8). The SQL function company_for is the same rule as one query; the agent's db.test.ts checks
+ * the two agree. Whatever is wrong on the other member's side is "not_available" and nothing
+ * more: the model may repeat a reason, and no member learns another's limits or reports.
+ */
+export function canIntroduce(facts: {
+  /** The member who asked for someone to go with. */
+  asker: { status: PersonStatus; pairWith: PairWith; gender: Gender };
+  other: {
+    status: PersonStatus;
+    pairWith: PairWith;
+    gender: Gender;
+    /** They said at sign-up that they'd like someone to go with. */
+    wantsCompany: boolean;
+    /** They hold a pass to the plan that was sent to them or that they said yes to. */
+    hasPassForPlan: boolean;
+    /** Passes and introductions they didn't ask for, sent in the 7 days before now. */
+    unaskedInLast7Days: number;
+  };
+  /** The plan is live and hasn't started: the only place an introduction can name (0018). */
+  planIsOpen: boolean;
+  /** A block between them, or a report by either about the other (0024, rule 2). */
+  keptApart: boolean;
+  /** These two were already offered this plan together, however it ended. */
+  alreadyOffered: boolean;
+}): CanIntroduce {
+  const { asker, other } = facts;
+  if (asker.status !== "active") return { ok: false, reason: "not_active" };
+  if (
+    !facts.planIsOpen ||
+    facts.keptApart ||
+    other.status !== "active" ||
+    !other.wantsCompany ||
+    !other.hasPassForPlan ||
+    !pairsWith(asker.pairWith, other.gender) ||
+    !pairsWith(other.pairWith, asker.gender)
+  ) {
+    return { ok: false, reason: "not_available" };
+  }
+  if (facts.alreadyOffered) return { ok: false, reason: "already_offered" };
+  if (other.unaskedInLast7Days >= MAX_PASSES_PER_WEEK) return { ok: false, reason: "weekly_limit" };
   return { ok: true };
 }
 
