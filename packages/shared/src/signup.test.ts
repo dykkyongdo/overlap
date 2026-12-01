@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { confirmNumber, smsSafe } from "./copy.ts";
+import { confirmNumber, smsSafe, welcome } from "./copy.ts";
 import { CONSENT_WORDING, readSignUp, toE164 } from "./signup.ts";
 
 const form = {
@@ -79,4 +79,11 @@ test("the confirmation text is one plain segment, even for a long name", () => {
   expect(confirmNumber("Sam")).toBe(
     "overlap: Hi Sam, this is your agent. Reply YES to confirm this is your number. Reply STOP to stop.",
   );
+});
+
+test("the welcome is one plain segment for a usual name, and has no stop line", () => {
+  const body = welcome("Sam");
+  expect(body).toBe(smsSafe(body));
+  expect(body.length).toBeLessThanOrEqual(160);
+  expect(body).not.toMatch(/stop/i);
 });

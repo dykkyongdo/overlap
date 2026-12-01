@@ -146,3 +146,13 @@ export const confirmNumber = (firstName: string) =>
   smsSafe(
     `overlap: Hi ${firstName}, this is your agent. Reply YES to confirm this is your number. Reply STOP to stop.`,
   );
+
+/**
+ * The answer to a new member's YES (design 0003, round 2). No stop line: it answers their own
+ * text (decision 0023). It says when passes come (decision 0029).
+ * ponytail: written for before launch; the words change the day Vancouver opens.
+ */
+export const welcome = (firstName: string) =>
+  smsSafe(
+    `You're in, ${firstName}. Vancouver isn't open yet. I'll text you the day it is. After that, passes come Tuesdays around 6pm, two a week at most. Text me any time.`,
+  );
