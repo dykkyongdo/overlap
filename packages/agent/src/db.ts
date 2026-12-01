@@ -3,6 +3,7 @@
 
 import {
   type canSendPass,
+  copy,
   OPEN_PASS_STATUSES,
   type PassStatus,
   type PersonStatus,
@@ -521,6 +522,28 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       const [pending] = await sql`
         select 1 from people where id = ${text.personId} and status = 'pending'`;
       if (pending) await sendText(sql, sms, { ...text, kind: "confirm" });
+    },
+
+    /**
+     * A pending member's YES: the welcome goes out, then they are active. In that order, so a
+     * turn that fails between the two runs again as the same turn (still pending, the text sent
+     * once by its key). False if they aren't pending.
+     */
+    async confirmNumber(personId: string): Promise<boolean> {
+      const [pending] = await sql<{ firstName: string }[]>`
+        select first_name as "firstName" from people
+        where id = ${personId} and status = 'pending'`;
+      if (!pending) return false;
+      await sendText(sql, sms, {
+        personId,
+        kind: "reply",
+        body: copy.welcome(pending.firstName),
+        key: `welcome:${personId}`,
+      });
+      await sql`
+        update people set status = 'active', updated_at = now()
+        where id = ${personId} and status = 'pending'`;
+      return true;
     },
 
     // The owner's inbox (admin.ts; design 0004, section 6).

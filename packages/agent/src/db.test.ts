@@ -502,6 +502,24 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       expect(await confirms()).toBe(1);
     });
 
+    test("YES makes a pending member active and welcomes them once", async () => {
+      await clear();
+      const id = (await db.signUp(form, NOW)) ?? "";
+      expect(await db.confirmNumber(id)).toBe(true);
+      expect(await db.personStatus(id)).toBe("active");
+      expect(await db.confirmNumber(id)).toBe(false); // already a member: nothing more
+      const sent = await sql`select body from messages where phone = ${phone} and kind = 'reply'`;
+      expect(sent.map((m) => m.body)).toEqual([copy.welcome("Ari")]);
+
+      // A turn that failed after the text and before the status runs again: no second text.
+      await sql`update people set status = 'pending' where id = ${id}`;
+      expect(await db.confirmNumber(id)).toBe(true);
+      expect(
+        (await sql`select 1 from messages where phone = ${phone} and kind = 'reply'`).length,
+      ).toBe(1);
+      expect(await db.personStatus(id)).toBe("active");
+    });
+
     test("a member's or a stopped number's row is left alone, and gets no text", async () => {
       for (const status of ["active", "stopped", "paused"]) {
         await clear();

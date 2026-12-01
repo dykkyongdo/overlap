@@ -1,5 +1,5 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
-// The fast path first (stop, start, felt unsafe, REPORT and BLOCK, a yes or no to the one open
+// The fast path first (stop, start, felt unsafe, a new member's YES, REPORT and BLOCK, a yes or no to the one open
 // question), without Claude; everything else goes to the model step (M4). Everything is safe to
 // repeat, because a turn that throws runs again from the same texts.
 
@@ -25,6 +25,7 @@ export interface TurnDeps {
     | "startReport"
     | "moveReport"
     | "closeReports"
+    | "confirmNumber"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -41,6 +42,8 @@ export type TurnResult =
   | "stopped"
   | "restarted"
   | "ignored: member stopped"
+  | "confirmed"
+  | "ignored: not confirmed"
   | "felt unsafe"
   | "report"
   | "answered"
@@ -94,6 +97,15 @@ export async function runTurn(
     await db.closeReports(personId);
     await stopMember(personId, deps);
     return "stopped";
+  }
+
+  // Signed up, number not confirmed (design 0004, section 7): a YES anywhere in the turn makes
+  // them a member and sends the welcome. Anything else is kept and does nothing: no reply to a
+  // number nobody has confirmed, and never the model. Felt unsafe and STOP, above, still win.
+  if (status === "pending") {
+    if (!replies.includes("yes")) return "ignored: not confirmed";
+    await db.confirmNumber(personId);
+    return "confirmed";
   }
 
   // REPORT, BLOCK, or an answer to the question one of them asked: fixed words, never the model,
