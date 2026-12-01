@@ -460,7 +460,10 @@ function signup(saved: string | null = "p9") {
 test("sign-up saves a pending member and sends one confirmation, keyed by the day", async () => {
   const { db, human, post } = signup();
   const res = await post(FORM);
-  expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  expect([res.status, await res.json()]).toEqual([
+    200,
+    { ok: true, text: copy.confirmNumber("Sam") },
+  ]);
   expect(human).toHaveBeenCalledWith("a-turnstile-token");
   expect(db.signUp.mock.calls[0]?.[0]).toMatchObject({ phone: "+16045550142", firstName: "Sam" });
   const [text] = db.sendConfirm.mock.calls[0] ?? [];
@@ -493,7 +496,10 @@ test("Turnstile says no, or there's no token: 403, and the database isn't opened
 test("a number that is already a member gets the same answer and no text", async () => {
   const { db, post } = signup(null);
   const res = await post(FORM);
-  expect([res.status, await res.json()]).toEqual([200, { ok: true }]);
+  expect([res.status, await res.json()]).toEqual([
+    200,
+    { ok: true, text: copy.confirmNumber("Sam") },
+  ]);
   expect(db.sendConfirm).not.toHaveBeenCalled();
 });
 
@@ -510,6 +516,12 @@ test("Turnstile's check: closed without a secret, and only `success: true` passe
   expect(await verifyTurnstile(undefined, "t", answer({ success: true }))).toBe(false);
   expect(await verifyTurnstile("s", "t", answer({ success: false }))).toBe(false);
   expect(await verifyTurnstile("s", "t", answer({ success: true }, 500))).toBe(false);
+  const down = vi.fn(async () => {
+    throw new Error("timed out");
+  });
+  expect(await verifyTurnstile("s", "t", down as unknown as typeof fetch)).toBe(false);
+  const html = vi.fn(async () => new Response("<html>"));
+  expect(await verifyTurnstile("s", "t", html as unknown as typeof fetch)).toBe(false);
   const ok = answer({ success: true });
   expect(await verifyTurnstile("s", "t", ok as unknown as typeof fetch)).toBe(true);
   expect(String(ok.mock.calls[0]?.[1]?.body)).toBe("secret=s&response=t");

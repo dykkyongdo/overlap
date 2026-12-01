@@ -34,28 +34,44 @@ export async function signUp(
   // Null for a number that is already a member, or that has stopped: nothing changes, nothing
   // is sent, and the answer is the same, so the form can't be used to ask who is a member.
   const personId = await db.signUp(read.value, now);
+  const text = copy.confirmNumber(read.value.firstName);
   if (personId) {
+    // Sent at once, at any hour: the one text outside 9 am to 9 pm (CLAUDE.md, rule 7), because
+    // it answers what the person did seconds ago (design 0004, section 7).
     // One key per number per day (UTC), so signing up again today texts nothing new.
     // ponytail: a calendar day, so two texts can fall minutes apart around midnight UTC; make
     // it a rolling 24 hours if that is ever abused.
     const key = `confirm:${personId}:${now.toISOString().slice(0, 10)}`;
-    await db.sendConfirm({ personId, body: copy.confirmNumber(read.value.firstName), key });
+    await db.sendConfirm({ personId, body: text, key });
   }
   console.log(`signup: ${personId ? "saved, pending" : "already known, nothing done"}`);
-  return Response.json({ ok: true });
+  // The words go back so the page shows what was sent, not its own copy (rule 4). The same for
+  // a known number, so the answer still says nothing about who is a member.
+  return Response.json({ ok: true, text });
 }
 
-/** Turnstile's siteverify (research 18, section 5). A token is good once, for five minutes. */
+/**
+ * Turnstile's siteverify (research 18, section 5). A token is good once, for five minutes.
+ * Anything but a clear yes is a no: no secret, a slow or failing Turnstile, an answer that
+ * isn't JSON. Only Turnstile's error codes are logged.
+ */
 export async function verifyTurnstile(
   secret: string | undefined,
   token: string,
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
   if (!secret) return false;
-  const res = await fetcher("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-    method: "POST",
-    body: new URLSearchParams({ secret, response: token }),
-  });
-  if (!res.ok) return false;
-  return ((await res.json()) as { success?: boolean }).success === true;
+  try {
+    const res = await fetcher("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      body: new URLSearchParams({ secret, response: token }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const answer = (await res.json()) as { success?: boolean; "error-codes"?: string[] };
+    if (res.ok && answer.success === true) return true;
+    console.warn(`signup: Turnstile said no (${res.status} ${answer["error-codes"] ?? ""})`);
+  } catch (error) {
+    console.warn(`signup: Turnstile didn't answer (${error})`);
+  }
+  return false;
 }

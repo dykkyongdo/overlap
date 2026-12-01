@@ -493,6 +493,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
      * Saves a pending member with the consent they ticked, or updates one who signed up before
      * and hasn't confirmed. Returns their id, or null when the number already belongs to a
      * member or to someone who stopped: that row is left exactly as it is.
+     * The latest answers win, and the consent is recorded again: the number's owner can then
+     * correct an entry, their own or one someone else made (design 0004, section 7).
      * ponytail: Vancouver is the only city (design 0003), so city and time zone are fixed here.
      */
     async signUp(form: SignUp, now: Date): Promise<string | null> {
