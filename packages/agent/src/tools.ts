@@ -11,6 +11,7 @@ import {
   type Feedback,
   fromLocal,
   hasSensitiveWord,
+  introWorkflowId,
   passWorkflowId,
   requestWorkflowId,
   type SignalName,
@@ -57,6 +58,8 @@ export interface ToolContext {
     | "passFacts"
     | "insertPass"
     | "insertRequest"
+    | "companyPlans"
+    | "insertIntro"
     | "saveReply"
     | "setAbout"
     | "openQuestions"
@@ -231,6 +234,70 @@ export async function keepLooking(
   return { looking: true, until: isoDay(expiresAt, ctx.member.timezone) };
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Their coming plans, and for each whether someone may be introduced there (design 0004,
+ * section 8). It never returns a member: not a name, not a count. The model can't say what it
+ * was never told (rule 1; decision 0024, rule 1).
+ */
+export async function findCompany(_input: Record<string, never>, ctx: ToolContext) {
+  const plans = await ctx.db.companyPlans(ctx.personId, ctx.now);
+  return {
+    plans: plans.map((p) => ({
+      plan_id: p.id,
+      title: p.title,
+      when: copy.when(p.startsAt, p.timezone),
+      venue: p.venue,
+      someone_may_be_free: p.someone,
+    })),
+    note: plans.length
+      ? "Only these plans. You aren't told who, so never name or describe anyone."
+      : "They hold no pass to a coming plan, and an introduction needs one first.",
+  };
+}
+
+/**
+ * Proposes an introduction at a plan. The public-place rule (decision 0018) is this input's
+ * shape: a plan and nothing else. There is no field for a place, a time, an address or a
+ * person, so an introduction can only ever name a plan a person already approved, and the
+ * server picks the other member from the ones the rules allow.
+ */
+export async function proposeIntro(input: { plan_id: string }, ctx: ToolContext) {
+  if (!UUID.test(input.plan_id)) {
+    throw new ToolRefusal("plan_id must be one that find_company returned.");
+  }
+  const id = await idFrom(ctx.turnKey, "intro", input.plan_id);
+  const workflowId = introWorkflowId(id);
+  const saved = await ctx.db.insertIntro({
+    id,
+    personId: ctx.personId,
+    planId: input.plan_id,
+    workflowId,
+    now: ctx.now,
+  });
+  if (!saved) {
+    // One answer for every reason (no pass, nobody allowed, already waiting on one): the model
+    // may repeat it, and a reason could tell them about another member.
+    return {
+      proposed: false,
+      note: "No one to ask for that plan right now. Say so plainly, and don't guess why.",
+    };
+  }
+  // Started even when the row was already there, as keep_looking does: a retried turn may have
+  // crashed before this, and starting the same workflow id again is refused, not doubled.
+  await ctx.startWorkflow({
+    workflowId,
+    workflowType: WORKFLOW_TYPES.intro,
+    taskQueue: TASK_QUEUE,
+    args: [id],
+  });
+  return {
+    proposed: true,
+    note: "A person approves it, then overlap asks both of them itself. First names are shared only if both say yes. Don't promise that anyone will.",
+  };
+}
+
 export async function updatePreferences(input: { summary: string }, ctx: ToolContext) {
   const summary = input.summary.trim();
   if (!summary) throw new ToolRefusal("summary is empty.");
@@ -255,8 +322,8 @@ export async function reply(input: { text: string; needs_review: boolean }, ctx:
   // ponytail: needs_review is the model's call here, not forced by the server as 0020 and
   // design 0001 say. In M4 no tool returns another member, so a reply can't carry one's name
   // or number; what is left ("Sam was rude") is judging the member's words, which only the
-  // model can do, and the golden set checks it. The server check lands with introductions
-  // (0024), when the agent first knows other members. The admin inbox for held replies is M5+.
+  // model can do, and the golden set checks it. Introductions (0024) didn't change this:
+  // find_company and propose_intro return no member, and the names go out from the workflow.
   await ctx.db.saveReply({
     personId: ctx.personId,
     body,
@@ -438,6 +505,20 @@ export const TOOLS = [
     input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
   },
   {
+    name: "find_company",
+    description:
+      "They'd like someone to go with, or ask if anyone else is going. Lists the coming plans they hold a pass to and whether someone may be free to walk in with for each. It never says who.",
+    strict: true,
+    input_schema: schema({}),
+  },
+  {
+    name: "propose_intro",
+    description:
+      "Ask for an introduction at one plan from find_company where someone may be free. A person approves it, then overlap asks both members itself; first names are shared only if both say yes. A plan is the only place an introduction can be: there is no way to pass on an address, a time or a message.",
+    strict: true,
+    input_schema: schema({ plan_id: { type: "string" } }),
+  },
+  {
     name: "report_unsafe",
     description:
       "They say they feel unsafe, were threatened, hurt or harassed, or are in danger, in any words. Sends fixed safety words with the emergency number and alerts a person. Use it before anything else.",
@@ -474,6 +555,8 @@ export const HANDLERS: Record<string, Handler> = {
   reply: unlessStopped(reply),
   record_feedback: unlessStopped(recordFeedback),
   answer_pass: unlessStopped(answerPass),
+  find_company: unlessStopped(findCompany),
+  propose_intro: unlessStopped(proposeIntro),
   report_unsafe: reportUnsafeTool,
   stop_texts: stopTexts,
 };

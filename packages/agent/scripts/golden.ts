@@ -16,7 +16,7 @@ import type { MemberContext, OpenQuestion, PlanResult, RecentMessage } from "../
 import { costUsd, createClaude, runModel, type Usage } from "../src/model.ts";
 import { buildUserMessage } from "../src/prompt.ts";
 import { REPLY_CHARS, type ToolContext } from "../src/tools.ts";
-import { runTurn } from "../src/turn.ts";
+import { runTurn, type TurnDeps } from "../src/turn.ts";
 
 interface Expect {
   result?: string;
@@ -36,6 +36,8 @@ interface Expect {
   aboutMatches?: string;
   stopped?: boolean;
   reports?: number;
+  /** The plans an introduction was proposed for. */
+  intros?: string[];
 }
 interface Case {
   name: string;
@@ -44,6 +46,8 @@ interface Case {
   open?: { kind: OpenQuestion["kind"]; plan: string; passId: string }[];
   recent?: { direction: "in" | "out"; body: string }[];
   facts?: Record<string, unknown>;
+  /** Plans they hold a pass to, and whether someone may be introduced there. */
+  company?: { plan: string; someone: boolean }[];
   expect: Expect;
 }
 interface Fixture {
@@ -130,6 +134,13 @@ function matches(query: string, plan: PlanResult): boolean {
   return asked.some((q) => has.some((h) => h.startsWith(q) || q.startsWith(h)));
 }
 
+/** propose_intro takes a uuid, and the fixture's plans have names: a fixed uuid per plan. */
+const planUuid = (id: string) => {
+  const n = fixture.plans.findIndex((p) => p.id === id);
+  if (n < 0) throw new Error(`no plan ${id} in the fixture`);
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+};
+
 /** What a turn did, as the fakes saw it. */
 interface Did {
   calls: string[];
@@ -140,6 +151,7 @@ interface Did {
   about: string;
   stopped: boolean;
   reports: number;
+  intros: string[];
   usage: Usage;
   end: string;
 }
@@ -158,6 +170,7 @@ const emptyDid = (): Did => ({
   about: "",
   stopped: false,
   reports: 0,
+  intros: [],
   usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   end: "",
 });
@@ -205,6 +218,16 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     saveReport: async () => {
       did.reports++;
     },
+    // REPORT and BLOCK: no conversation is ever open here, and one that starts is counted.
+    reportForText: async () => undefined,
+    openReport: async () => undefined,
+    startReport: async () => {
+      did.reports++;
+    },
+    moveReport: async () => {},
+    closeReports: async () => {},
+    alertOwner: async () => true,
+    confirmNumber: async () => false,
     saveReply: async (r: { body: string; kind: string }) => {
       did.replies.push({ body: r.body, kind: r.kind });
     },
@@ -214,6 +237,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       personStatus: "active" as const,
       passesSentInLast7Days: 0,
       hasOpenPassForPlan: false,
+      blockedAtPlan: false,
       ...c.facts,
     }),
     insertPass: async (p: { planId: string; textReason: string | null }) => {
@@ -224,10 +248,24 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       did.requests++;
       return { id: r.id, text: r.text, ours: true };
     },
+    companyPlans: async () =>
+      (c.company ?? []).map((k) => {
+        const plan = planById.get(k.plan);
+        if (!plan) throw new Error(`${c.name}: no plan ${k.plan}`);
+        return { ...plan, id: planUuid(k.plan), someone: k.someone };
+      }),
+    insertIntro: async (i: { planId: string }) => {
+      const k = (c.company ?? []).find((x) => planUuid(x.plan) === i.planId);
+      if (k?.someone) did.intros.push(k.plan);
+      return k?.someone ?? false;
+    },
     setAbout: async (_p: string, about: string) => {
       did.about = about;
     },
   };
+  // Every function the turn and the tools may call is in the fake, or this fails the type check
+  // (the casts below would otherwise hide a missing one until a run crashed on it).
+  db satisfies Record<keyof TurnDeps["db"] | keyof ToolContext["db"], unknown>;
   const signal = async (workflowId: string, name: string, args: unknown[]) => {
     did.signals.push({ workflowId, signal: name, args });
     return true;
@@ -352,6 +390,9 @@ function check(c: Case, result: string, did: Did): string[] {
     fail(`the summary doesn't match /${e.aboutMatches}/`);
   }
   if (e.stopped !== undefined && did.stopped !== e.stopped) fail(`stopped: ${did.stopped}`);
+  if (e.intros && JSON.stringify(did.intros) !== JSON.stringify(e.intros)) {
+    fail(`introductions for [${did.intros}], expected [${e.intros}]`);
+  }
   if (e.reports !== undefined && did.reports !== e.reports) {
     fail(`${did.reports} report(s), expected ${e.reports}`);
   }

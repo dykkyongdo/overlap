@@ -1,11 +1,13 @@
 import { copy, fromLocal, TASK_QUEUE } from "@overlap/shared";
 import { describe, expect, test } from "vitest";
-import type { OpenQuestion, PassFacts, PlanResult } from "./db.ts";
+import type { CompanyPlan, OpenQuestion, PassFacts, PlanResult } from "./db.ts";
 import {
   answerPass,
+  findCompany,
   HANDLERS,
   idFrom,
   keepLooking,
+  proposeIntro,
   queuePass,
   recordFeedback,
   reply,
@@ -39,12 +41,15 @@ function turn(
     passSaved?: boolean;
     open?: OpenQuestion[];
     signalled?: boolean;
+    company?: CompanyPlan[];
+    introSaved?: boolean;
   } = {},
 ) {
   const calls = {
     search: [] as { query: string; from: Date; to: Date }[],
     passes: [] as unknown[],
     requests: [] as { id: string; expiresAt: Date }[],
+    intros: [] as { id: string; personId: string; planId: string; workflowId: string }[],
     replies: [] as { body: string; kind: string; key: string }[],
     started: [] as { workflowId: string; workflowType: string; args: unknown[] }[],
     summary: "",
@@ -80,6 +85,11 @@ function turn(
         calls.requests.push(r);
         openRequest ??= r.id;
         return { id: openRequest, text: "a run", ours: openRequest === r.id };
+      },
+      companyPlans: async () => opts.company ?? [],
+      insertIntro: async (i) => {
+        calls.intros.push(i);
+        return opts.introSaved ?? true;
       },
       saveReply: async (r) => {
         calls.replies.push(r);
@@ -469,4 +479,71 @@ test("every tool has a strict schema and a handler", () => {
     expect(HANDLERS[tool.name]).toBeTypeOf("function");
   }
   expect(Object.keys(HANDLERS).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+});
+
+describe("find_company and propose_intro", () => {
+  const PLAN = "22222222-2222-4222-8222-222222222222";
+  const going: CompanyPlan = {
+    id: PLAN,
+    title: "5k run + coffee",
+    venue: "Kits Beach",
+    startsAt: THU_6PM,
+    timezone: TZ,
+    someone: true,
+  };
+
+  test("find_company lists their plans and whether someone may be free, never who", async () => {
+    const { ctx } = turn({ company: [going] });
+    const found = await findCompany({}, ctx);
+    expect(found.plans).toEqual([
+      {
+        plan_id: PLAN,
+        title: "5k run + coffee",
+        when: "Thu 6pm",
+        venue: "Kits Beach",
+        someone_may_be_free: true,
+      },
+    ]);
+    expect((await findCompany({}, turn().ctx)).note).toContain("no pass");
+  });
+
+  test("the public-place rule is the tool's shape: a plan and nothing else", () => {
+    const tool = TOOLS.find((t) => t.name === "propose_intro");
+    expect(tool?.strict).toBe(true);
+    expect(tool?.input_schema).toEqual({
+      type: "object",
+      properties: { plan_id: { type: "string" } },
+      required: ["plan_id"],
+      additionalProperties: false,
+    });
+  });
+
+  test("propose_intro saves one introduction for the turn and starts its workflow", async () => {
+    const { ctx, calls } = turn();
+    expect((await proposeIntro({ plan_id: PLAN }, ctx)).proposed).toBe(true);
+    await proposeIntro({ plan_id: PLAN }, ctx); // the turn runs again
+    const [first, second] = calls.intros;
+    expect(first).toMatchObject({ personId: "person-1", planId: PLAN });
+    expect(second?.id).toBe(first?.id);
+    expect(first?.workflowId).toBe(`intro-${first?.id}`);
+    expect(calls.started[0]).toEqual({
+      workflowId: first?.workflowId,
+      workflowType: "IntroWorkflow",
+      taskQueue: TASK_QUEUE,
+      args: [first?.id],
+    });
+  });
+
+  test("nobody to ask reads the same whatever the reason, and starts nothing", async () => {
+    const { ctx, calls } = turn({ introSaved: false });
+    const out = await proposeIntro({ plan_id: PLAN }, ctx);
+    expect(out).toEqual({
+      proposed: false,
+      note: "No one to ask for that plan right now. Say so plainly, and don't guess why.",
+    });
+    expect(calls.started).toEqual([]);
+    // Something that isn't an id is refused before it reaches the database.
+    await expect(proposeIntro({ plan_id: "my place, 5pm" }, ctx)).rejects.toThrow(ToolRefusal);
+    expect(calls.intros).toHaveLength(1);
+  });
 });

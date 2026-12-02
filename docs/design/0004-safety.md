@@ -122,8 +122,8 @@ Design 0003, round 2, as settled on 2026-11-11: five questions, two boxes that t
 
 An introduction is between two members who each hold a pass to the same plan, and it waits for a yes from each (0024, rule 1). The asker needs a pass too: one they were sent or said yes to (settled in S4.1).
 
-- **The public-place rule is the shape of the tool,** not a sentence in the prompt. `propose_intro` takes a `plan_id` and the other member. The plan must be live. There is no field for a place, a time or an address, so the only place an introduction can name is a plan a person already approved.
-- **`find_company(plan)`** returns members who may be introduced: no block or report either way, each inside the other's "who I'll be paired with" limit, not stopped or pending, under the weekly limit. One SQL query; the same rules as pure functions in `packages/shared/src/rules.ts` for the workflow.
+- **The public-place rule is the shape of the tool,** not a sentence in the prompt. `propose_intro` takes a `plan_id` and nothing else (settled in S4.3: the server picks the other member, so the model never learns who it is). The plan must be live. There is no field for a place, a time, an address or a person, so the only place an introduction can name is a plan a person already approved.
+- **`find_company`** lists the member's coming plans and, for each, whether someone may be introduced there, never who (settled in S4.3). Who may be introduced: no block or report either way, each inside the other's "who I'll be paired with" limit, not stopped or pending, under the weekly limit. One SQL query; the same rules as pure functions in `packages/shared/src/rules.ts` for the workflow.
 - **`IntroWorkflow`:** waits for the owner's approval; sends each their own pass with no name in it; releases first name and meeting point only when both said yes; a no ends quietly for both and is never reported to the other; a block arriving while it waits cancels it.
 
 This is the introduction half of design 0002's M3, moved here because 0018's third item is a rule on `propose_intro` and can't ship without the tool.

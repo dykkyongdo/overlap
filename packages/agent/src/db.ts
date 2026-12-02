@@ -4,6 +4,7 @@
 import {
   type canSendPass,
   copy,
+  MAX_PASSES_PER_WEEK,
   OPEN_PASS_STATUSES,
   type PassStatus,
   type PersonStatus,
@@ -46,6 +47,17 @@ export interface PlanResult {
   venue: string;
   startsAt: Date;
   timezone: string;
+}
+
+/** A coming plan the member holds a pass to, and whether anyone may be introduced there. */
+export interface CompanyPlan {
+  id: string;
+  title: string;
+  venue: string;
+  startsAt: Date;
+  timezone: string;
+  /** Someone may be introduced: never who, and never how many (rule 1). */
+  someone: boolean;
 }
 
 /** The facts canSendPass needs about a new pass, under its own names. `asked` is the caller's. */
@@ -281,6 +293,60 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from plans_for(${personId}, ${query}, ${from}, ${to}) pl
         order by pl.starts_at
         limit ${SEARCH_LIMIT}`;
+    },
+
+    /**
+     * The coming plans this member holds a pass to that they were sent or said yes to, soonest
+     * first, each with whether anyone may be introduced there. The rule is the SQL function
+     * company_for (design 0004, section 8). Nothing about the other member leaves this query.
+     */
+    async companyPlans(personId: string, now: Date): Promise<CompanyPlan[]> {
+      return sql<CompanyPlan[]>`
+        select pl.id, pl.title, pl.venue, pl.starts_at as "startsAt", pl.timezone,
+          exists (select 1 from company_for(${personId}, pl.id, ${now}, ${MAX_PASSES_PER_WEEK}))
+            as someone
+        from passes p join plans pl on pl.id = p.plan_id
+        where p.person_id = ${personId} and p.status in ('sent', 'accepted')
+          and pl.status = 'live' and pl.starts_at > ${now}
+        order by pl.starts_at
+        limit ${SEARCH_LIMIT}`;
+    },
+
+    /**
+     * Proposes an introduction at this plan between the member and someone company_for allows,
+     * for a person to approve. The server picks who: the model never learns which member it is.
+     * Neither of the two may already have an introduction for this plan that is still waiting,
+     * so nobody is asked about two people at once. True if the row with this id is waiting, made
+     * now or by this turn's first run.
+     * ponytail: takes the first member found; choosing by fit waits for more than a few members.
+     */
+    async insertIntro(intro: {
+      id: string;
+      personId: string;
+      planId: string;
+      workflowId: string;
+      now: Date;
+    }): Promise<boolean> {
+      // One writer per plan at a time: without the lock two askers could both pass the "isn't
+      // already waiting" check and both be given the same member.
+      await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtextextended(${intro.planId}, 0))`;
+        await tx`
+          insert into intros (id, plan_id, asker_id, other_id, workflow_id)
+          select ${intro.id}, ${intro.planId}, ${intro.personId}, c.id, ${intro.workflowId}
+          from company_for(${intro.personId}, ${intro.planId}, ${intro.now}, ${MAX_PASSES_PER_WEEK}) c
+          where not exists (
+            select 1 from intros i
+            where i.plan_id = ${intro.planId} and i.status in ('suggested', 'offered')
+              and (${intro.personId} in (i.asker_id, i.other_id) or c.id in (i.asker_id, i.other_id)))
+          order by c.id
+          limit 1
+          on conflict do nothing`;
+      });
+      // Still waiting: a very late retry of a turn whose introduction already ended says no.
+      const [mine] = await sql`
+        select 1 from intros where id = ${intro.id} and status in ('suggested', 'offered')`;
+      return mine !== undefined;
     },
 
     /**
