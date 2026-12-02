@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { adminCall, isAdmin } from "../admin.ts";
 import { Act } from "./act.tsx";
-import { decidePass, heldReply, logout } from "./actions.ts";
+import { decideIntro, decidePass, heldReply, logout } from "./actions.ts";
 import { KINDS, when } from "./format.ts";
 import { Login } from "./login.tsx";
 
@@ -19,7 +19,15 @@ interface Report {
 }
 interface Inbox {
   reports: Report[];
-  // `texts` is missing for the minutes a deploy has the new page and the old agent.
+  // `intros` and `texts` are missing for the minutes a deploy has the new page and the old agent.
+  intros?: {
+    id: string;
+    askerName: string;
+    otherName: string;
+    title: string;
+    startsAt: string;
+    timezone: string;
+  }[];
   held: { id: string; firstName: string; body: string; createdAt: string; texts?: string[] }[];
   passes: {
     id: string;
@@ -44,8 +52,7 @@ function ReportItem({ r }: { r: Report }) {
 }
 
 // Design 0004, section 6: reports ("felt unsafe" first, as the agent sorts them), block
-// requests, held replies, suggested passes. A report opens to its own page; introductions join
-// in S4.
+// requests, introductions, held replies, suggested passes. A report opens to its own page.
 export default async function Home() {
   if (!(await isAdmin())) {
     return (
@@ -67,6 +74,7 @@ export default async function Home() {
   const inbox = (await res.json()) as Inbox;
   const reports = inbox.reports.filter((r) => r.kind !== "block");
   const blocks = inbox.reports.filter((r) => r.kind === "block");
+  const intros = inbox.intros ?? [];
 
   return (
     <main>
@@ -86,6 +94,18 @@ export default async function Home() {
       <ul>
         {blocks.map((r) => (
           <ReportItem key={r.id} r={r} />
+        ))}
+      </ul>
+
+      <h2>Introductions ({intros.length})</h2>
+      <ul>
+        {intros.map((i) => (
+          <li key={i.id}>
+            {i.askerName} asked for company; {i.otherName} may be free: <strong>{i.title}</strong>,{" "}
+            {when(i.startsAt, i.timezone)}{" "}
+            <Act action={decideIntro.bind(null, i.id, "approve")} label="Approve" />{" "}
+            <Act action={decideIntro.bind(null, i.id, "reject")} label="Reject" />
+          </li>
         ))}
       </ul>
 

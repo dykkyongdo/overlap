@@ -37,7 +37,7 @@ export async function logout(): Promise<void> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function post(
-  kind: "passes" | "replies" | "reports",
+  kind: "passes" | "intros" | "replies" | "reports",
   id: string,
   verb: string,
   allowed: readonly string[],
@@ -53,6 +53,11 @@ async function post(
 
 export async function decidePass(id: string, verb: string, _previous: string, _form: FormData) {
   return post("passes", id, verb, ["approve", "reject"]);
+}
+
+/** Approving asks both members, each at their next texting hour; neither is told who. */
+export async function decideIntro(id: string, verb: string, _previous: string, _form: FormData) {
+  return post("intros", id, verb, ["approve", "reject"]);
 }
 
 export async function heldReply(id: string, verb: string, _previous: string, _form: FormData) {
