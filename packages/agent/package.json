@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "dev:story": "wrangler dev --var TEMPORAL_URL:http://localhost:7244",
+    "dev:story": "wrangler dev --var TEMPORAL_URL:http://localhost:7244 --var SEND_MODE:dry_run",
     "types": "wrangler types --env-file /dev/null",
     "fake-inbound": "node scripts/fake-inbound.ts",
     "typecheck": "tsc -p .",
