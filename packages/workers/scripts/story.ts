@@ -266,8 +266,9 @@ async function story() {
   await step(`Feedback: ${heard.feedback}, "${heard.feedbackNote}"`);
   await step(`Thanks: ${await until("the thanks", saved("thanks"))}`);
 
-  await report();
+  // Checked before the report: its "who" question names Sam to Priya, as it should by then.
   await namesOnlyWhenIntroduced();
+  await report();
 
   // The transcripts, as saved.
   for (const [name, phone] of [
@@ -291,6 +292,7 @@ async function story() {
  */
 async function introduction() {
   // Sam asks; Claude looks for company and proposes the introduction. It never learns who.
+  const heard = (await sentTo(PHONE)).length;
   sam("is anyone else going that I could walk in with?");
   const intro = await until("an introduction (did Claude call propose_intro?)", async () => {
     const [row] = await sql<{ id: string; otherId: string; status: string }[]>`
@@ -303,7 +305,9 @@ async function introduction() {
   await until("the introduction's workflow", async () => started.has(workflowId) || undefined);
   const status = async () =>
     (await sql<{ status: string }[]>`select status from intros where id = ${intro.id}`)[0]?.status;
-  await step(`Sam asked for company; an introduction waits for the owner. Priya has heard nothing`);
+  // Claude's reply comes after its tools, so wait for it: the owner can't be faster than the turn.
+  await step(`Agent replied: ${await until("the reply about company", nextTo(PHONE, heard))}`);
+  await step("An introduction waits for the owner. Priya has heard nothing");
   if ((await sentTo(PRIYA_PHONE)).length) throw new Error("Priya was texted before the approval");
 
   // The owner approves; each gets their own question, with no name in it.
@@ -436,7 +440,9 @@ try {
   await worker.runUntil(story());
 } catch (error) {
   failed = true;
-  console.error(`\nstory: ${(error as Error).message}`);
+  // A refused connection (Postgres isn't up) is an AggregateError with no message of its own.
+  const cause = (error as AggregateError).errors?.[0] ?? error;
+  console.error(`\nstory: ${(cause as Error).message || cause}`);
 } finally {
   server?.close();
   await env?.teardown();
