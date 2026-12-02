@@ -24,7 +24,7 @@
       "name": "overlap-web",
       // The real widget's site key (runbook, section 5). With the test key here, the agent's
       // real secret refuses every sign-up.
-      "vars": { "TURNSTILE_SITE_KEY": "1x00000000000000000000AA" },
+      "vars": { "TURNSTILE_SITE_KEY": "0x4AAAAAAGaqMQgexz_1zc5y" },
       "services": [
         { "binding": "WORKER_SELF_REFERENCE", "service": "overlap-web" },
         { "binding": "AGENT", "service": "overlap-agent" }
