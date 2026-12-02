@@ -316,8 +316,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
      * Proposes an introduction at this plan between the member and someone company_for allows,
      * for a person to approve. The server picks who: the model never learns which member it is.
      * Neither of the two may already have an introduction for this plan that is still waiting,
-     * so nobody is asked about two people at once. True if the row with this id exists, made now
-     * or by this turn's first run.
+     * so nobody is asked about two people at once. True if the row with this id is waiting, made
+     * now or by this turn's first run.
      * ponytail: takes the first member found; choosing by fit waits for more than a few members.
      */
     async insertIntro(intro: {
@@ -327,18 +327,25 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       workflowId: string;
       now: Date;
     }): Promise<boolean> {
-      await sql`
-        insert into intros (id, plan_id, asker_id, other_id, workflow_id)
-        select ${intro.id}, ${intro.planId}, ${intro.personId}, c.id, ${intro.workflowId}
-        from company_for(${intro.personId}, ${intro.planId}, ${intro.now}, ${MAX_PASSES_PER_WEEK}) c
-        where not exists (
-          select 1 from intros i
-          where i.plan_id = ${intro.planId} and i.status in ('suggested', 'offered')
-            and (${intro.personId} in (i.asker_id, i.other_id) or c.id in (i.asker_id, i.other_id)))
-        order by c.id
-        limit 1
-        on conflict do nothing`;
-      const [mine] = await sql`select 1 from intros where id = ${intro.id}`;
+      // One writer per plan at a time: without the lock two askers could both pass the "isn't
+      // already waiting" check and both be given the same member.
+      await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtextextended(${intro.planId}, 0))`;
+        await tx`
+          insert into intros (id, plan_id, asker_id, other_id, workflow_id)
+          select ${intro.id}, ${intro.planId}, ${intro.personId}, c.id, ${intro.workflowId}
+          from company_for(${intro.personId}, ${intro.planId}, ${intro.now}, ${MAX_PASSES_PER_WEEK}) c
+          where not exists (
+            select 1 from intros i
+            where i.plan_id = ${intro.planId} and i.status in ('suggested', 'offered')
+              and (${intro.personId} in (i.asker_id, i.other_id) or c.id in (i.asker_id, i.other_id)))
+          order by c.id
+          limit 1
+          on conflict do nothing`;
+      });
+      // Still waiting: a very late retry of a turn whose introduction already ended says no.
+      const [mine] = await sql`
+        select 1 from intros where id = ${intro.id} and status in ('suggested', 'offered')`;
       return mine !== undefined;
     },
 

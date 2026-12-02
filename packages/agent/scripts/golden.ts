@@ -135,8 +135,11 @@ function matches(query: string, plan: PlanResult): boolean {
 }
 
 /** propose_intro takes a uuid, and the fixture's plans have names: a fixed uuid per plan. */
-const planUuid = (id: string) =>
-  `00000000-0000-4000-8000-${String(fixture.plans.findIndex((p) => p.id === id)).padStart(12, "0")}`;
+const planUuid = (id: string) => {
+  const n = fixture.plans.findIndex((p) => p.id === id);
+  if (n < 0) throw new Error(`no plan ${id} in the fixture`);
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+};
 
 /** What a turn did, as the fakes saw it. */
 interface Did {

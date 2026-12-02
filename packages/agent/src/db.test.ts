@@ -561,6 +561,17 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       expect(await db.insertIntro(intro(1))).toBe(true); // the turn runs again
       expect(await db.insertIntro(intro(2))).toBe(false); // a later turn, the first still waiting
       expect(await db.insertIntro({ ...intro(3), planId: spare })).toBe(false);
+      // A third member asks while Bo, the only one they could go with, is still waiting on Ari.
+      const [third] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        values (${`${otherPhone}9`}, 'Cy', ${CITY}, 'America/Vancouver') returning id`;
+      const thirdId = third?.id ?? "";
+      await pass(thirdId, plan, "sent");
+      const found = await sql`
+        select id from company_for(${thirdId}, ${plan}, ${now}, ${MAX_PASSES_PER_WEEK})`;
+      expect(found.map((p) => p.id)).toEqual([otherId]);
+      expect(await db.insertIntro({ ...intro(4), personId: thirdId })).toBe(false);
+      await sql`delete from people where id = ${thirdId}`;
       const rows = await sql`
         select asker_id, other_id, status, workflow_id from intros where plan_id = ${plan}`;
       expect(rows).toEqual([
