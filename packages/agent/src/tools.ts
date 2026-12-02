@@ -22,6 +22,7 @@ import {
 import type { Db, MemberContext, OpenQuestion } from "./db.ts";
 import { alertUnsafe, reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
+import { answerIntro } from "./turn.ts";
 
 const DAY = 86_400_000;
 /** How far ahead the agent may look or keep looking (design 0001, keep_looking). */
@@ -63,6 +64,8 @@ export interface ToolContext {
     | "saveReply"
     | "setAbout"
     | "openQuestions"
+    | "openIntros"
+    | "saveIntroAnswer"
     | "setStopped"
     | "openWork"
     | "closeOpenWork"
@@ -385,6 +388,29 @@ export async function answerPass(input: { pass_id: string; yes: boolean }, ctx: 
     : { answered: false, note: "Too late: the plan has started or the offer ended." };
 }
 
+/** A yes or no to an introduction they were asked about, in words the fast path didn't read. */
+export async function answerIntroTool(input: { intro_id: string; yes: boolean }, ctx: ToolContext) {
+  const open = await ctx.db.openIntros(ctx.personId);
+  const intro = open.find((i) => i.introId === input.intro_id);
+  if (!intro) {
+    throw new ToolRefusal(
+      open.length
+        ? `intro_id must be one of their open introductions: ${open.map((i) => i.introId).join(", ")}.`
+        : "They have no open introduction.",
+    );
+  }
+  if (!(await answerIntro(ctx.personId, intro, input.yes, ctx))) {
+    return { answered: false, note: "Too late: the plan has started or the introduction ended." };
+  }
+  if (input.yes) ctx.turn.replies = Math.max(ctx.turn.replies, 1); // the fixed line counts as one
+  return {
+    answered: true,
+    note: input.yes
+      ? "overlap has told them it will text as soon as it knows; don't repeat it, and don't say anything about the other person."
+      : "overlap texts them itself; don't repeat it.",
+  };
+}
+
 /**
  * "Stop texting me" in any words: one goodbye, then the same stop as STOP. Unlike STOP, these
  * words aren't a carrier keyword, so Twilio doesn't answer them; overlap does (design 0001).
@@ -505,6 +531,13 @@ export const TOOLS = [
     input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
   },
   {
+    name: "answer_intro",
+    description:
+      "A clear yes or no to one of their open introductions (walking in with another member). Use only an intro_id from their open questions. If it isn't plain what they mean, ask them with reply instead.",
+    strict: true,
+    input_schema: schema({ intro_id: { type: "string" }, yes: { type: "boolean" } }),
+  },
+  {
     name: "find_company",
     description:
       "They'd like someone to go with, or ask if anyone else is going. Lists the coming plans they hold a pass to and whether someone may be free to walk in with for each. It never says who.",
@@ -555,6 +588,7 @@ export const HANDLERS: Record<string, Handler> = {
   reply: unlessStopped(reply),
   record_feedback: unlessStopped(recordFeedback),
   answer_pass: unlessStopped(answerPass),
+  answer_intro: unlessStopped(answerIntroTool),
   find_company: unlessStopped(findCompany),
   propose_intro: unlessStopped(proposeIntro),
   report_unsafe: reportUnsafeTool,

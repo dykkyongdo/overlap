@@ -12,7 +12,13 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { copy, fromLocal, hasSensitiveWord } from "@overlap/shared";
-import type { MemberContext, OpenQuestion, PlanResult, RecentMessage } from "../src/db.ts";
+import type {
+  MemberContext,
+  OpenIntro,
+  OpenQuestion,
+  PlanResult,
+  RecentMessage,
+} from "../src/db.ts";
 import { costUsd, createClaude, runModel, type Usage } from "../src/model.ts";
 import { buildUserMessage } from "../src/prompt.ts";
 import { REPLY_CHARS, type ToolContext } from "../src/tools.ts";
@@ -46,6 +52,8 @@ interface Case {
   open?: { kind: OpenQuestion["kind"]; plan: string; passId: string }[];
   recent?: { direction: "in" | "out"; body: string }[];
   facts?: Record<string, unknown>;
+  /** Introductions they were asked about and haven't answered. */
+  intros?: { plan: string; introId: string; side: "asker" | "other" }[];
   /** Plans they hold a pass to, and whether someone may be introduced there. */
   company?: { plan: string; someone: boolean }[];
   expect: Expect;
@@ -192,6 +200,17 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       timezone: TZ,
     };
   });
+  const intros: OpenIntro[] = (c.intros ?? []).map((i) => {
+    const plan = planById.get(i.plan);
+    if (!plan) throw new Error(`${c.name}: no plan ${i.plan}`);
+    return {
+      introId: i.introId,
+      side: i.side,
+      title: plan.title,
+      startsAt: plan.startsAt,
+      timezone: TZ,
+    };
+  });
   const recent: RecentMessage[] = (c.recent ?? []).map((m, i, all) => ({
     direction: m.direction,
     kind: m.direction === "in" ? "inbound" : "reply",
@@ -209,6 +228,11 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
   const db = {
     personStatus: async () => "active" as const,
     openQuestions: async () => open,
+    openIntros: async () => intros,
+    saveIntroAnswer: async () => {},
+    // Nobody here has been introduced to anyone, so the "who" question lists no one.
+    introducedTo: async () => [],
+    resolveReport: async () => "blocked" as const,
     openWork: async () => ({ passIds: open.map((q) => q.passId), requestIds: [] }),
     setStopped: async () => {
       did.stopped = true;
@@ -297,6 +321,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
             member,
             summary: member.about,
             open,
+            intros,
             recent,
             texts: c.texts,
             now: NOW,

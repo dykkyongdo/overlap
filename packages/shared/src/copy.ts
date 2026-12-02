@@ -107,6 +107,12 @@ export const introOff = (plan: Plan) =>
     `No one to walk in with for ${when(plan.startsAt, plan.timezone)} this time. The plan itself hasn't changed.`,
   );
 
+/**
+ * To a yes, at once: the workflow says nothing until both have answered, which can be two days.
+ * The same words whether or not the other has answered yet.
+ */
+export const introYes = () => smsSafe("Got it. I'll text you as soon as I know.");
+
 /** To the one who said no. */
 export const introDeclined = () => smsSafe("No worries. The plan itself hasn't changed.");
 
@@ -154,12 +160,30 @@ export const reportCategory = () =>
     "What happened? 1 made me uncomfortable, 2 harassment, 3 didn't show, 4 felt unsafe, 5 something else. Send a number, or tell me in your own words.",
   );
 
-export const reportWho = () =>
-  smsSafe("Which plan was it, and who? A name or what they looked like is fine.");
+/**
+ * Someone overlap introduced the member to, as the "who" question offers them (design 0004,
+ * section 5): the first name they already know, and the plan by its place and time.
+ */
+export type Introduced = Pick<Plan, "venue" | "startsAt" | "timezone"> & { firstName: string };
 
-export const blockWho = () =>
+/** "1 Sam (Kits Beach, Thu 6pm), 2 Bo (...)". The number is what they send back. */
+const numbered = (people: Introduced[]) =>
+  people
+    .map((p, i) => `${i + 1} ${p.firstName} (${p.venue}, ${when(p.startsAt, p.timezone)})`)
+    .join(", ");
+
+export const reportWho = (introduced: Introduced[] = []) =>
   smsSafe(
-    "Okay. Who should I keep you apart from, and which plan was it? A name or what they looked like is fine.",
+    introduced.length
+      ? `Who was it? ${numbered(introduced)}. Send the number, or tell me which plan it was and who in your own words.`
+      : "Which plan was it, and who? A name or what they looked like is fine.",
+  );
+
+export const blockWho = (introduced: Introduced[] = []) =>
+  smsSafe(
+    introduced.length
+      ? `Okay. Who should I keep you apart from? ${numbered(introduced)}. Send the number, or tell me who and which plan.`
+      : "Okay. Who should I keep you apart from, and which plan was it? A name or what they looked like is fine.",
   );
 
 export const reportThanks = () =>

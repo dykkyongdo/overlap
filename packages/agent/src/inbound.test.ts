@@ -49,6 +49,10 @@ function deps(person?: { id: string }, passStatus?: string) {
     unclaimPass: vi.fn(async (_id: string, from: string) => {
       if (status === from) status = "suggested";
     }),
+    // An introduction's decision is its own pair of calls; one test below uses them.
+    introStatus: vi.fn(async () => (status === "suggested" ? "approved" : status)),
+    claimIntro: vi.fn(async () => true),
+    unclaimIntro: vi.fn(async () => {}),
     status: () => status,
     setStopped: vi.fn(async () => {}),
     openWork: vi.fn(async () => ({ passIds: ["a"], requestIds: [] })),
@@ -192,6 +196,30 @@ test("a pass past suggested is 409 with its status, and nothing is signalled", a
   const res = await handle(decide("approve"), d);
   expect([res.status, await res.text()]).toEqual([409, "Already sent"]);
   expect(signal).not.toHaveBeenCalled();
+});
+
+test("an introduction is approved the same way: claimed, then its own workflow signalled", async () => {
+  const intro = (action: string) =>
+    new Request(`http://localhost:8787/admin/intros/${PASS}/${action}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${ADMIN}` },
+    });
+  const { d, db, signal } = deps(undefined, "suggested");
+  expect((await handle(intro("approve"), d)).status).toBe(202);
+  expect(db.claimIntro).toHaveBeenCalledWith(PASS, "approve");
+  expect(signal).toHaveBeenCalledWith(`intro-${PASS}`, "approve");
+  expect(db.claimPass).not.toHaveBeenCalled();
+
+  // Decided already: refused with what it is now, and no second signal.
+  db.claimIntro.mockResolvedValueOnce(false);
+  const second = await handle(intro("reject"), d);
+  expect([second.status, await second.text()]).toEqual([409, "Already approved"]);
+  expect(signal).toHaveBeenCalledOnce();
+
+  // The signal didn't land: the claim is undone.
+  signal.mockResolvedValueOnce(false);
+  expect((await handle(intro("reject"), d)).status).toBe(409);
+  expect(db.unclaimIntro).toHaveBeenCalledWith(PASS, "reject");
 });
 
 test("approve then a quick reject: only the first gets 202, and the pass stays approved", async () => {

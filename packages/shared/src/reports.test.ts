@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as copy from "./copy.ts";
-import { nextReportStep, REPORT_KINDS, startReport } from "./reports.ts";
+import { nextReportStep, REPORT_KINDS, reportReplies, startReport } from "./reports.ts";
 
 describe("startReport", () => {
   test("REPORT asks what happened and waits as 'other'", () => {
@@ -84,6 +84,46 @@ describe("nextReportStep", () => {
         unsafe: false,
         replies: [copy.reportThanks()],
       });
+    },
+  );
+});
+
+describe("someone overlap introduced them to", () => {
+  const at = {
+    venue: "Kits Beach",
+    startsAt: new Date("2026-11-20T02:00:00Z"),
+    timezone: "America/Vancouver",
+  };
+  const sam = { personId: "sam", planId: "run", firstName: "Sam", ...at };
+  const bo = { personId: "bo", planId: "hike", firstName: "Bo", ...at };
+
+  test("the who question lists them by first name, for BLOCK and after a category", () => {
+    expect(reportReplies("block", "who", [sam, bo])).toEqual([copy.blockWho([sam, bo])]);
+    expect(copy.blockWho([sam, bo])).toContain(
+      `1 Sam (Kits Beach, ${copy.when(at.startsAt, at.timezone)}), 2 Bo`,
+    );
+    const asked = nextReportStep({ kind: "other", step: "category" }, "2", [sam]);
+    expect(asked.replies).toEqual([copy.reportWho([sam])]);
+    expect(asked.about).toBeUndefined();
+  });
+
+  test("a number from the list names the person; it isn't their description", () => {
+    expect(nextReportStep({ kind: "block", step: "who" }, " 2. ", [sam, bo])).toEqual({
+      kind: "block",
+      step: null,
+      details: false,
+      unsafe: false,
+      replies: [copy.reportThanks()],
+      about: { personId: "bo", planId: "hike" },
+    });
+  });
+
+  test.each(["3", "0", "someone else, the tall guy at the run", "1 and 2"])(
+    "%j isn't on the list: their own words, for a person to read",
+    (text) => {
+      const next = nextReportStep({ kind: "harassment", step: "who" }, text, [sam, bo]);
+      expect(next).toMatchObject({ step: null, details: true });
+      expect(next.about).toBeUndefined();
     },
   );
 });

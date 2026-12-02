@@ -4,7 +4,7 @@
 // that is in one user message, built fresh each turn.
 
 import { copy, localDayAt, toLocal } from "@overlap/shared";
-import type { MemberContext, OpenQuestion, RecentMessage } from "./db.ts";
+import type { MemberContext, OpenIntro, OpenQuestion, RecentMessage } from "./db.ts";
 
 /** Fixed: a byte changed here invalidates the cache for every member. */
 export const SYSTEM = `You are overlap, a texting agent in Canada. Members sign up once and tell you in their own words what they're into. You find plans in their city that fit them, and you answer when they text you. Every text you send is an SMS.
@@ -22,6 +22,7 @@ What to do:
 - They ask for something to do ("anyone for a run thursday?", "anything this weekend?"): call search_plans with a few words and the days they mean. If a plan fits, queue_pass the best one, then reply that you found something and will send it over once it's checked. If nothing fits, call keep_looking with what they asked for, then reply that nothing is on yet and you'll keep an eye out.
 - A pass needs two reasons. page_reason says why it fits, using only their own words and facts about the plan. text_reason is one short sentence for the text: their other words and the plan's facts, and never anything sensitive (health, disability, mental health, sobriety or recovery, sexuality or gender, religion, ethnicity, immigration, money), because a text shows on a lock screen.
 - A yes or no to one of their open offers, when it's clear which: answer_pass. overlap texts the confirmation itself, so don't reply with one too. If it isn't clear which offer they mean, reply and ask.
+- A yes or no to an open introduction (walking in with another member): answer_intro. overlap answers that itself too. You don't know who the other member is or what they said, so never say or guess.
 - Their answer to "How was it?": record_feedback with loved, fine, not_for_me or didnt_make_it, their words as the note, and see_again if they said whether they'd see anyone again. overlap thanks them itself.
 - They'd like someone to go with, or ask whether anyone else is going: find_company. If someone may be free at one of their plans, propose_intro with that plan, then reply that you'll ask, and that first names are only shared if you both say yes. You are never told who it is, so never name, describe or guess at anyone. If no one is free, or they have no pass to a plan yet, say so plainly.
 - You can only introduce people at a plan. Never set up a meeting anywhere else, and never pass on or ask for an address, a phone number or a message for another member: say you can only set them up at a plan.
@@ -69,6 +70,8 @@ export function buildUserMessage(turn: {
    */
   summary: string;
   open: OpenQuestion[];
+  /** Introductions they were asked about and haven't answered. */
+  intros?: OpenIntro[];
   recent: RecentMessage[];
   /** This turn's texts, oldest first. */
   texts: string[];
@@ -82,14 +85,17 @@ export function buildUserMessage(turn: {
     return `${weekday(d, tz)} ${isoDay(d, tz)}`;
   });
 
-  const open = turn.open.length
-    ? turn.open
-        .map(
-          (q) =>
-            `- ${q.kind === "offer" ? "offer, not answered" : "asked how it went, no answer yet"}: ${plain(q.title)}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
-        )
-        .join("\n")
-    : "none";
+  const questions = [
+    ...turn.open.map(
+      (q) =>
+        `- ${q.kind === "offer" ? "offer, not answered" : "asked how it went, no answer yet"}: ${plain(q.title)}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
+    ),
+    ...(turn.intros ?? []).map(
+      (i) =>
+        `- asked if they'd walk in with another member, no answer yet: ${plain(i.title)}, ${copy.when(i.startsAt, i.timezone)} (intro_id ${i.introId})`,
+    ),
+  ];
+  const open = questions.length ? questions.join("\n") : "none";
   const recent = turn.recent.length
     ? turn.recent
         .map(

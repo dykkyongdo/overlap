@@ -1,7 +1,8 @@
 import { copy, fromLocal, TASK_QUEUE } from "@overlap/shared";
 import { describe, expect, test } from "vitest";
-import type { CompanyPlan, OpenQuestion, PassFacts, PlanResult } from "./db.ts";
+import type { CompanyPlan, OpenIntro, OpenQuestion, PassFacts, PlanResult } from "./db.ts";
 import {
+  answerIntroTool,
   answerPass,
   findCompany,
   HANDLERS,
@@ -43,6 +44,7 @@ function turn(
     signalled?: boolean;
     company?: CompanyPlan[];
     introSaved?: boolean;
+    intros?: OpenIntro[];
   } = {},
 ) {
   const calls = {
@@ -85,6 +87,10 @@ function turn(
         calls.requests.push(r);
         openRequest ??= r.id;
         return { id: openRequest, text: "a run", ours: openRequest === r.id };
+      },
+      openIntros: async () => opts.intros ?? [],
+      saveIntroAnswer: async (id, side, yes) => {
+        calls.db.push(`saveIntroAnswer:${id}:${side}:${yes}`);
       },
       companyPlans: async () => opts.company ?? [],
       insertIntro: async (i) => {
@@ -402,6 +408,27 @@ describe("record_feedback, answer_pass and stop_texts", () => {
     expect(await answerPass({ pass_id: "p2", yes: false }, late.ctx)).toMatchObject({
       answered: false,
     });
+  });
+
+  test("answer_intro: only an open introduction, the workflow first, one fixed line for a yes", async () => {
+    const intro: OpenIntro = { introId: "i1", side: "asker", ...plan };
+    const { ctx, calls } = turn({ intros: [intro] });
+    await expect(answerIntroTool({ intro_id: "i2", yes: true }, ctx)).rejects.toThrow(ToolRefusal);
+    expect(await answerIntroTool({ intro_id: "i1", yes: true }, ctx)).toMatchObject({
+      answered: true,
+    });
+    expect(calls.signals).toEqual([["intro-i1", "introAnswer", ["asker", true]]]);
+    expect(calls.replies).toEqual([
+      { personId: "person-1", body: copy.introYes(), kind: "reply", key: "intro:i1:asker:yes" },
+    ]);
+    expect(calls.db).toEqual(["saveReply:intro:i1:asker:yes", "saveIntroAnswer:i1:asker:true"]);
+    expect(ctx.turn.replies).toBe(1);
+
+    const late = turn({ intros: [intro], signalled: false });
+    expect(await answerIntroTool({ intro_id: "i1", yes: false }, late.ctx)).toMatchObject({
+      answered: false,
+    });
+    expect(late.calls.db).toEqual([]);
   });
 
   test("stop_texts says goodbye first, then stops them as STOP does, in order", async () => {

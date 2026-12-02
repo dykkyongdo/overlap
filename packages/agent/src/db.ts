@@ -4,6 +4,9 @@
 import {
   type canSendPass,
   copy,
+  type IntroducedTo,
+  type IntroSide,
+  type IntroStatus,
   MAX_PASSES_PER_WEEK,
   OPEN_PASS_STATUSES,
   type PassStatus,
@@ -21,6 +24,15 @@ export interface OpenQuestion {
   /** `offer`: sent, not answered. `follow_up`: "How was it?" sent, no feedback yet. */
   kind: "offer" | "follow_up";
   /** The plan it's about, so the model can tell which one a reply means. */
+  title: string;
+  startsAt: Date;
+  timezone: string;
+}
+
+/** An introduction they were asked about and haven't answered (design 0004, section 8). */
+export interface OpenIntro {
+  introId: string;
+  side: IntroSide;
   title: string;
   startsAt: Date;
   timezone: string;
@@ -118,6 +130,16 @@ export interface Inbox {
     personId: string | null;
     firstName: string | null;
     aboutPersonId: string | null;
+  }[];
+  /** Introductions the agent proposed, waiting for a person to approve (rule 2). */
+  intros: {
+    id: string;
+    askerName: string;
+    otherName: string;
+    title: string;
+    startsAt: Date;
+    timezone: string;
+    createdAt: Date;
   }[];
   held: {
     id: string;
@@ -218,6 +240,45 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         where id = ${passId} and status = ${status}`;
     },
 
+    /** `approved` once a person has said yes and the workflow hasn't sent the offers yet. */
+    async introStatus(introId: string): Promise<IntroStatus | "approved" | undefined> {
+      const [row] = await sql<{ status: IntroStatus | "approved" }[]>`
+        select case when status = 'suggested' and approved_at is not null then 'approved'
+                    else status end as status
+        from intros where id = ${introId}`;
+      return row?.status;
+    },
+
+    /**
+     * The owner's decision on an introduction, recorded before the workflow hears it, as
+     * claimPass does: only from `suggested` and undecided, so of two quick calls one wins.
+     * An approval is a time, not a status: the workflow sets `offered` when the texts go.
+     */
+    async claimIntro(introId: string, action: "approve" | "reject"): Promise<boolean> {
+      const rows =
+        action === "approve"
+          ? await sql`
+              update intros set approved_at = now(), updated_at = now()
+              where id = ${introId} and status = 'suggested' and approved_at is null returning id`
+          : await sql`
+              update intros set status = 'rejected', updated_at = now()
+              where id = ${introId} and status = 'suggested' and approved_at is null returning id`;
+      return rows.length > 0;
+    },
+
+    /** Undoes claimIntro when the signal didn't reach the workflow. */
+    async unclaimIntro(introId: string, action: "approve" | "reject"): Promise<void> {
+      if (action === "approve") {
+        await sql`
+          update intros set approved_at = null, updated_at = now()
+          where id = ${introId} and status = 'suggested'`;
+      } else {
+        await sql`
+          update intros set status = 'suggested', updated_at = now()
+          where id = ${introId} and status = 'rejected'`;
+      }
+    },
+
     async personStatus(personId: string): Promise<PersonStatus | undefined> {
       const [row] = await sql<{ status: PersonStatus }[]>`
         select status from people where id = ${personId}`;
@@ -237,6 +298,54 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
                         and m.created_at > now() - ${FEEDBACK_WINDOW}::interval)
         ) q join plans pl on pl.id = q.plan_id
         order by pl.starts_at`;
+    },
+
+    /** The introductions this member was asked about and hasn't answered, soonest plan first. */
+    async openIntros(personId: string): Promise<OpenIntro[]> {
+      return sql<OpenIntro[]>`
+        select i.id as "introId",
+               case when i.asker_id = ${personId} then 'asker' else 'other' end as side,
+               pl.title, pl.starts_at as "startsAt", pl.timezone
+        from intros i join plans pl on pl.id = i.plan_id
+        where i.status = 'offered'
+          and ((i.asker_id = ${personId} and i.asker_yes is null)
+            or (i.other_id = ${personId} and i.other_yes is null))
+        order by pl.starts_at, i.id`;
+    },
+
+    /**
+     * Their answer, kept once the workflow has it, so the question is no longer open for them.
+     * The workflow decides on what it was signalled and writes both answers again at the end.
+     */
+    async saveIntroAnswer(introId: string, side: IntroSide, yes: boolean): Promise<void> {
+      await sql`
+        update intros set
+          asker_yes = case when ${side} = 'asker' then coalesce(asker_yes, ${yes}) else asker_yes end,
+          other_yes = case when ${side} = 'other' then coalesce(other_yes, ${yes}) else other_yes end
+        where id = ${introId} and status = 'offered'`;
+    },
+
+    /**
+     * Who overlap introduced this report's member to in the 30 days before they opened it,
+     * newest first: the people the "who" question can offer by first name (design 0004,
+     * section 5). Fixed by the report's own time, so the numbers mean the same people when
+     * the answer arrives. ponytail: the newest three, to keep the question to one text.
+     * ponytail: `updated_at` stands in for "introduced at", which holds only while nothing
+     * writes an `introduced` row again; the first such write needs an `introduced_at` column.
+     */
+    async introducedTo(reportId: string): Promise<IntroducedTo[]> {
+      return sql<IntroducedTo[]>`
+        select o.id as "personId", pl.id as "planId", o.first_name as "firstName",
+               pl.venue, pl.starts_at as "startsAt", pl.timezone
+        from reports r
+        join intros i on i.status = 'introduced' and r.person_id in (i.asker_id, i.other_id)
+          and i.updated_at between r.created_at - interval '30 days' and r.created_at
+        join people o
+          on o.id = case when i.asker_id = r.person_id then i.other_id else i.asker_id end
+        join plans pl on pl.id = i.plan_id
+        where r.id = ${reportId}
+        order by i.updated_at desc, i.id
+        limit 3`;
     },
 
     /** Passes and requests whose workflows may still be running. */
@@ -614,7 +723,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     // The owner's inbox (admin.ts; design 0004, section 6).
 
-    /** Everything waiting for a person: open reports ("felt unsafe" first), held replies, suggested passes. */
+    /** Everything waiting for a person: open reports ("felt unsafe" first), introductions, held replies, suggested passes. */
     async inbox(): Promise<Inbox> {
       const reports = await sql<Inbox["reports"]>`
         select r.id, r.kind, r.step, r.created_at as "createdAt", r.person_id as "personId",
@@ -622,6 +731,13 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from reports r left join people pe on pe.id = r.person_id
         where r.handled_at is null
         order by (r.kind = 'felt_unsafe') desc, r.created_at desc`;
+      const intros = await sql<Inbox["intros"]>`
+        select i.id, a.first_name as "askerName", o.first_name as "otherName", pl.title,
+               pl.starts_at as "startsAt", pl.timezone, i.created_at as "createdAt"
+        from intros i join people a on a.id = i.asker_id join people o on o.id = i.other_id
+          join plans pl on pl.id = i.plan_id
+        where i.status = 'suggested' and i.approved_at is null
+        order by i.created_at desc`;
       const held = await sql<Inbox["held"]>`
         select m.id, m.person_id as "personId", pe.first_name as "firstName", m.body,
                m.created_at as "createdAt",
@@ -643,7 +759,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from passes p join people pe on pe.id = p.person_id join plans pl on pl.id = p.plan_id
         where p.status = 'suggested'
         order by p.created_at desc`;
-      return { reports, held, passes };
+      return { reports, intros, held, passes };
     },
 
     /**

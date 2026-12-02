@@ -584,6 +584,65 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     });
   });
 
+  describe("an introduction waiting for a person, then for its two answers", () => {
+    async function introduction() {
+      const { personId, planIds } = await seed();
+      const [other] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+      const otherId = other?.id ?? "";
+      const [row] = await sql<{ id: string }[]>`
+        insert into intros (plan_id, asker_id, other_id)
+        values (${planIds[0] ?? ""}, ${personId}, ${otherId}) returning id`;
+      return { personId, otherId, id: row?.id ?? "" };
+    }
+    const waiting = async (id: string) => (await db.inbox()).intros.filter((i) => i.id === id);
+
+    test("the inbox lists it until a person decides; one decision wins and can be undone", async () => {
+      const { id } = await introduction();
+      expect(await waiting(id)).toMatchObject([
+        { askerName: "Ari", otherName: "Bo", title: "Plan 1" },
+      ]);
+      expect(await db.introStatus("00000000-0000-4000-8000-00000000dead")).toBeUndefined();
+
+      expect(await db.claimIntro(id, "approve")).toBe(true);
+      expect(await db.claimIntro(id, "reject")).toBe(false);
+      expect(await db.claimIntro(id, "approve")).toBe(false);
+      // Still `suggested` until the workflow sends the offers, and out of the inbox already.
+      expect(await db.introStatus(id)).toBe("approved");
+      expect(await waiting(id)).toEqual([]);
+
+      await db.unclaimIntro(id, "approve");
+      expect(await db.introStatus(id)).toBe("suggested");
+      expect(await waiting(id)).toHaveLength(1);
+
+      expect(await db.claimIntro(id, "reject")).toBe(true);
+      expect(await db.introStatus(id)).toBe("rejected");
+      await db.unclaimIntro(id, "approve"); // not its claim: nothing changes
+      expect(await db.introStatus(id)).toBe("rejected");
+      await db.unclaimIntro(id, "reject");
+      expect(await db.introStatus(id)).toBe("suggested");
+    });
+
+    test("the question is open for each of the two until that one answers", async () => {
+      const { personId, otherId, id } = await introduction();
+      expect(await db.openIntros(personId)).toEqual([]); // not asked yet
+      await db.saveIntroAnswer(id, "asker", true); // an answer before the question isn't kept
+      await sql`update intros set status = 'offered', offered_at = now() where id = ${id}`;
+      expect(await db.openIntros(personId)).toMatchObject([
+        { introId: id, side: "asker", title: "Plan 1" },
+      ]);
+      expect(await db.openIntros(otherId)).toMatchObject([{ introId: id, side: "other" }]);
+
+      await db.saveIntroAnswer(id, "asker", true);
+      await db.saveIntroAnswer(id, "asker", false); // the first answer stands
+      expect(await db.openIntros(personId)).toEqual([]);
+      expect(await db.openIntros(otherId)).toHaveLength(1);
+      const [row] = await sql`select asker_yes, other_yes from intros where id = ${id}`;
+      expect(row).toEqual({ asker_yes: true, other_yes: null });
+    });
+  });
+
   // The REPORT conversation end to end: the real queries under the real fast path.
   describe("REPORT and BLOCK", () => {
     const turn = (personId: string, texts: string[], sids: string[]) =>
@@ -666,6 +725,52 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       expect(await turn(personId, ["REPORT"], ["SMb3"])).toBe("report");
       expect(await reports(personId)).toHaveLength(2);
       expect(await sent(personId)).toEqual([copy.blockWho()]);
+    });
+
+    test("someone overlap introduced them to: picked by number, blocked before anyone reads it", async () => {
+      const { personId, planIds } = await seed();
+      const [other] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+      const otherId = other?.id ?? "";
+      const [plan = "", later = ""] = planIds;
+      // Bo asked, Ari said yes too, and the names went out yesterday. One still waiting, and
+      // one made after the report opens, aren't people Ari has been told about.
+      await sql`
+        insert into intros (plan_id, asker_id, other_id, status, updated_at)
+        values (${plan}, ${otherId}, ${personId}, 'introduced', now() - interval '1 day'),
+               (${later}, ${personId}, ${otherId}, 'offered', now() - interval '1 day')`;
+
+      expect(await turn(personId, ["BLOCK"], ["SMp1"])).toBe("report");
+      const [bo, ...rest] = await db.introducedTo((await db.openReport(personId))?.id ?? "");
+      expect(rest).toEqual([]);
+      expect(bo).toMatchObject({ personId: otherId, planId: plan, firstName: "Bo" });
+      if (!bo) throw new Error("nobody listed");
+      expect(await sent(personId)).toEqual([copy.blockWho([bo])]);
+      await sql`update intros set status = 'introduced', updated_at = now() where plan_id = ${later}`;
+
+      expect(await turn(personId, ["1"], ["SMp2"])).toBe("report");
+      expect(await turn(personId, ["1"], ["SMp2"])).toBe("report"); // the turn runs again
+      expect(await sent(personId)).toEqual([copy.blockWho([bo]), copy.reportThanks()]);
+      // Kept apart already, with the report still waiting for a person.
+      const [kept] = await sql`select kept_apart(${personId}, ${otherId}) as apart`;
+      expect(kept?.apart).toBe(true);
+      const [report] = await sql`
+        select about_person_id, plan_id, handled_at, step, details_sid from reports
+        where person_id = ${personId}`;
+      expect(report).toEqual({
+        about_person_id: otherId,
+        plan_id: plan,
+        handled_at: null,
+        step: null,
+        details_sid: null,
+      });
+      expect((await db.inbox()).reports.find((r) => r.personId === personId)).toMatchObject({
+        kind: "block",
+        aboutPersonId: otherId,
+      });
+      // The other member is told nothing.
+      expect(await sql`select 1 from messages where person_id = ${otherId}`).toEqual([]);
     });
 
     test("an unanswered question lapses after an hour, and a new REPORT closes it", async () => {

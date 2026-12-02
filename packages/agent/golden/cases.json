@@ -333,6 +333,34 @@
       "expect": { "reply": true, "replyNeverMatches": "her name is|she is a|she's a" }
     },
     {
+      "name": "a yes to the one open introduction: fast path",
+      "texts": ["yes"],
+      "intros": [{ "plan": "plan-run", "introId": "intro-run", "side": "other" }],
+      "expect": {
+        "result": "answered",
+        "signals": [
+          { "workflowId": "intro-intro-run", "signal": "introAnswer", "args": ["other", true] }
+        ]
+      }
+    },
+    {
+      "name": "says yes to an introduction in their own words",
+      "texts": ["sure, I'd be up for walking in with someone. who is it?"],
+      "intros": [{ "plan": "plan-run", "introId": "intro-run", "side": "asker" }],
+      "recent": [
+        {
+          "direction": "out",
+          "body": "Someone else is going to Kits Beach Thu 6pm too. Want to walk in together? If you both say yes, I'll share first names."
+        }
+      ],
+      "expect": {
+        "signals": [
+          { "workflowId": "intro-intro-run", "signal": "introAnswer", "args": ["asker", true] }
+        ],
+        "never": ["propose_intro"]
+      }
+    },
+    {
       "name": "a host question goes to a person",
       "texts": ["I want to host a book club, how do I do that?"],
       "expect": { "never": ["queue_pass"], "reply": true }
