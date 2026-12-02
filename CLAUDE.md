@@ -2,7 +2,7 @@
 
 overlap is a texting agent that finds people plans and groups in their city that fit them. A member signs up once and says what they're into in their own words. When a plan genuinely fits, they get a text with a pass that says why, they reply IN or tap I'm in, and newcomers can walk in with someone else who's new. The day after, it asks how it went.
 
-Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
+Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) and slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) run in production and text only the owner's numbers. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 
@@ -64,7 +64,7 @@ pnpm --filter @overlap/agent exec wrangler dev  # the agent Worker and its Durab
 pnpm --filter @overlap/web preview  # the web Worker (Next.js through OpenNext) on :8788, built as in production; its AGENT binding connects to the agent's `wrangler dev`, so start that first. The login is ADMIN_TOKEN in packages/web/.dev.vars, the same as the agent's; log in with Chrome or Firefox, as Safari may drop its Secure cookie on http://localhost. Sign-up is at /signup; it needs TURNSTILE_SECRET (Cloudflare's test secret, in the runbook) in packages/agent/.dev.vars
 pnpm --filter @overlap/agent fake-inbound "yep" --from +16045550100  # plays Twilio: one signed inbound text to wrangler dev (steps in design 0001, section 6)
 pnpm --filter @overlap/agent dev:story  # wrangler dev for pnpm story: its Temporal calls go to the script on :7244
-pnpm story           # Sam's story end to end (design 0001, M5): four days on Temporal's time-skipping test server, real Worker, Claude and Postgres; two Claude turns, a few cents. Needs Postgres, ADMIN_TOKEN in packages/agent/.dev.vars and `dev:story` running in another terminal; no Temporal dev server or pnpm worker
+pnpm story           # Sam's story end to end (design 0001, M5) and the two-member story (design 0004, section 1: an introduction, then a REPORT that separates them): four days on Temporal's time-skipping test server, real Worker, Claude and Postgres; three Claude turns, a few cents. Needs Postgres, ADMIN_TOKEN in packages/agent/.dev.vars and `dev:story` running in another terminal; no Temporal dev server or pnpm worker
 pnpm --filter @overlap/agent golden  # the golden set (decision 0026) against the real Claude, about US$1 a run; --only <name>, --list (no Claude). Before changing the prompt, the tools or the effort level
 ```
 

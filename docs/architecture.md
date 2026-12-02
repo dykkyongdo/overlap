@@ -1,10 +1,10 @@
 # Architecture
 
-What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-11-30.
+What overlap is and how it's built, at a glance. Each part links to the decision behind it; **if this page and a decision disagree, the decision wins.** Updated 2026-12-02.
 
 overlap is a texting agent. You sign up once and say what you're into in your own words, and it finds people, plans and groups in your city that fit you. When something really fits, you get a text with a pass that says why. You reply IN or tap I'm in, and if you're new you can walk in with someone else who's new. The day after, it asks how it went, and every answer shapes the next match.
 
-**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)); the MVP has no production database, and there are no users. Everything below is the target for v1. Of the target, the shared rules, the first migration, the pass and request workflows, the Twilio webhook and the member agent (its fast path for obvious replies, Claude's tool loop with the server's checks, the golden set and the cost cap) and the owner's approval endpoint are built, and the whole story of a pass runs in production ([design 0001](design/0001-ask-get-a-pass-go.md), M0 to M6): the agent Worker on Cloudflare, the workflows on Temporal Cloud with one worker on Fargate, and Postgres on RDS, deployed by `deploy.yml` and `workers-deploy.yml` since 2026-11-26. It texts only the owner's phone, from a local number on a Twilio trial account; the web Worker (`packages/web`, [design 0004](design/0004-safety.md)) is deployed by `deploy.yml` but shows only a check page; there is no sign-up and no member yet.
+**Status.** An MVP is built and deployed as one Next.js app on Vercel ([design 0000](design/0000-mvp.md)); the MVP has no production database, and there are no users. Everything below is the target for v1. Of the target, the shared rules, the first migration, the pass and request workflows, the Twilio webhook and the member agent (its fast path for obvious replies, Claude's tool loop with the server's checks, the golden set and the cost cap) and the owner's approval endpoint are built, and the whole story of a pass runs in production ([design 0001](design/0001-ask-get-a-pass-go.md), M0 to M6): the agent Worker on Cloudflare, the workflows on Temporal Cloud with one worker on Fargate, and Postgres on RDS, deployed by `deploy.yml` and `workers-deploy.yml` since 2026-11-26. Safety before the first member is built on top of it ([design 0004](design/0004-safety.md)): REPORT and BLOCK by text, blocks checked in SQL, an alert to the owner's phone for "felt unsafe", the web Worker (`packages/web`) with the owner's inbox, sign-up with the 18+ and consent boxes and the number confirmed by YES, and introductions that a person approves and both members say yes to. It texts only the owner's numbers (`SEND_ONLY_TO`), from a local number on a Twilio trial account; there is no member yet.
 
 ## 1. Purpose
 
@@ -74,7 +74,7 @@ flowchart LR
   twilio["Twilio"]
   subgraph cf["Cloudflare"]
     web["Workers: Next.js via OpenNext<br/>pages, admin, API"]
-    hook["Twilio webhook"]
+    hook["Agent Worker<br/>Twilio webhook, admin routes"]
     mdo["Member Durable Object<br/>one per person: agent,<br/>ordered texts, SQLite"]
     hyper["Hyperdrive"]
   end
@@ -88,7 +88,8 @@ flowchart LR
   member <--> twilio
   twilio --> hook --> mdo
   mdo --> claude
-  web --> hyper --> rds
+  web -->|service binding| hook
+  hook --> hyper --> rds
   mdo --> hyper
   mdo -->|start / signal workflows| temporal
   temporal <--> workers
@@ -100,8 +101,8 @@ flowchart LR
 
 | Part | Runs on | Does | Decision |
 | --- | --- | --- | --- |
-| Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
-| Twilio webhook | Cloudflare Worker | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Web app | Cloudflare Workers (Next.js via OpenNext) | Sign-up, pass pages, hosting form, admin. It holds no database connection: it calls the agent Worker's admin routes over a service binding ([design 0004](design/0004-safety.md), section 6) | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
+| Twilio webhook | Cloudflare Worker (the agent Worker) | Checks the signature, hands the text to the member's Durable Object, answers Twilio at once. The same Worker serves the admin routes the web app calls, behind a bearer token | [0008](decisions/0008-platform-cloudflare-and-temporal.md) |
 | Member agent | A Durable Object per person | Takes that person's texts in order through an inbox, one turn at a time, keeps the agent's own state in its own SQLite (its texts are in Postgres, [0033](decisions/0033-texts-live-in-postgres.md)), runs Claude with tools, and starts or signals workflows | [0007](decisions/0007-agent-claude-with-tools.md), [0008](decisions/0008-platform-cloudflare-and-temporal.md), [0033](decisions/0033-texts-live-in-postgres.md) |
 | Workflows | Temporal Cloud, with one worker task on ECS Fargate (`us-west-2`, [0034](decisions/0034-aws-region-us-west-2.md)): an ARM64 image (`packages/workers/Dockerfile`) that connects with an API key over TLS and also runs the migrations as a one-off task ([0017](decisions/0017-migrations-dbmate.md)); Worker Versioning with Auto-Upgrade, so a deploy promotes the new build and waiting workflows move to it | Everything that waits: a pass's life (send, wait for an answer, remind the day before, ask the day after), introductions, scheduled matching, clean-up | [0009](decisions/0009-temporal-cloud-and-fargate.md) |
 | Shared database | RDS Postgres (`us-west-2`) in a private subnet, reached from Cloudflare through Hyperdrive over Workers VPC: a Cloudflare Tunnel, with `cloudflared` as a second Fargate task | People index, plans, groups, passes, intros, blocks, reports, metrics | [0010](decisions/0010-storage-hybrid.md) |

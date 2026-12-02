@@ -1,8 +1,8 @@
 # 0004 design: safe before the first member
 
-- **Status:** Being built. S0 to S4.4 are built (section 9); S4.5 and S5 remain.
+- **Status:** Built, S0 to S5 (section 9). What remains is the owner's: the done-when run with two phones (`infra/deploy-runbook.md`), then the `v0.2.0` tag.
 - **Date:** 2026-11-29
-- **Builds on:** Accepted decisions [0018](../decisions/0018-safety-before-launch.md) (18+, REPORT and BLOCK, public first meetings), [0024](../decisions/0024-introductions-both-say-yes.md) (both say yes, a report also blocks, categories, a person decides any penalty), [0020](../decisions/0020-reply-handling.md) (held replies and every report wait for a person), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (the instant "felt unsafe" reply), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits held by the server), [0023](../decisions/0023-texting-in-canada.md) (consent recorded at sign-up), [0016](../decisions/0016-packages-split.md) (`packages/web`), [0013](../decisions/0013-ci-cd-workflows.md), [0015](../decisions/0015-environments.md) and [0017](../decisions/0017-migrations-dbmate.md). The sign-up page follows [design 0003](0003-member-journey.md), round 2, whose look rests on [0027](../decisions/0027-visual-direction.md), **still Proposed** (section 9).
+- **Builds on:** Accepted decisions [0018](../decisions/0018-safety-before-launch.md) (18+, REPORT and BLOCK, public first meetings), [0024](../decisions/0024-introductions-both-say-yes.md) (both say yes, a report also blocks, categories, a person decides any penalty), [0020](../decisions/0020-reply-handling.md) (held replies and every report wait for a person), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (the instant "felt unsafe" reply), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits held by the server), [0023](../decisions/0023-texting-in-canada.md) (consent recorded at sign-up), [0016](../decisions/0016-packages-split.md) (`packages/web`), [0013](../decisions/0013-ci-cd-workflows.md), [0015](../decisions/0015-environments.md) and [0017](../decisions/0017-migrations-dbmate.md). The sign-up page follows [design 0003](0003-member-journey.md), round 2, whose look rests on [0027](../decisions/0027-visual-direction.md), accepted on 2026-11-30 (section 9).
 - **Follows:** [design 0001](0001-ask-get-a-pass-go.md), shipped as v0.1.0. The order is the owner's, from 2026-11-11: slice 1, safety, then [design 0002](0002-find-coordinate-book.md).
 - **Who builds it:** as in design 0001. One iteration is one pull request; the owner runs git, applies Terraform, sets secrets and runs anything that spends Claude money.
 - **Labels:** **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
@@ -152,7 +152,19 @@ One iteration is one pull request. From S1 on, every merge that isn't docs-only 
 | overlap's mailing address ([0023](../decisions/0023-texting-in-canada.md)) | S3 ships |
 | A second phone number for the run, added to `SEND_ONLY_TO` | S3's done when |
 
-**Ships as v0.2.0** once S1 to S5 work end to end.
+**Settled while building.** Each is written where it applies above; together, what changed from the plan:
+
+- **S1:** an open question lapses after an hour, so a text sent the next day goes to the agent (section 11). A retried turn applies no text twice (`reports.last_sid`).
+- **S2:** the web Worker reaches the agent only over a service binding, with the same admin token as its one secret; the inbox's buttons are Server Actions (section 11).
+- **S3:** four questions, not five; the confirmation text goes at any hour; signing up again while pending keeps the latest answers (section 7).
+- **S4.1:** the asker needs a pass to the plan too, and the two passes stay in `passes` (sections 4 and 8).
+- **S4.3:** `propose_intro` takes only a plan and the server picks who, so the model never learns a member's name; `find_company` says whether, never who (section 8).
+- **S4.4:** an approval is a time (`intros.approved_at`), not a status (section 6). A yes gets one fixed line at once (section 8). The "who" question lists at most three members overlap introduced them to in the last 30 days, by first name with the plan's place and time; a number from it blocks at once, and anything else is their own description for a person to read (section 5).
+- **S4.5:** `pnpm story` seeds the second member with her pass; her sign-up and her own ask aren't played. No table holds a home address, so "no text carries an address" is held by the shape of `propose_intro`; the story checks instead that a first name appears only in the two "introduced" texts.
+
+**Still needed before the first real member,** and not part of this slice: a hand-written text from the owner, a `removed` status, member deletion ([0021](../decisions/0021-member-deletion.md)), overlap's mailing address, and the lawyer's reads (section 11). The runbook's "After a report" lists them.
+
+**Ships as v0.2.0** once S1 to S5 work end to end: the owner's run in `infra/deploy-runbook.md`, "The done-when run (design 0004, S5)".
 
 ## 10. Decided (2026-11-29)
 
