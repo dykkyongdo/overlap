@@ -1,9 +1,10 @@
-// Plays Sam's story (design 0001, section 1) end to end, locally: four days in about a minute.
+// Plays Sam's story (design 0001, section 1) and the two-member story (design 0004, section 1)
+// end to end, locally: four days in about a minute.
 //
 //   Terminal 1:  pnpm --filter @overlap/agent dev:story   # wrangler dev, Temporal calls to :7244
 //   Terminal 2:  pnpm story
 //
-// Real: the agent Worker and its Durable Object, Claude (two turns, a few cents), Postgres, the
+// Real: the agent Worker and its Durable Objects, Claude (three turns, a few cents), Postgres, the
 // workflows and their activities. Not real: Temporal. The workflows run on Temporal's
 // time-skipping test server, so the reminder and the day-after question come in seconds, and
 // this script answers the agent's three HTTP calls (start, signal, cancel) on its behalf.
@@ -17,6 +18,10 @@
 // Every step is checked in Postgres; the first miss stops the run with exit 1. What it leaves in
 // Postgres stays for a look, and the next run deletes it first.
 //
+// The second member, Priya, is seeded already holding a pass to the same plan and wanting
+// company. ponytail: her sign-up and her own ask aren't played; they'd be a browser and a fourth
+// Claude turn, and the sign-up page has its own tests.
+//
 // It drives the agent from outside, as Twilio and the owner would: it runs the agent's
 // fake-inbound script and reads ADMIN_TOKEN from packages/agent/.dev.vars, by path, and imports
 // nothing from packages/agent. A local dev script only; nothing in production runs it.
@@ -27,6 +32,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import {
   followUpTime,
+  introWorkflowId,
   localDayAt,
   nextTextingTime,
   passWorkflowId,
@@ -42,6 +48,8 @@ const TZ = "America/Vancouver";
 const PHONE = "+16045550100";
 const PERSON = "00000000-0000-4000-8000-00000000500a";
 const PLAN = "00000000-0000-4000-8000-00000000500b";
+const PRIYA_PHONE = "+16045550101";
+const PRIYA = "00000000-0000-4000-8000-00000000500c";
 const TEMPORAL_PORT = 7244; // dev:story points the agent here
 const AGENT = "http://localhost:8787";
 const AGENT_DIR = new URL("../../agent/", import.meta.url);
@@ -93,13 +101,15 @@ async function skipTo(at: Date) {
   if (at.getTime() > now) await env.sleep(at.getTime() - now + 1_000);
 }
 
-/** One text from Sam, signed as Twilio signs it, through the existing fake-inbound script. */
-function sam(body: string) {
+/** One text from a member, signed as Twilio signs it, through the existing fake-inbound script. */
+function textFrom(phone: string, body: string) {
   const script = fileURLToPath(new URL("scripts/fake-inbound.ts", AGENT_DIR));
-  execFileSync(process.execPath, [script, "--from", PHONE, "--", body], {
+  execFileSync(process.execPath, [script, "--from", phone, "--", body], {
     stdio: ["ignore", "ignore", "inherit"],
   });
 }
+const sam = (body: string) => textFrom(PHONE, body);
+const priya = (body: string) => textFrom(PRIYA_PHONE, body);
 
 /** The owner's token: the environment, else packages/agent/.dev.vars. Never printed. */
 function adminToken(): string {
@@ -112,13 +122,39 @@ function adminToken(): string {
   throw new Error("no ADMIN_TOKEN in packages/agent/.dev.vars or the environment");
 }
 
-/** A saved text of this kind to Sam, once it exists. */
-const saved = (kind: string) => async () => {
-  const [row] = await sql<{ body: string }[]>`
-    select body from messages where phone = ${PHONE} and direction = 'out' and kind = ${kind}
+/** A saved text of this kind to a member (Sam, unless told), once it exists. */
+const saved =
+  (kind: string, phone = PHONE) =>
+  async () => {
+    const [row] = await sql<{ body: string }[]>`
+    select body from messages where phone = ${phone} and direction = 'out' and kind = ${kind}
     order by created_at desc, id desc limit 1`;
-  return row?.body;
+    return row?.body;
+  };
+
+/** Every text overlap has sent this member, oldest first. */
+const sentTo = (phone: string) => sql<{ kind: string; body: string }[]>`
+  select kind, body from messages where phone = ${phone} and direction = 'out'
+  order by created_at, id`;
+
+/** The newest text to a member, once there are more than `after` of them. */
+const nextTo = (phone: string, after: number) => async () => {
+  const rows = await sentTo(phone);
+  return rows.length > after ? rows.at(-1)?.body : undefined;
 };
+
+/** Rule 1: the other member's first name is in the "introduced" text and in no other. */
+async function namesOnlyWhenIntroduced() {
+  for (const [phone, other] of [
+    [PHONE, "Priya"],
+    [PRIYA_PHONE, "Sam"],
+  ] as const) {
+    const leak = (await sentTo(phone)).find(
+      (m) => m.kind !== "intro_introduced" && m.body.includes(other),
+    );
+    if (leak) throw new Error(`a ${leak.kind} text to ${phone} names ${other}`);
+  }
+}
 
 interface PassRow {
   id: string;
@@ -135,8 +171,11 @@ const passRow = async () => {
 };
 
 async function seed() {
-  await sql`delete from messages where phone = ${PHONE}`;
-  await sql`delete from people where phone = ${PHONE} or id = ${PERSON}`; // passes cascade
+  await sql`delete from messages where phone in (${PHONE}, ${PRIYA_PHONE})`;
+  // Reports outlive their member (decision 0021), so the last run's go by hand.
+  await sql`delete from reports where person_id in (${PERSON}, ${PRIYA})`;
+  // Passes, introductions and blocks cascade.
+  await sql`delete from people where phone in (${PHONE}, ${PRIYA_PHONE}) or id in (${PERSON}, ${PRIYA})`;
   await sql`delete from plans where id = ${PLAN}`;
   const startsAt = localDayAt(new Date(), TZ, 3, 18);
   await sql`
@@ -148,6 +187,14 @@ async function seed() {
     values (${PLAN}, '5k run + coffee', 'An easy social 5k along the seawall, then coffee.',
             ${["running", "social"]}, 'Vancouver', ${TZ}, 'Kits Beach', 'the Kits pool steps',
             ${startsAt})`;
+  // Priya already said yes to the same plan, and asked at sign-up for someone to go with.
+  await sql`
+    insert into people (id, phone, first_name, city, timezone, about, wants_company)
+    values (${PRIYA}, ${PRIYA_PHONE}, 'Priya', 'Vancouver', ${TZ},
+            'Runs a few times a week. Would rather not turn up alone.', true)`;
+  await sql`
+    insert into passes (person_id, plan_id, reason, fit, status, asked, sent_at, answered_at)
+    values (${PRIYA}, ${PLAN}, 'You asked about an easy run.', 'good', 'accepted', true, now(), now())`;
   return startsAt;
 }
 
@@ -190,6 +237,8 @@ async function story() {
   );
   await step(`Sam: yes!  ->  ${await until("You're in", saved("youre_in"))}`);
 
+  await introduction();
+
   // 4. The day before: the reminder.
   const reminder = await until("the reminder", async () => {
     const at = reminderTime(startsAt, TZ, new Date(await env.currentTimeMs()));
@@ -217,14 +266,107 @@ async function story() {
   await step(`Feedback: ${heard.feedback}, "${heard.feedbackNote}"`);
   await step(`Thanks: ${await until("the thanks", saved("thanks"))}`);
 
-  // The transcript, as saved.
-  const rows = await sql<{ direction: string; kind: string; body: string }[]>`
-    select direction, kind, body from messages where phone = ${PHONE} order by created_at, id`;
-  console.log("\nIn messages:");
-  for (const r of rows) {
-    console.log(`  ${r.direction === "in" ? "Sam " : "    "} ${r.kind.padEnd(9)} ${r.body}`);
+  await report();
+  await namesOnlyWhenIntroduced();
+
+  // The transcripts, as saved.
+  for (const [name, phone] of [
+    ["Sam", PHONE],
+    ["Priya", PRIYA_PHONE],
+  ] as const) {
+    const rows = await sql<{ direction: string; kind: string; body: string }[]>`
+      select direction, kind, body from messages where phone = ${phone} order by created_at, id`;
+    console.log(`\n${name}'s messages:`);
+    for (const r of rows) {
+      const who = r.direction === "in" ? name.padEnd(5) : "     ";
+      console.log(`  ${who} ${r.kind.padEnd(16)} ${r.body}`);
+    }
   }
-  console.log("\nThe story played out. The Worker's log (terminal 1) has the two turns' cost.");
+  console.log("\nThe story played out. The Worker's log (terminal 1) has the three turns' cost.");
+}
+
+/**
+ * Design 0004, section 1: Sam asks for someone to go with, the owner approves, each is asked
+ * with no name, both say yes, and only then do the first names go out.
+ */
+async function introduction() {
+  // Sam asks; Claude looks for company and proposes the introduction. It never learns who.
+  sam("is anyone else going that I could walk in with?");
+  const intro = await until("an introduction (did Claude call propose_intro?)", async () => {
+    const [row] = await sql<{ id: string; otherId: string; status: string }[]>`
+      select id, other_id, status from intros where asker_id = ${PERSON} and plan_id = ${PLAN}`;
+    return row;
+  });
+  if (intro.otherId !== PRIYA) throw new Error(`the introduction is to ${intro.otherId}`);
+  if (intro.status !== "suggested") throw new Error(`the introduction is ${intro.status}`);
+  const workflowId = introWorkflowId(intro.id);
+  await until("the introduction's workflow", async () => started.has(workflowId) || undefined);
+  const status = async () =>
+    (await sql<{ status: string }[]>`select status from intros where id = ${intro.id}`)[0]?.status;
+  await step(`Sam asked for company; an introduction waits for the owner. Priya has heard nothing`);
+  if ((await sentTo(PRIYA_PHONE)).length) throw new Error("Priya was texted before the approval");
+
+  // The owner approves; each gets their own question, with no name in it.
+  const res = await fetch(`${AGENT}/admin/intros/${intro.id}/approve`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${adminToken()}` },
+  });
+  if (res.status !== 202) throw new Error(`approve answered ${res.status}: ${await res.text()}`);
+  await step("Owner approved the introduction");
+  await until("the introduction to be offered", async () => {
+    await skipTo(nextTextingTime(new Date(await env.currentTimeMs()), TZ));
+    return (await status()) === "offered" ? true : undefined;
+  });
+  await step(`To Sam: ${await until("Sam's question", saved("intro_offer"))}`);
+  await step(`To Priya: ${await until("Priya's question", saved("intro_offer", PRIYA_PHONE))}`);
+  await namesOnlyWhenIntroduced();
+
+  // Both say yes (the fast path, no Claude). The first yes releases nothing.
+  const before = (await sentTo(PHONE)).length;
+  sam("yes");
+  await step(`Sam: yes  ->  ${await until("the reply to Sam's yes", nextTo(PHONE, before))}`);
+  if ((await status()) !== "offered") throw new Error("one yes was enough to end the question");
+  priya("yes");
+  await until("the introduction to be made", async () => {
+    await skipTo(nextTextingTime(new Date(await env.currentTimeMs()), TZ));
+    return (await status()) === "introduced" ? true : undefined;
+  });
+  const toSam = await until("Sam's introduction", saved("intro_introduced"));
+  const toPriya = await until("Priya's introduction", saved("intro_introduced", PRIYA_PHONE));
+  if (!toSam.includes("Priya") || !toPriya.includes("Sam")) {
+    throw new Error("an introduction text is missing the other's first name");
+  }
+  await step(`Priya: yes  ->  to Sam: ${toSam}`);
+  await step(`                to Priya: ${toPriya}`);
+}
+
+/**
+ * Afterwards Priya reports Sam. Picking him from the list keeps the two apart at once, before
+ * anyone reads the report, and Sam is told nothing (decision 0024, rule 2).
+ */
+async function report() {
+  const samHeard = (await sentTo(PHONE)).length;
+  let heard = (await sentTo(PRIYA_PHONE)).length;
+  for (const body of ["REPORT", "1", "1"]) {
+    priya(body);
+    const reply = await until(`the reply to Priya's "${body}"`, nextTo(PRIYA_PHONE, heard));
+    heard = (await sentTo(PRIYA_PHONE)).length;
+    await step(`Priya: ${body}  ->  ${reply}`);
+  }
+  const filed = await until("the report to name Sam", async () => {
+    const [row] = await sql<{ kind: string; handled: boolean; apart: boolean }[]>`
+      select kind, handled_at is not null as handled, kept_apart(${PERSON}, ${PRIYA}) as apart
+      from reports where person_id = ${PRIYA} and about_person_id = ${PERSON}`;
+    return row;
+  });
+  const [block] = await sql`
+    select 1 from blocks where person_a = least(${PERSON}::uuid, ${PRIYA}::uuid)
+      and person_b = greatest(${PERSON}::uuid, ${PRIYA}::uuid)`;
+  if (!block || !filed.apart) throw new Error("the two aren't kept apart");
+  if (filed.handled) throw new Error("the report is already handled");
+  if (filed.kind !== "uncomfortable") throw new Error(`the report is ${filed.kind}`);
+  if ((await sentTo(PHONE)).length !== samHeard) throw new Error("Sam was texted about the report");
+  await step("Sam and Priya are kept apart; the report waits for the owner; Sam heard nothing");
 }
 
 /**
