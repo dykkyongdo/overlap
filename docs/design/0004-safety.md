@@ -72,7 +72,7 @@ One SQL function answers "may this person be offered this plan?" (no one across 
 
 **Who it is about.** Members don't learn each other's names from overlap except through an introduction, so most reports can't name someone the server can look up.
 
-- **Someone overlap introduced them to:** the "who" question lists those first names with the plan ("1 Sam, Thursday's run. 2 someone else"). Choosing one blocks at once, before anyone reviews it (0024, rule 2).
+- **Someone overlap introduced them to:** the "who" question lists those first names with the plan's place and time, never its title ("1 Sam (Kits Beach, Thu 6pm)"). Sending the number blocks at once, before anyone reviews it (0024, rule 2); the report still waits in the inbox, marked as resolved. Anything else is their own description, as before. Built in S4.4: the list is the three newest introductions from the 30 days before the report was opened, so a number means the same person when the answer arrives.
 - **Anyone else:** the owner reads the report, picks the person from that plan's attendees, and the block starts then. This is the amendment to 0024 of 2026-11-29.
 
 **A report protects at once and punishes nothing** (0024, rule 4). The reported person is told nothing and keeps getting passes. The inbox shows the reporter's own count of reports next to the reports against the other person.
@@ -93,12 +93,13 @@ The page is drawn from the agent Worker's admin routes, all behind the bearer to
 
 | Route | What it does |
 | --- | --- |
-| `GET /admin/inbox` | Open reports ("felt unsafe" first), held replies, suggested passes |
+| `GET /admin/inbox` | Open reports ("felt unsafe" first), introductions waiting for approval, held replies, suggested passes |
 | `GET /admin/reports/:id` | The report; the member's texts from a day either side; how many reports they have made; the plans they said yes to in the last 30 days, each with who else said yes and the reports already about each of them |
 | `POST /admin/reports/:id/resolve` | Body `{ aboutPersonId, planId? }`: records who it was about and the block between the two. Safe to repeat with the same person; refused once the report is handled or is already about someone else |
 | `POST /admin/reports/:id/handled` | A person has followed up |
 | `POST /admin/replies/:id/send`, `/discard` | Sends a held reply as the member's reply, once, or throws it away. Send is refused for a member who has stopped since, and outside 9 am to 9 pm where they are (rule 7); the reply stays in the inbox |
 | `POST /admin/passes/:id/approve`, `/reject` | As in design 0001 |
+| `POST /admin/intros/:id/approve`, `/reject` | The same for an introduction (S4.4). The approval is recorded as a time (`intros.approved_at`), because the workflow only sets `offered` when the two texts go at the next texting hour; a second decision is refused |
 
 The member names the plan in words, so the report's own `plan_id` is empty until the owner picks one of those plans when resolving.
 
@@ -125,6 +126,8 @@ An introduction is between two members who each hold a pass to the same plan, an
 - **The public-place rule is the shape of the tool,** not a sentence in the prompt. `propose_intro` takes a `plan_id` and nothing else (settled in S4.3: the server picks the other member, so the model never learns who it is). The plan must be live. There is no field for a place, a time, an address or a person, so the only place an introduction can name is a plan a person already approved.
 - **`find_company`** lists the member's coming plans and, for each, whether someone may be introduced there, never who (settled in S4.3). Who may be introduced: no block or report either way, each inside the other's "who I'll be paired with" limit, not stopped or pending, under the weekly limit. One SQL query; the same rules as pure functions in `packages/shared/src/rules.ts` for the workflow.
 - **`IntroWorkflow`:** waits for the owner's approval; sends each their own pass with no name in it; releases first name and meeting point only when both said yes; a no ends quietly for both and is never reported to the other; a block arriving while it waits cancels it.
+
+- **Their answers (S4.4):** a bare yes or no answers an introduction when it is the member's only open question; in other words, or beside an open pass offer, the model's `answer_intro` tool does it. Either way the workflow is signalled first. A yes gets one fixed line at once ("Got it. I'll text you as soon as I know."), because the workflow says nothing until both have answered; a no gets the workflow's own words. The answer is then saved on the row, which closes the question for that member only.
 
 This is the introduction half of design 0002's M3, moved here because 0018's third item is a rule on `propose_intro` and can't ship without the tool.
 
