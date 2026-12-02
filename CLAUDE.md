@@ -2,7 +2,7 @@
 
 overlap is a texting agent that finds people plans and groups in their city that fit them. A member signs up once and says what they're into in their own words. When a plan genuinely fits, they get a text with a pass that says why, they reply IN or tap I'm in, and newcomers can walk in with someone else who's new. The day after, it asks how it went.
 
-Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) and slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) run in production and text only the owner's numbers. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
+Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. Slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) is deployed; the owner's two-phone run is still to do. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 
