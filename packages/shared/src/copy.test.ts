@@ -99,12 +99,23 @@ describe("the words", () => {
     }
   });
 
+  // Two people overlap introduced them to, as the "who" question lists them.
+  const introducedTo = ["Sam", "Alexandra"].map((firstName) => ({
+    firstName,
+    venue: "Kits Beach",
+    startsAt: new Date("2026-11-20T02:00:00Z"),
+    timezone: "America/Vancouver",
+  }));
+
   // Kept out of allTexts on purpose: the category question is the one text with numbers in it.
   test("the report texts use plain characters and fit one segment", () => {
     for (const text of [
       copy.reportCategory(),
       copy.reportWho(),
       copy.blockWho(),
+      copy.reportWho(introducedTo),
+      copy.blockWho(introducedTo),
+      copy.introYes(),
       copy.reportThanks(),
       copy.ownerAlertUnsafe(),
     ]) {
