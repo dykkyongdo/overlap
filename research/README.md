@@ -24,6 +24,7 @@ Name notes `NN-slug.md`, or group them in a folder per topic. Evidence labels: *
 | 16 | [iMessage or RCS as the main channel](16-imessage-and-rcs.md) | 2026-11-12 | iMessage vendors, prices and ban risk, and how to avoid a ban; how Poke and Instinct do it; Apple Messages for Business; business RCS on Canadian iPhones; iPhone share in Canada | [0032](../docs/decisions/0032-imessage-first.md) (Proposed), [0005](../docs/decisions/0005-channel-sms-and-web.md) |
 | 17 | [Deploying slice 1: what M6 assumed, checked at the source](17-deploying-slice-1.md) | 2026-11-13 | Hyperdrive to a private RDS, Worker Versioning for workflows that wait for weeks, Terraform's reach on each platform, Twilio's toll-free verification and opt-outs | [design 0001](../docs/design/0001-ask-get-a-pass-go.md); questions for [0009](../docs/decisions/0009-temporal-cloud-and-fargate.md), [0014](../docs/decisions/0014-terraform.md), [0023](../docs/decisions/0023-texting-in-canada.md) |
 | 18 | [The web app on Workers: what slice 2 assumes, checked at the source](18-web-on-workers.md) | 2026-11-29 | OpenNext and vinext for Next.js 16, service bindings, previews reaching production, Turnstile | [design 0004](../docs/design/0004-safety.md); points for [0016](../docs/decisions/0016-packages-split.md), [0013](../docs/decisions/0013-ci-cd-workflows.md), [0015](../docs/decisions/0015-environments.md) |
+| 19 | [Meta's IRL app, and how other products handle hosting](19-meta-irl-and-hosting-models.md) | 2026-12-01 | What Meta's events app changes for overlap; how Partiful, Luma, Meetup, Pie, RealRoots, Timeleft and 222 handle hosts, and which model fits | [0035](../docs/decisions/0035-an-ai-social-agent-asking-first.md), [0036](../docs/decisions/0036-approve-a-source-for-asked-answers.md), [0037](../docs/decisions/0037-hosting-overlap-runs-the-plan.md) (all Proposed) |
 
 ## To research
 
@@ -47,3 +48,5 @@ Open questions whose answers would firm up Accepted decisions that currently res
 | Is the name "overlap" free to use in Canada, and which domain | [0023](../docs/decisions/0023-texting-in-canada.md) |
 | Anthropic's retention terms for members' texts | [0010](../docs/decisions/0010-storage-hybrid.md) |
 | BC PIPA on sensitive categories and stated pairing limits | [0030](../docs/decisions/0030-sensitive-words-and-hard-limits.md) |
+| Meta's IRL: the App Store listing read at the source, and which countries it launches in (note 19 has it [S]) | [0035](../docs/decisions/0035-an-ai-social-agent-asking-first.md) |
+| How many members agree to greet, or offer to host: nothing found, so the pilot has to measure it (note 19) | [0037](../docs/decisions/0037-hosting-overlap-runs-the-plan.md) |

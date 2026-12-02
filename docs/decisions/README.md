@@ -40,6 +40,9 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Proposed | 2026-11-12 |
 | [0033](0033-texts-live-in-postgres.md) | Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state (amends 0010) | Accepted; region amended by 0034 | 2026-11-13 |
 | [0034](0034-aws-region-us-west-2.md) | AWS and Temporal Cloud in us-west-2 (Oregon), not Canada (amends 0003, 0009, 0010, 0013, 0014, 0015, 0033) | Accepted | 2026-11-19 |
+| [0035](0035-an-ai-social-agent-asking-first.md) | overlap is an AI social agent, and asking comes first | Proposed | 2026-12-01 |
+| [0036](0036-approve-a-source-for-asked-answers.md) | A person approves a source once, for answers a member asked for (amends 0029) | Proposed | 2026-12-01 |
+| [0037](0037-hosting-overlap-runs-the-plan.md) | Hosting: overlap runs the plan, and a member greets | Proposed | 2026-12-01 |
 
 ## Earlier decisions (MVP)
 

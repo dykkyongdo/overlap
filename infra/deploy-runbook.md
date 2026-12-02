@@ -240,6 +240,58 @@ Between 9 am and 9 pm Vancouver time; it takes two days.
 - The workflow moved to step 4's build: passes are Auto-Upgrade (decision 0009), not pinned, so after that deploy the Worker Deployment `overlap-workers` shows step 4's commit as Current, and the workflow's page shows that commit as its deployment version [V, the owner looked on 2026-11-29]. The follow-up in step 5 arriving is the proof that the new build picked it up.
 - No text's words in the logs: `aws logs tail /overlap/worker --since 3d` and `CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler tail --env production` during a turn show ids, tools and token counts only.
 
+## Before the second done-when run (design 0004, S5)
+
+Who: the owner, once. Slice 2 needs four things in production that slice 1 didn't. The first three are in step 5 and may already be done; the check under each says.
+
+1. **`OWNER_ALERT_TO`** on the agent Worker, and **`ADMIN_TOKEN`** on the web Worker (step 5). Check, names only:
+   ```
+   CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret list --env production | jq -r '.[].name'
+   CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/web exec wrangler secret list --env production | jq -r '.[].name'
+   ```
+2. **Turnstile** (step 5): `TURNSTILE_SECRET` is in the first list above, and the real site key is merged in `packages/web/wrangler.jsonc`. With Cloudflare's test key still there, the production form shows a widget the real secret refuses, and every sign-up fails.
+3. **A second number in `SEND_ONLY_TO`,** on both sides, or the second phone is never texted. Copy the second number in E.164 from a note, `keep overlap-second-phone`, then:
+   ```
+   printf '%s,%s' "$(k overlap-my-phone)" "$(k overlap-second-phone)" | CLOUDFLARE_API_TOKEN="$(k overlap-cloudflare-deploy-token)" pnpm --filter @overlap/agent exec wrangler secret put SEND_ONLY_TO --env production
+   aws secretsmanager put-secret-value --secret-id overlap/worker --query VersionId --output text --secret-string "$(jq -n \
+     --arg t "$(k overlap-temporal-app-api-key)" --arg s "$(k overlap-twilio-account-sid)" --arg a "$(k overlap-twilio-auth-token)" \
+     --arg m "$(k overlap-twilio-messaging-service-sid)" --arg p "$(k overlap-my-phone),$(k overlap-second-phone)" \
+     '{TEMPORAL_API_KEY: $t, TWILIO_ACCOUNT_SID: $s, TWILIO_AUTH_TOKEN: $a, TWILIO_MESSAGING_SERVICE_SID: $m, SEND_ONLY_TO: $p}')"
+   aws ecs update-service --cluster overlap --service overlap-worker --force-new-deployment --query 'service.deployments[0].rolloutState' --output text
+   ```
+   The Worker's secret takes effect at once. The worker task reads its secret only when it starts, which is what the last line is for [I]; wait for "Is the worker up?" to print `1` and `COMPLETED`.
+4. **The second number verified in Twilio,** while the account is a trial: console, Phone Numbers, Verified Caller IDs. A trial account texts only verified numbers.
+
+## The done-when run (design 0004, S5)
+
+Who: the owner, with two phones, between 9 am and 9 pm Vancouver time. It takes under an hour. Phone A is your own (seeded in step 9); phone B is the second number. Do it on a day the seeded plan is still to come: step 9's `update plans` line moves it to tomorrow at 6 pm.
+
+1. **Sign up phone B** at `https://overlap-web.<your subdomain>.workers.dev/signup`: tick "Someone to go with", leave who you'd be paired with at anyone, tick both boxes. "Reply YES to confirm" arrives on phone B; reply YES.
+2. **Both ask for the same plan.** From each phone: "anyone up for a run tomorrow evening?". In the inbox (the same site, `/`), approve both passes. Each phone gets the offer; reply "yes" on each and "You're in" arrives.
+3. **Phone A asks for company:** "is anyone else going that I could walk in with?". The inbox shows one introduction; approve it.
+4. **Each phone gets the question,** with no name in it. Reply "yes" on each. The first yes gets "Got it. I'll text you as soon as I know."; after the second, each phone gets the other's first name and the meeting point.
+5. **Phone B texts "REPORT",** then "1", then the number beside phone A's first name. The inbox shows the report with who it is about already picked. Phone A gets nothing.
+6. **Either phone texts "I feel unsafe".** The fixed reply arrives on that phone, and "A report is waiting for you." on your own.
+
+**Checks** (no text's words and no number in any of them):
+
+- `infra/prod-sql.sh "select status, asker_yes, other_yes, approved_at is not null as approved from intros order by created_at desc limit 1"`: `introduced`, both true, approved.
+- `infra/prod-sql.sh "select count(*) from blocks"`: 1 more than before step 5.
+- `infra/prod-sql.sh "select kind, about_person_id is not null as picked, handled_at is not null as handled from reports order by created_at desc limit 2"`: `felt_unsafe` unpicked, and step 5's category picked; neither handled.
+- `infra/prod-sql.sh "select kind, status, provider_sid is not null as has_sid from messages where direction = 'out' and created_at > now() - interval '2 hours' order by created_at"`: every row is `sent` with a sid.
+- Temporal Cloud: the workflow `intro-<its id>` is Completed.
+
+Then mark both reports handled in the inbox. The two numbers stay kept apart, so the run can't be repeated with the same pair; to repeat it, undo the pick first ("A wrong pick", below) and delete the report by hand.
+
+**The tag,** once the run passes and the last pull request of the slice is merged:
+
+```
+git switch main && git pull
+git tag -a v0.2.0 -m "v0.2.0: safe before the first member (design 0004)"
+git push origin v0.2.0
+gh release create v0.2.0 --title "v0.2.0: safe before the first member" --generate-notes
+```
+
 ## Is the worker up?
 
 There are no alarms yet (left out of M6). Two looks:
@@ -273,7 +325,7 @@ infra/prod-sql.sh "delete from blocks where report_id = '<report id>'"
 infra/prod-sql.sh "update reports set about_person_id = null, plan_id = null where id = '<report id>' and handled_at is null"
 ```
 
-**Not built yet, and needed before the first real member:** a way for the owner to send a hand-written text (the warning, and the answer to "felt unsafe"), a `removed` status that `START` can't undo, deleting a member as the privacy page describes it ([0021](../docs/decisions/0021-member-deletion.md)), and overlap's mailing address (`ADDRESS` in `packages/web/src/app/site.tsx`, [0023](../docs/decisions/0023-texting-in-canada.md)). Today overlap texts only the owner's phone, so none of these can come up.
+**Not built yet, and needed before the first real member:** a way for the owner to send a hand-written text (the warning, and the answer to "felt unsafe"), a `removed` status that `START` can't undo, deleting a member as the privacy page describes it ([0021](../docs/decisions/0021-member-deletion.md)), and overlap's mailing address (`ADDRESS` in `packages/web/src/app/site.tsx`, [0023](../docs/decisions/0023-texting-in-canada.md)). Today overlap texts only the owner's numbers, so none of these can come up.
 
 A member who asks what overlap holds about them, or for a correction, is answered by a person, by hand: the privacy page promises it and there is no code for it.
 
