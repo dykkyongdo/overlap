@@ -1,6 +1,7 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
 // The fast path first (stop, start, felt unsafe, a new member's YES, REPORT and BLOCK, a yes or no
-// to the one open question, a pass or an introduction), without Claude; everything else goes to the model step (M4).
+// to the one open question, a pass or an introduction), without Claude; everything else goes to
+// the model step (M4).
 // Everything is safe to repeat, because a turn that throws runs again from the same texts.
 
 import {

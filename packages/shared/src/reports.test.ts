@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import * as copy from "./copy.ts";
-import { nextReportStep, REPORT_KINDS, startReport } from "./reports.ts";
+import { nextReportStep, REPORT_KINDS, reportReplies, startReport } from "./reports.ts";
 
 describe("startReport", () => {
   test("REPORT asks what happened and waits as 'other'", () => {
@@ -98,7 +98,7 @@ describe("someone overlap introduced them to", () => {
   const bo = { personId: "bo", planId: "hike", firstName: "Bo", ...at };
 
   test("the who question lists them by first name, for BLOCK and after a category", () => {
-    expect(startReport("block", [sam, bo]).replies).toEqual([copy.blockWho([sam, bo])]);
+    expect(reportReplies("block", "who", [sam, bo])).toEqual([copy.blockWho([sam, bo])]);
     expect(copy.blockWho([sam, bo])).toContain(
       `1 Sam (Kits Beach, ${copy.when(at.startsAt, at.timezone)}), 2 Bo`,
     );

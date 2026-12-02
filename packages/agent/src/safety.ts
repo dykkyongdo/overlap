@@ -99,10 +99,10 @@ export async function reportTurn(
   deps: ReportDeps,
 ): Promise<boolean> {
   const { db } = deps;
-  const introducedAt = async (step: ReportStep | null, reportId: string) =>
+  const introducedFor = async (step: ReportStep | null, reportId: string) =>
     step === "who" ? db.introducedTo(reportId) : [];
   const send = async (sid: string, report: string, kind: ReportKind, step: ReportStep | null) => {
-    const bodies = reportReplies(kind, step, await introducedAt(step, report));
+    const bodies = reportReplies(kind, step, await introducedFor(step, report));
     for (const [n, body] of bodies.entries()) {
       await db.saveReply({ personId, body, kind: "reply", key: `report:${sid}:${n}` });
     }
@@ -133,7 +133,7 @@ export async function reportTurn(
     }
     const open = await db.openReport(personId);
     if (!open) continue;
-    const next = nextReportStep(open, text, await introducedAt(open.step, open.id));
+    const next = nextReportStep(open, text, await introducedFor(open.step, open.id));
     if (next.about) {
       // Before the step moves: a run that dies here blocks again on the retry, which changes
       // nothing. Refused only if a person got to the report first; theirs stands.

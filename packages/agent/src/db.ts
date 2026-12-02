@@ -330,6 +330,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
      * newest first: the people the "who" question can offer by first name (design 0004,
      * section 5). Fixed by the report's own time, so the numbers mean the same people when
      * the answer arrives. ponytail: the newest three, to keep the question to one text.
+     * ponytail: `updated_at` stands in for "introduced at", which holds only while nothing
+     * writes an `introduced` row again; the first such write needs an `introduced_at` column.
      */
     async introducedTo(reportId: string): Promise<IntroducedTo[]> {
       return sql<IntroducedTo[]>`

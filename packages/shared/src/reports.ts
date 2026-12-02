@@ -76,10 +76,8 @@ const move = (
  * REPORT is 'other' until they pick: the column is never empty, and an unanswered REPORT still
  * reaches a person as one.
  */
-export function startReport(word: "report" | "block", introduced: IntroducedTo[] = []): ReportMove {
-  return word === "block"
-    ? move("block", "who", false, introduced)
-    : move("other", "category", false);
+export function startReport(word: "report" | "block"): ReportMove {
+  return word === "block" ? move("block", "who", false) : move("other", "category", false);
 }
 
 /**

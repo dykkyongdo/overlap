@@ -1,6 +1,6 @@
 # 0004 design: safe before the first member
 
-- **Status:** Proposed build plan. Nothing here is built except the "felt unsafe" fast path from design 0001 (`packages/agent/src/safety.ts`, the `reports` table with one kind, a log line as the only alert).
+- **Status:** Being built. S0 to S4.4 are built (section 9); S4.5 and S5 remain.
 - **Date:** 2026-11-29
 - **Builds on:** Accepted decisions [0018](../decisions/0018-safety-before-launch.md) (18+, REPORT and BLOCK, public first meetings), [0024](../decisions/0024-introductions-both-say-yes.md) (both say yes, a report also blocks, categories, a person decides any penalty), [0020](../decisions/0020-reply-handling.md) (held replies and every report wait for a person), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (the instant "felt unsafe" reply), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits held by the server), [0023](../decisions/0023-texting-in-canada.md) (consent recorded at sign-up), [0016](../decisions/0016-packages-split.md) (`packages/web`), [0013](../decisions/0013-ci-cd-workflows.md), [0015](../decisions/0015-environments.md) and [0017](../decisions/0017-migrations-dbmate.md). The sign-up page follows [design 0003](0003-member-journey.md), round 2, whose look rests on [0027](../decisions/0027-visual-direction.md), **still Proposed** (section 9).
 - **Follows:** [design 0001](0001-ask-get-a-pass-go.md), shipped as v0.1.0. The order is the owner's, from 2026-11-11: slice 1, safety, then [design 0002](0002-find-coordinate-book.md).
