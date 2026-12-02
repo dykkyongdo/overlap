@@ -64,7 +64,14 @@ export async function alertUnsafe(
 export interface ReportDeps {
   db: Pick<
     Db,
-    "reportForText" | "openReport" | "startReport" | "moveReport" | "saveReply" | "alertOwner"
+    | "reportForText"
+    | "openReport"
+    | "startReport"
+    | "moveReport"
+    | "introducedTo"
+    | "resolveReport"
+    | "saveReply"
+    | "alertOwner"
   >;
 }
 
@@ -75,6 +82,10 @@ export interface ReportDeps {
  *
  * Each text is applied once: the step and the text's sid are written together, and a text whose
  * sid a report already holds only has its replies sent again, which their keys make harmless.
+ *
+ * The "who" question lists anyone overlap introduced them to by first name. A number from that
+ * list blocks the two at once, before anyone reviews it (decision 0024, rule 2); the report
+ * still reaches a person, and the other member is told nothing.
  *
  * ponytail: a turn with a report in it belongs to the report, so an unrelated text that lands
  * in the same turn goes unanswered. Turns start within a second of a text, so two texts sharing
@@ -88,8 +99,10 @@ export async function reportTurn(
   deps: ReportDeps,
 ): Promise<boolean> {
   const { db } = deps;
-  const send = async (sid: string, kind: ReportKind, step: ReportStep | null) => {
-    const bodies = reportReplies(kind, step);
+  const introducedAt = async (step: ReportStep | null, reportId: string) =>
+    step === "who" ? db.introducedTo(reportId) : [];
+  const send = async (sid: string, report: string, kind: ReportKind, step: ReportStep | null) => {
+    const bodies = reportReplies(kind, step, await introducedAt(step, report));
     for (const [n, body] of bodies.entries()) {
       await db.saveReply({ personId, body, kind: "reply", key: `report:${sid}:${n}` });
     }
@@ -101,7 +114,7 @@ export async function reportTurn(
     const sid = sids[i] ?? `${personId}:${i}`;
     const done = await db.reportForText(personId, sid);
     if (done) {
-      await send(sid, done.kind, done.step);
+      await send(sid, done.id, done.kind, done.step);
       // A run that died before the alert. Keyed by the report, not the text: the text that
       // opened it and the one that picked "felt unsafe" both land here on a retry.
       if (done.kind === "felt_unsafe" && done.step === "who") unsafeReport = done.id;
@@ -113,16 +126,22 @@ export async function reportTurn(
     // over, or to block a second person). db.startReport closes the older one as it stands.
     if (word === "report" || word === "block") {
       const first = startReport(word);
-      await db.startReport({ personId, kind: first.kind, step: first.step, sid });
-      await send(sid, first.kind, first.step);
+      const id = await db.startReport({ personId, kind: first.kind, step: first.step, sid });
+      await send(sid, id, first.kind, first.step);
       handled = true;
       continue;
     }
     const open = await db.openReport(personId);
     if (!open) continue;
-    const next = nextReportStep(open, text);
+    const next = nextReportStep(open, text, await introducedAt(open.step, open.id));
+    if (next.about) {
+      // Before the step moves: a run that dies here blocks again on the retry, which changes
+      // nothing. Refused only if a person got to the report first; theirs stands.
+      const result = await db.resolveReport(open.id, next.about.personId, next.about.planId);
+      console.log(`report ${open.id}: picked from the introductions, ${result}`);
+    }
     await db.moveReport(open.id, { ...next, sid });
-    await send(sid, next.kind, next.step);
+    await send(sid, open.id, next.kind, next.step);
     if (next.unsafe) unsafeReport = open.id;
     handled = true;
   }

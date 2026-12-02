@@ -1,16 +1,18 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
 // The fast path first (stop, start, felt unsafe, a new member's YES, REPORT and BLOCK, a yes or no
-// to the one open question), without Claude; everything else goes to the model step (M4).
+// to the one open question, a pass or an introduction), without Claude; everything else goes to the model step (M4).
 // Everything is safe to repeat, because a turn that throws runs again from the same texts.
 
 import {
   confirmsNumber,
+  copy,
   feelsUnsafe,
+  introWorkflowId,
   passWorkflowId,
   readReply,
   type SignalName,
 } from "@overlap/shared";
-import type { Db } from "./db.ts";
+import type { Db, OpenIntro } from "./db.ts";
 import { alertUnsafe, reportTurn, reportUnsafe, reportWhileStopped } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
@@ -19,6 +21,10 @@ export interface TurnDeps {
     Db,
     | "personStatus"
     | "openQuestions"
+    | "openIntros"
+    | "saveIntroAnswer"
+    | "introducedTo"
+    | "resolveReport"
     | "openWork"
     | "setStopped"
     | "closeOpenWork"
@@ -118,17 +124,50 @@ export async function runTurn(
   // and before a bare yes or no, which here is an answer to that question (decision 0018).
   if (await reportTurn(personId, texts, replies, sids, deps)) return "report";
 
-  // A bare yes or no counts only when exactly one question is open, and it is a pass offer.
-  // The workflow sends "You're in" or "No worries" itself.
+  // A bare yes or no counts only when exactly one question is open, and it is a pass offer or
+  // an introduction. The pass workflow sends "You're in" or "No worries" itself.
   if (only === "yes" || only === "no") {
-    const open = await db.openQuestions(personId);
+    const yes = only === "yes";
+    const [open, intros] = await Promise.all([db.openQuestions(personId), db.openIntros(personId)]);
     const [question] = open;
-    if (open.length === 1 && question?.kind === "offer") {
-      const sent = await deps.signal(passWorkflowId(question.passId), "answer", [only === "yes"]);
+    const [intro] = intros;
+    if (open.length === 1 && intros.length === 0 && question?.kind === "offer") {
+      const sent = await deps.signal(passWorkflowId(question.passId), "answer", [yes]);
       return sent ? "answered" : "too late";
+    }
+    if (open.length === 0 && intros.length === 1 && intro) {
+      return (await answerIntro(personId, intro, yes, deps)) ? "answered" : "too late";
     }
   }
 
   // Everything else: several texts, an ambiguous yes, a follow-up answer, a question.
   return deps.model ? `model: ${await deps.model()}` : "for the model";
+}
+
+/**
+ * A yes or no to an introduction (design 0004, section 8), from the fast path or the model's
+ * answer_intro. The workflow hears it first; a yes then gets one fixed line, because the
+ * workflow says nothing until both have answered, and a no gets the workflow's own. The answer
+ * is saved last, which closes the question: a turn that runs again before that does it all
+ * again, and the signal, the keyed text and the save are each safe to repeat. False if the
+ * workflow is no longer listening.
+ */
+export async function answerIntro(
+  personId: string,
+  intro: Pick<OpenIntro, "introId" | "side">,
+  yes: boolean,
+  deps: { db: Pick<Db, "saveReply" | "saveIntroAnswer">; signal: TurnDeps["signal"] },
+): Promise<boolean> {
+  const { introId, side } = intro;
+  if (!(await deps.signal(introWorkflowId(introId), "introAnswer", [side, yes]))) return false;
+  if (yes) {
+    await deps.db.saveReply({
+      personId,
+      body: copy.introYes(),
+      kind: "reply",
+      key: `intro:${introId}:${side}:yes`,
+    });
+  }
+  await deps.db.saveIntroAnswer(introId, side, yes);
+  return true;
 }

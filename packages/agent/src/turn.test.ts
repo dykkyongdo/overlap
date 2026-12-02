@@ -1,6 +1,12 @@
-import { copy, type PersonStatus, type ReportKind, type ReportStep } from "@overlap/shared";
+import {
+  copy,
+  type IntroducedTo,
+  type PersonStatus,
+  type ReportKind,
+  type ReportStep,
+} from "@overlap/shared";
 import { expect, test, vi } from "vitest";
-import type { OpenQuestion } from "./db.ts";
+import type { OpenIntro, OpenQuestion } from "./db.ts";
 import { runTurn } from "./turn.ts";
 
 function deps(
@@ -12,6 +18,10 @@ function deps(
   const db = {
     personStatus: vi.fn(async () => status),
     openQuestions: vi.fn(async () => open),
+    openIntros: vi.fn(async (): Promise<OpenIntro[]> => []),
+    saveIntroAnswer: vi.fn(async () => {}),
+    introducedTo: vi.fn(async (): Promise<IntroducedTo[]> => []),
+    resolveReport: vi.fn(async () => "blocked" as const),
     openWork: vi.fn(async () => work),
     setStopped: vi.fn(async () => {}),
     closeOpenWork: vi.fn(async () => {}),
@@ -54,6 +64,44 @@ test("a yes with no open question, or two, signals nothing", async () => {
     expect(await runTurn("p1", ["yes"], d)).toBe("for the model");
     expect(d.signal).not.toHaveBeenCalled();
   }
+});
+
+const intro: OpenIntro = { introId: "i1", side: "other", ...plan };
+
+test("yes to the one open introduction: the workflow hears it, one fixed line, then it's closed", async () => {
+  const d = deps("active");
+  d.db.openIntros.mockResolvedValue([intro]);
+  expect(await runTurn("p1", ["yes"], d)).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("intro-i1", "introAnswer", ["other", true]);
+  expect(d.db.saveReply).toHaveBeenCalledWith({
+    personId: "p1",
+    body: copy.introYes(),
+    kind: "reply",
+    key: "intro:i1:other:yes",
+  });
+  expect(d.db.saveIntroAnswer).toHaveBeenCalledWith("i1", "other", true);
+});
+
+test("no to an introduction: the workflow answers it, so nothing is sent here", async () => {
+  const d = deps("active");
+  d.db.openIntros.mockResolvedValue([{ ...intro, side: "asker" }]);
+  expect(await runTurn("p1", ["no"], d)).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("intro-i1", "introAnswer", ["asker", false]);
+  expect(d.db.saveReply).not.toHaveBeenCalled();
+  expect(d.db.saveIntroAnswer).toHaveBeenCalledWith("i1", "asker", false);
+});
+
+test("an introduction beside an open offer, or one that has ended, isn't answered by a bare yes", async () => {
+  const both = deps("active", [offer]);
+  both.db.openIntros.mockResolvedValue([intro]);
+  expect(await runTurn("p1", ["yes"], both)).toBe("for the model");
+  expect(both.signal).not.toHaveBeenCalled();
+
+  const late = deps("active", [], undefined, false);
+  late.db.openIntros.mockResolvedValue([intro]);
+  expect(await runTurn("p1", ["yes"], late)).toBe("too late");
+  expect(late.db.saveReply).not.toHaveBeenCalled();
+  expect(late.db.saveIntroAnswer).not.toHaveBeenCalled();
 });
 
 test("a signal to a finished workflow is too late, not an error", async () => {
@@ -289,4 +337,39 @@ test("a yes from someone who became a member a moment ago isn't logged as a conf
   const d = deps("pending");
   d.db.confirmNumber.mockResolvedValue(false);
   expect(await runTurn("p1", ["yes"], d)).toBe("ignored: not confirmed");
+});
+
+test("picking someone overlap introduced them to blocks at once, then thanks them", async () => {
+  const d = deps("active");
+  const sam = {
+    personId: "sam",
+    planId: "run",
+    firstName: "Sam",
+    venue: "Kits Beach",
+    startsAt: new Date(0),
+    timezone: "America/Vancouver",
+  };
+  d.db.introducedTo.mockResolvedValue([sam]);
+  expect(await runTurn("p1", ["BLOCK"], d, ["SM1"])).toBe("report");
+  expect(d.db.saveReply).toHaveBeenLastCalledWith(
+    expect.objectContaining({ body: copy.blockWho([sam]) }),
+  );
+
+  d.db.openReport.mockResolvedValue({ id: "r1", kind: "block", step: "who" });
+  const order: string[] = [];
+  d.db.resolveReport.mockImplementation(async () => {
+    order.push("block");
+    return "blocked" as const;
+  });
+  d.db.moveReport.mockImplementation(async () => void order.push("move"));
+  expect(await runTurn("p1", ["1"], d, ["SM2"])).toBe("report");
+  expect(d.db.resolveReport).toHaveBeenCalledWith("r1", "sam", "run");
+  expect(order).toEqual(["block", "move"]);
+  expect(d.db.moveReport).toHaveBeenCalledWith(
+    "r1",
+    expect.objectContaining({ step: null, details: false }),
+  );
+  expect(d.db.saveReply).toHaveBeenLastCalledWith(
+    expect.objectContaining({ body: copy.reportThanks(), key: "report:SM2:0" }),
+  );
 });

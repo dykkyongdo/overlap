@@ -122,13 +122,14 @@ export class MemberAgent extends DurableObject<Env> {
     const capped = await capGate(personId, this.spentThisMonth(now), now, db);
     if (capped) return capped;
 
-    const [open, recent] = await Promise.all([
+    const [open, intros, recent] = await Promise.all([
       db.openQuestions(personId),
+      db.openIntros(personId),
       db.recentMessages(personId, sids),
     ]);
     const summary = storage.kv.get<string>("summary") ?? "";
     const result = await runModel(
-      buildUserMessage({ member, summary, open, recent, texts, now }),
+      buildUserMessage({ member, summary, open, intros, recent, texts, now }),
       {
         personId,
         member,

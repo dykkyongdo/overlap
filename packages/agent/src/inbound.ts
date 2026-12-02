@@ -1,10 +1,11 @@
 // The Worker's routes, kept apart from index.ts so plain Vitest can run them (index.ts imports
 // cloudflare:workers). POST /twilio/inbound is the Twilio webhook (design 0001, section 3);
-// POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1); the
-// rest of /admin is the owner's inbox (admin.ts) and the sign-up form's route (signup.ts). Every
-// /admin route needs the bearer token.
+// POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1), and
+// /admin/intros/:id/approve and /reject the same for an introduction (design 0004, section 6);
+// the rest of /admin is the owner's inbox (admin.ts) and the sign-up form's route (signup.ts).
+// Every /admin route needs the bearer token.
 
-import { passWorkflowId, type SIGNALS } from "@overlap/shared";
+import { introWorkflowId, passWorkflowId, type SIGNALS } from "@overlap/shared";
 import { inboxRoutes, UUID } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { signUp } from "./signup.ts";
@@ -27,12 +28,15 @@ export interface Deps {
   human: (token: string) => Promise<boolean>;
 }
 
-/** What the owner can do to a suggested pass: a signal name, and the status it leads to. */
+/** What the owner can do to a suggested pass or introduction: a signal name. */
 export type Decision = typeof SIGNALS.approve | typeof SIGNALS.reject;
+/** The status a pass's decision leads to. */
 const LEADS_TO = { approve: "approved", reject: "expired" } as const;
+type Decided = "passes" | "intros";
+const NOUN = { passes: "pass", intros: "introduction" } as const;
 
 const EMPTY_TWIML = () => new Response("<Response/>", { headers: { "content-type": "text/xml" } });
-const ADMIN_PASS = /^\/admin\/passes\/([^/]+)\/(approve|reject)$/;
+const ADMIN_DECIDE = /^\/admin\/(passes|intros)\/([^/]+)\/(approve|reject)$/;
 
 export async function handle(request: Request, deps: Deps): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -45,10 +49,11 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
       return new Response("Forbidden", { status: 403 });
     }
     if (request.method === "POST" && pathname === "/admin/signup") return signUp(request, deps);
-    const pass = request.method === "POST" ? ADMIN_PASS.exec(pathname) : null;
-    if (pass) return decide(deps, pass[1] ?? "", pass[2] as Decision);
-    // The pass decision stays here beside its workflow signal; the inbox's other routes need
-    // only the database.
+    const decided = request.method === "POST" ? ADMIN_DECIDE.exec(pathname) : null;
+    if (decided)
+      return decide(deps, decided[1] as Decided, decided[2] ?? "", decided[3] as Decision);
+    // The decisions stay here beside their workflow signal; the inbox's other routes need only
+    // the database.
     const inbox = await inboxRoutes(request, deps.db);
     if (inbox) return inbox;
   }
@@ -83,38 +88,41 @@ async function inbound(request: Request, deps: Deps): Promise<Response> {
 }
 
 /**
- * The owner approves or rejects a `suggested` pass. The decision is recorded first, only while
- * the pass is still `suggested`, so of two quick calls only the first gets 202: a reject right
- * after an approve can't be silently dropped by the workflow, which keeps the first signal. If the
- * signal doesn't land, the record is undone and the owner can try again.
+ * The owner approves or rejects a `suggested` pass or introduction. The decision is recorded
+ * first, only while it is still waiting, so of two quick calls only the first gets 202: a reject
+ * right after an approve can't be silently dropped by the workflow, which keeps the first signal.
+ * If the signal doesn't land, the record is undone and the owner can try again.
  */
-async function decide(deps: Deps, passId: string, action: Decision) {
-  if (!UUID.test(passId)) return new Response("No such pass", { status: 404 });
+async function decide(deps: Deps, kind: Decided, id: string, action: Decision) {
+  const noun = NOUN[kind];
+  if (!UUID.test(id)) return new Response(`No such ${noun}`, { status: 404 });
 
   const db = deps.db();
-  const status = LEADS_TO[action];
-  if (!(await db.claimPass(passId, status))) {
-    const now = await db.passStatus(passId);
-    if (!now) return new Response("No such pass", { status: 404 });
+  const pass = kind === "passes";
+  const claim = () => (pass ? db.claimPass(id, LEADS_TO[action]) : db.claimIntro(id, action));
+  const unclaim = () => (pass ? db.unclaimPass(id, LEADS_TO[action]) : db.unclaimIntro(id, action));
+  if (!(await claim())) {
+    const now = await (pass ? db.passStatus(id) : db.introStatus(id));
+    if (!now) return new Response(`No such ${noun}`, { status: 404 });
     return new Response(`Already ${now}`, { status: 409 });
   }
 
   let landed: boolean;
   try {
-    landed = await deps.signal(passWorkflowId(passId), action);
+    landed = await deps.signal(pass ? passWorkflowId(id) : introWorkflowId(id), action);
   } catch (error) {
-    await db.unclaimPass(passId, status);
-    console.error(`admin: ${action} pass ${passId} failed: ${error}`);
+    await unclaim();
+    console.error(`admin: ${action} ${noun} ${id} failed: ${error}`);
     return new Response("Temporal didn't answer; nothing was sent. Try again.", { status: 502 });
   }
   if (!landed) {
-    await db.unclaimPass(passId, status);
+    await unclaim();
     return new Response(
       "Its workflow isn't running (not started yet, or already finished); nothing was sent.",
       { status: 409 },
     );
   }
-  console.log(`admin: ${action} pass ${passId}`);
+  console.log(`admin: ${action} ${noun} ${id}`);
   return new Response(`${action} sent`, { status: 202 });
 }
 
