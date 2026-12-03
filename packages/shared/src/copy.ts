@@ -75,8 +75,11 @@ export const reasonFromRequest = (request: string) => {
 /** The text's reason when their request names something sensitive (decision 0030). */
 export const reasonKeptLooking = () => smsSafe("You asked me to keep an eye out for this.");
 
+/** Where people find each other: an imported plan has no meeting point, so its venue (design 0005). */
+const meetAt = (plan: Plan) => plan.meetPoint.trim() || plan.venue;
+
 export const youreIn = (plan: Plan) =>
-  smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${plan.meetPoint}.`);
+  smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${meetAt(plan)}.`);
 
 export const noWorries = () => smsSafe("No worries. I'll keep looking.");
 
@@ -95,7 +98,7 @@ export const introOffer = (plan: Plan, asked: boolean) =>
 /** Both said yes: the other's first name and the plan's meeting point, and nothing else. */
 export const introduced = (plan: Plan, firstName: string) =>
   smsSafe(
-    `You're walking in with ${firstName}. Meet at ${plan.meetPoint}, ${when(plan.startsAt, plan.timezone)}.`,
+    `You're walking in with ${firstName}. Meet at ${meetAt(plan)}, ${when(plan.startsAt, plan.timezone)}.`,
   );
 
 /**
@@ -119,7 +122,7 @@ export const introDeclined = () => smsSafe("No worries. The plan itself hasn't c
 /** A question, so they say if they can't make it (decision 0025). */
 export const reminder = (plan: Plan) =>
   smsSafe(
-    `Still on for tomorrow? ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}, meet at ${plan.meetPoint}.`,
+    `Still on for tomorrow? ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}, meet at ${meetAt(plan)}.`,
   );
 
 /** One text, two questions: how it went, and whether they'd see anyone again (decision 0025). */
