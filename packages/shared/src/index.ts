@@ -3,6 +3,7 @@
 // Migrations live in ../db/migrations (applied by dbmate); queries arrive with M2 and M3.
 
 export * as copy from "./copy.ts";
+export * from "./ical.ts";
 export * from "./replies.ts";
 export * from "./reports.ts";
 export * from "./rules.ts";

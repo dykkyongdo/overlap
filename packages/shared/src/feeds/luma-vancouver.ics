@@ -1,0 +1,93 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Luma//What’s Happening in Vancouver//EN
+X-WR-CALNAME:What’s Happening in Vancouver
+X-WR-CALDESC:Luma Calendar
+REFRESH-INTERVAL;VALUE=DURATION:PT12H
+X-PUBLISHED-TTL:PT12H
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+BEGIN:VEVENT
+DTSTART:20261204T010000Z
+DTEND:20261204T030000Z
+DTSTAMP:20261203T194512Z
+UID:evt-aqfjhn75r0I6t9C@events.lu.ma
+SUMMARY:Spring Winter Social | Vancouver
+DESCRIPTION:Get up-to-date information at: https://luma.com/4lkfxdwy\n\nAd
+ dress:\nCheck event page for more details.\n\nVancouver, it’s time to sl
+ ow down and celebrate. Before the holiday break, join our community of Fou
+ nders, Investors, and Partners for an evening built around connection.\nTh
+ ere’s no formal agenda, just a comfortable space to share what the year 
+ looked like, what you’re proud of, and what’s next for impact investin
+ g.\nWhat to expect:\nGood people and real conversation\nA relaxed room wit
+ h zero pitches\nTime to unwind before the holidays\nBring your curiosity, 
+ your stories, and your holiday spirit. We’ll take care of the rest.\nThi
+ s event is open to guests aged 19+ only.\n\nHosted by Spring
+LOCATION:https://luma.com/event/evt-aqfjhn75r0I6t9C
+GEO:49.28157430952078;-123.11013594155945
+SEQUENCE:218490312
+STATUS:TENTATIVE
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261205T160000Z
+DTEND:20261206T020000Z
+DTSTAMP:20261203T194512Z
+UID:evt-7DHVRudtkRZdLKF@events.lu.ma
+SUMMARY:Agent Building Competition
+DESCRIPTION:Get up-to-date information at: https://luma.com/vanspace-bkv7
+ \n\nAddress:\n322 Water St\nFourth floor, Unit 400. 322 Water St #400, Van
+ couver, BC V6B 1B6.\nVancouver, BC\nCanada\n\nBuild an AI agent and demo i
+ t in a day. Join us in Vancouver on Dec 5 for the Agent Building Competiti
+ on with Cognition, Keiki and Vercel. For the new Eve prize track, build wi
+ th Keiki on top of Eve. Eve runs your agent, and Keiki gives it an iMessag
+ e inbox so people can text it. Vercel also has a separate prize track and 
+ is providing AI Gateway credits for builders.\nWhen & where\nSaturday, Dec
+ ember 5, 2026 · 9 a.m. to 7 p.m.\nAll times are Vancouver local time.\n32
+ 2 Water St #400, Vancouver, BC V6B 1B6\nFourth floor, Unit 400.\nWhat to e
+ xpect\nA focused day of building around a real business…\n\nHosted by Jo
+ ry & Gavin Ching
+LOCATION:322 Water St, Vancouver, BC V6B 1B6, Canada
+GEO:49.2842096;-123.109438
+SEQUENCE:218490312
+STATUS:TENTATIVE
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261205T160000Z
+DTEND:20261205T170000Z
+DTSTAMP:20261203T194512Z
+UID:evt-wVX7Xpbqxddeq9F@events.lu.ma
+SUMMARY:Free Public Cupping
+DESCRIPTION:Get up-to-date information at: https://luma.com/z3a05996\n\nAd
+ dress:\n8678 Greenall Ave\nBurnaby, BC\nCanada\n\nJoin us for a free publi
+ c cupping. Experience a variety of our offerings and learn about how roast
+  profiles, process, variety, and terroir impact the taste of coffee.\n\nHo
+ sted by Continuum Coffee
+LOCATION:8678 Greenall Ave, Burnaby, BC V5J 3M6, Canada
+GEO:49.2064149;-123.01724739999997
+SEQUENCE:218490312
+STATUS:TENTATIVE
+END:VEVENT
+BEGIN:VEVENT
+DTSTART:20261206T003000Z
+DTEND:20261206T030000Z
+DTSTAMP:20261203T194512Z
+UID:evt-Vc6WqBwv0X5NiKK@events.lu.ma
+SUMMARY:Simulations for Moving the Hearts of the People
+DESCRIPTION:Get up-to-date information at: https://luma.com/lw2uk2s2\n\nAd
+ dress:\nZ-Space\nVancouver, BC\nCanada\n\nThe Divergent Futures Research &
+  Critical Interventions Hub is currently working on the question of what a
+  scene for simulations that move the hearts of the people could look like 
+ in Vancouver. As to what exactly that means... let's find out!\nTo this en
+ d, it is holding an event consisting of talks by individuals who have been
+  working with computer simulations and have some interest in moving the he
+ arts of the people, with time to hang out inbetween and afterwards.\nPleas
+ e consider attending if you believe you fall approximately under any of th
+ e following categories:\nScientific…\n\nHosted by Divergent Futures Rese
+ arch & Critical Interventions Hub
+LOCATION:Z-Space, 505 Hamilton St Unit 301 - 302 - 303, Vancouver, BC V6B 
+ 2R1, Canada
+GEO:49.2820032;-123.11150769999999
+SEQUENCE:218490312
+STATUS:TENTATIVE
+END:VEVENT
+END:VCALENDAR
