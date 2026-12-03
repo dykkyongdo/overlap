@@ -2,9 +2,12 @@
 // passes waiting for a person. JSON only; packages/web draws the page and holds no behaviour, so
 // what the page does and what `curl` does are the same code. inbound.ts checks the bearer token
 // before anything here runs. No log line here carries a member's words.
+//
+// Below the inbox: the catalogue (design 0005, sections 4 and 5), which is sources, their plans,
+// and plans a person types in.
 
-import { TEXTING_HOURS, toLocal } from "@overlap/shared";
-import { type Db, HELD, type ResolveResult } from "./db.ts";
+import { passWorkflowId, TEXTING_HOURS, toLocal } from "@overlap/shared";
+import { type Db, HELD, type NewPlan, type ResolveResult } from "./db.ts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REPORT = /^\/admin\/reports\/([^/]+)(?:\/(resolve|handled))?$/;
@@ -133,4 +136,204 @@ async function resolve(request: Request, db: Db, id: string): Promise<Response> 
   if (result !== "blocked") return refuse(...RESOLVE_REFUSALS[result]);
   console.log(`admin: report ${id} resolved, a block recorded`);
   return json({ blocked: true });
+}
+
+// The catalogue.
+
+const SOURCE = /^\/admin\/sources\/([^/]+)\/(approve|off|plans)$/;
+const PLAN_OFF = /^\/admin\/plans\/([^/]+)\/off$/;
+/** One login, so one name. */
+const OWNER = "owner";
+
+/**
+ * The catalogue's routes, or null if the path isn't one of them. `cancel` stops a pass's
+ * workflow: switching a plan or a source off closes the offers nobody has answered.
+ */
+export async function catalogueRoutes(
+  request: Request,
+  db: () => Db,
+  cancel: (workflowId: string) => Promise<void>,
+  now = new Date(),
+): Promise<Response | null> {
+  const { pathname } = new URL(request.url);
+  const get = request.method === "GET";
+  const post = request.method === "POST";
+
+  if (get && pathname === "/admin/sources") return json(await db().listSources());
+  if (post && pathname === "/admin/sources") return addSource(request, db());
+  // Plans a person typed in; a source's plans are under the source.
+  if (get && pathname === "/admin/plans") return json(await db().cataloguePlans(null));
+  if (post && pathname === "/admin/plans") return addPlan(request, db(), now);
+
+  const source = SOURCE.exec(pathname);
+  if (source) {
+    const [, id = "", action] = source;
+    if (!UUID.test(id)) return refuse("No such source", 404);
+    if (get && action === "plans") return json(await db().cataloguePlans(id));
+    if (post && action === "approve") {
+      const result = await db().approveSource(id, OWNER);
+      if (result === "none") return refuse("No such source", 404);
+      if (result === "off") return refuse("This source is off; it can't be approved", 409);
+      if (result === "approved") console.log(`admin: source ${id} approved`);
+      return json({ approved: true });
+    }
+    if (post && action === "off") {
+      // Off first, so nothing new is offered while the old offers are closed.
+      if (!(await db().switchOffSource(id))) return refuse("No such source", 404);
+      const closed = await closeOffers(db(), cancel, { sourceId: id });
+      console.log(`admin: source ${id} off, ${closed.closed} offers closed`);
+      return json({ off: true, ...closed });
+    }
+    return null;
+  }
+
+  const plan = post ? PLAN_OFF.exec(pathname) : null;
+  if (plan) {
+    const id = plan[1] ?? "";
+    if (!UUID.test(id) || !(await db().switchOffPlan(id))) return refuse("No such plan", 404);
+    const closed = await closeOffers(db(), cancel, { planId: id });
+    console.log(`admin: plan ${id} off, ${closed.closed} offers closed`);
+    return json({ off: true, ...closed });
+  }
+  return null;
+}
+
+/**
+ * Cancels each unanswered offer's workflow, then expires the rows, in the order a STOP uses
+ * (stop.ts): pressed again after a failure, it still finds the workflows to cancel. Nobody is
+ * told (design 0005, section 10).
+ *
+ * A member can say yes between the list and the cancel. Their pass stays accepted but its
+ * workflow is gone, so no reminder will come: `saidYesMeanwhile` counts them, for the owner to
+ * tell, as they tell everyone who already said yes to a plan they switch off.
+ */
+async function closeOffers(
+  db: Db,
+  cancel: (workflowId: string) => Promise<void>,
+  of: Parameters<Db["unansweredOffers"]>[0],
+): Promise<{ closed: number; saidYesMeanwhile: number }> {
+  const ids = await db.unansweredOffers(of);
+  for (const id of ids) await cancel(passWorkflowId(id));
+  const saidYesMeanwhile = await db.expireOffers(ids);
+  if (saidYesMeanwhile > 0) console.warn(`admin: ${saidYesMeanwhile} said yes during a close`);
+  return { closed: ids.length - saidYesMeanwhile, saidYesMeanwhile };
+}
+
+/** A trimmed string of 1 to `max` characters, or null. */
+const words = (value: unknown, max: number): string | null => {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text.length > 0 && text.length <= max ? text : null;
+};
+
+const isTimeZone = (zone: string) => {
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A feed's address: https on the usual port, and a public-looking named host. The worker
+ * fetches it from inside the private network, so a bare IP, a local name or another port is
+ * refused here. A name can still point at a private address: the worker checks what it resolves
+ * to before each fetch (fetchFeed in packages/workers).
+ */
+function feedUrl(value: unknown): string | null {
+  const text = words(value, 500);
+  if (!text || !URL.canParse(text)) return null;
+  const url = new URL(text);
+  const host = url.hostname;
+  // A trailing dot ("localhost.") is the same host and would slip past the checks below.
+  const named =
+    host.includes(".") && !host.endsWith(".") && !/^[\d.]+$/.test(host) && !host.includes(":");
+  if (url.protocol !== "https:" || !named || url.port || url.username || url.password) return null;
+  if (/\.(local|localhost|internal|intranet|lan|corp|home|private|arpa)$/i.test(host)) return null;
+  return url.href;
+}
+
+async function addSource(request: Request, db: Db): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const name = words(body?.name, 100);
+  const url = feedUrl(body?.url);
+  const city = words(body?.city, 100);
+  const timezone = words(body?.timezone, 60);
+  if (!name) return refuse("name is needed, up to 100 characters", 400);
+  if (!url) return refuse("url must be an https address on a named host", 400);
+  if (!city) return refuse("city is needed", 400);
+  if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
+  const id = await db.addSource({ name, url, city, timezone });
+  if (!id) return refuse("That address is already a source", 409);
+  console.log(`admin: source ${id} added`);
+  return json({ id }, 201);
+}
+
+/**
+ * A time with its offset ("2026-12-05T19:00:00-08:00" or ending in Z), or an invalid date. A
+ * time without one would be read as UTC here, hours away from what the person meant.
+ */
+const instant = (value: unknown): Date =>
+  new Date(typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : Number.NaN);
+
+// Up to what a Postgres integer holds.
+const wholeNumber = (value: unknown, min: number): number | null | undefined =>
+  value === undefined || value === null || value === ""
+    ? null
+    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2 ** 31 - 1
+      ? value
+      : undefined; // given, and wrong
+
+async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const b = body ?? {};
+  const title = words(b.title, 200);
+  const city = words(b.city, 100);
+  const timezone = words(b.timezone, 60);
+  const venue = words(b.venue, 300);
+  const meetPoint = words(b.meetPoint, 300);
+  const description = typeof b.description === "string" ? b.description.trim() : "";
+  const noTags = b.tags === undefined || b.tags === null;
+  const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : noTags ? [] : [null];
+  const startsAt = instant(b.startsAt);
+  const noEnd = b.endsAt === undefined || b.endsAt === null;
+  const endsAt = noEnd ? null : instant(b.endsAt);
+  const capacity = wholeNumber(b.capacity, 1);
+  const priceCents = wholeNumber(b.priceCents, 0);
+
+  if (!title) return refuse("title is needed, up to 200 characters", 400);
+  if (!venue) return refuse("venue is needed", 400);
+  if (!meetPoint) return refuse("meetPoint is needed: where exactly people find each other", 400);
+  if (!city) return refuse("city is needed", 400);
+  if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
+  if (description.length > 4000) return refuse("description is up to 4000 characters", 400);
+  if (tags.length > 10 || tags.includes(null)) {
+    return refuse("tags must be a list of up to 10 short words", 400);
+  }
+  if (!(startsAt.getTime() > now.getTime())) {
+    return refuse("startsAt must be a time still to come, with its offset", 400);
+  }
+  if (endsAt && !(endsAt.getTime() > startsAt.getTime())) {
+    return refuse("endsAt must be after startsAt", 400);
+  }
+  if (capacity === undefined) return refuse("capacity must be a whole number, 1 or more", 400);
+  if (priceCents === undefined) {
+    return refuse("priceCents must be a whole number of cents, 0 for free", 400);
+  }
+  const plan: NewPlan = {
+    title,
+    description,
+    tags: tags as string[],
+    city,
+    timezone,
+    venue,
+    meetPoint,
+    startsAt,
+    endsAt,
+    capacity,
+    priceCents,
+  };
+  const id = await db.addPlan(plan);
+  console.log(`admin: plan ${id} added`);
+  return json({ id }, 201);
 }

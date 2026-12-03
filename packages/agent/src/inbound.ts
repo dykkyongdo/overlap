@@ -2,11 +2,12 @@
 // cloudflare:workers). POST /twilio/inbound is the Twilio webhook (design 0001, section 3);
 // POST /admin/passes/:id/approve and /reject are the owner's approval (section 8, item 1), and
 // /admin/intros/:id/approve and /reject the same for an introduction (design 0004, section 6);
-// the rest of /admin is the owner's inbox (admin.ts) and the sign-up form's route (signup.ts).
+// the rest of /admin is the owner's inbox and the catalogue of sources and plans (admin.ts), and
+// the sign-up form's route (signup.ts).
 // Every /admin route needs the bearer token.
 
 import { introWorkflowId, passWorkflowId, type SIGNALS } from "@overlap/shared";
-import { inboxRoutes, UUID } from "./admin.ts";
+import { catalogueRoutes, inboxRoutes, UUID } from "./admin.ts";
 import type { Db } from "./db.ts";
 import { signUp } from "./signup.ts";
 import { stopMember } from "./stop.ts";
@@ -56,6 +57,8 @@ export async function handle(request: Request, deps: Deps): Promise<Response> {
     // the database.
     const inbox = await inboxRoutes(request, deps.db);
     if (inbox) return inbox;
+    const catalogue = await catalogueRoutes(request, deps.db, deps.cancel);
+    if (catalogue) return catalogue;
   }
   return new Response("Not found", { status: 404 });
 }

@@ -3,6 +3,8 @@
 // messages.idempotency_key keeps unique, and sendText claims the row before it sends, so a retry
 // never texts anyone twice.
 
+import { lookup } from "node:dns/promises";
+import { BlockList, isIPv6 } from "node:net";
 import {
   type CanIntroduce,
   type CanSendPass,
@@ -47,16 +49,47 @@ export interface ImportResult {
 
 const FEED_MAX_BYTES = 2_000_000;
 
+// Where the worker must never fetch from: itself, the private network it runs in (the database
+// is there), and the cloud's metadata address.
+const PRIVATE = new BlockList();
+for (const [net, bits] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+] as const) {
+  PRIVATE.addSubnet(net, bits, "ipv4");
+}
+PRIVATE.addAddress("::", "ipv6");
+PRIVATE.addAddress("::1", "ipv6");
+PRIVATE.addSubnet("fc00::", 7, "ipv6");
+PRIVATE.addSubnet("fe80::", 10, "ipv6");
+
+const addressesOf = async (host: string) =>
+  (await lookup(host.replace(/^\[|\]$/g, ""), { all: true })).map((a) => a.address);
+
 /**
  * Fetches a feed's text. Once a day per source, and it says who is asking (design 0005).
- * Redirects are followed by hand, so every hop is https, and the body is read with a byte cap,
+ * Redirects are followed by hand, so every hop is https and resolves to a public address, and
+ * the body is read with a byte cap,
  * so a huge or endless answer is dropped and not held in memory.
  */
-export async function fetchFeed(url: string): Promise<string> {
+export async function fetchFeed(url: string, resolve = addressesOf): Promise<string> {
   const signal = AbortSignal.timeout(20_000);
   let res: Response | undefined;
   for (let hop = 0; hop < 4; hop++) {
     if (!url.startsWith("https://")) throw new Error("not an https address");
+    // ponytail: checked, then fetched, so a name that changes its answer between the two gets
+    // through. Pin the address with a custom dispatcher if feeds ever come from strangers; today
+    // only the owner adds one.
+    const addresses = await resolve(new URL(url).hostname);
+    const isPrivate = (a: string) => PRIVATE.check(a, isIPv6(a) ? "ipv6" : "ipv4");
+    if (addresses.length === 0 || addresses.some(isPrivate)) {
+      throw new Error("the address isn't a public one");
+    }
     res = await fetch(url, {
       headers: { "user-agent": "overlap-import/1", accept: "text/calendar" },
       redirect: "manual",
