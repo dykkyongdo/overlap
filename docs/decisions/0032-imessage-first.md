@@ -1,7 +1,8 @@
 # 0032 iMessage first, the member texts first, SMS as the fallback
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-12
+- **Accepted:** 2026-12-02, by the owner, with the vendor still open and before the trial on a real iPhone that Consequences asks for. Nothing is built until a vendor is chosen and iMessage has its own design; until then overlap texts by SMS.
 - **Decision:** In v1, overlap texts members by **iMessage when their phone has it**, through a managed iMessage vendor, not a Mac of our own. The vendor is open between Photon, Sendblue and Linq, and is chosen after a trial (amended 2026-11-18; this named Linq before). Everyone else gets **SMS from the verified toll-free number** ([0023](0023-texting-in-canada.md)), with the same words. To keep the iMessage number safe:
   1. **The member texts first.** Sign-up ends with a button that opens Messages with a first text already written ("Hi overlap, it's Maya"). overlap answers with its contact card. Nothing is sent by iMessage to a member who hasn't texted first; until they do, they get SMS.
   2. **Unasked passes are spread out.** The Tuesday passes ([0029](0029-weekly-rhythm-and-plan-approval.md)) go out over about 30 minutes from 6 pm, not all at once.
@@ -47,4 +48,4 @@ The pass is the product, and how it looks in the thread shapes whether people sa
 - **Members' texts pass through another company.** The vendor is likely in the US, so this needs checking against [0010](0010-storage-hybrid.md) and BC PIPA [?].
 - **Something to watch during the pilot:** iMessage delivery failures, replies per pass for each line, and any "Report Junk". A ban means a new number and a text to members explaining it, so that text is written ahead of time.
 - **RCS stays the backup,** to try for Android members and to switch to if iMessage goes badly. The phone test from research 16 is still worth doing.
-- **When this is Accepted,** 0005 gets a line pointing here, and `docs/architecture.md` (Channel) is updated.
+- **On acceptance,** 0005 gained a line pointing here, and `docs/architecture.md` (Channel) was updated.

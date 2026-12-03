@@ -10,7 +10,7 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0002](0002-audience-and-v1-scope.md) | Audience and what v1 matches people to | Accepted | 2026-11-09 |
 | [0003](0003-canada-first.md) | Canada first, one city, built for many | Accepted; region amended by 0034 | 2026-11-09 |
 | [0004](0004-two-way-agent.md) | A two-way agent | Accepted | 2026-11-09 |
-| [0005](0005-channel-sms-and-web.md) | Channel: SMS and web, behind one messaging layer | Accepted | 2026-11-09 |
+| [0005](0005-channel-sms-and-web.md) | Channel: SMS and web, behind one messaging layer | Accepted; iMessage first added by 0032 | 2026-11-09 |
 | [0006](0006-one-pass-for-everything.md) | One pass for everything | Accepted | 2026-11-09 |
 | [0007](0007-agent-claude-with-tools.md) | The agent: Claude with tools, the server checks every call | Accepted | 2026-11-09 |
 | [0008](0008-platform-cloudflare-and-temporal.md) | Platform: Cloudflare and Temporal | Accepted | 2026-11-09 |
@@ -34,15 +34,15 @@ Each file has: Status, Date, Decision, Why it matters, Options considered, Evide
 | [0026](0026-evals-and-cost-cap.md) | Checking the agent: rule tests, a golden set, and a cost cap per member | Accepted | 2026-11-10 |
 | [0027](0027-visual-direction.md) | The look: the ticket, with City signal's structure | Accepted | 2026-11-10 |
 | [0028](0028-pilot-gate-and-order-of-v1.md) | The pilot gate, and the order v1 is built in | Rejected (2026-11-11) | 2026-11-11 |
-| [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Accepted | 2026-11-11 |
+| [0029](0029-weekly-rhythm-and-plan-approval.md) | A weekly rhythm, and approving plans instead of each asked-for option | Accepted; item 2 amended by 0036 | 2026-11-11 |
 | [0030](0030-sensitive-words-and-hard-limits.md) | Sensitive words stay off the text, and hard limits are server rules | Accepted | 2026-11-11 |
 | [0031](0031-pass-rules-tap-ignored-counts-english.md) | Passes: a tap counts, three ignored passes pause, a count may be shown, and v1 is English only | Accepted | 2026-11-11 |
-| [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Proposed | 2026-11-12 |
+| [0032](0032-imessage-first.md) | iMessage first, the member texts first, SMS as the fallback | Accepted (2026-12-02); the vendor is open | 2026-11-12 |
 | [0033](0033-texts-live-in-postgres.md) | Texts in and out live in Postgres; the member's Durable Object keeps the agent's own state (amends 0010) | Accepted; region amended by 0034 | 2026-11-13 |
 | [0034](0034-aws-region-us-west-2.md) | AWS and Temporal Cloud in us-west-2 (Oregon), not Canada (amends 0003, 0009, 0010, 0013, 0014, 0015, 0033) | Accepted | 2026-11-19 |
-| [0035](0035-an-ai-social-agent-asking-first.md) | overlap is an AI social agent, and asking comes first | Proposed | 2026-12-01 |
-| [0036](0036-approve-a-source-for-asked-answers.md) | A person approves a source once, for answers a member asked for (amends 0029) | Proposed | 2026-12-01 |
-| [0037](0037-hosting-overlap-runs-the-plan.md) | Hosting: overlap runs the plan, and a member greets | Proposed | 2026-12-01 |
+| [0035](0035-an-ai-social-agent-asking-first.md) | overlap is an AI social agent, and asking comes first | Accepted (2026-12-02) | 2026-12-01 |
+| [0036](0036-approve-a-source-for-asked-answers.md) | A person approves a source once, for answers a member asked for (amends 0029) | Accepted (2026-12-02) | 2026-12-01 |
+| [0037](0037-hosting-overlap-runs-the-plan.md) | Hosting: overlap runs the plan, and a member greets | Accepted (2026-12-02) | 2026-12-01 |
 
 ## Earlier decisions (MVP)
 
@@ -75,4 +75,7 @@ Made for the Vercel MVP before decisions had their own files. The reasoning is i
 - Host checks for outside hosts' plans ([0018](0018-safety-before-launch.md) covers members).
 - BC PIPA: is storing member Durable Object data in the US acceptable? The Act has no rule against it and expects notice and reasonable security ([0010](0010-storage-hybrid.md), [research 13](../../research/13-open-questions-checked.md)). Open only for a lawyer's read before launch.
 - Which mailing address overlap gives in its texts' identification ([0023](0023-texting-in-canada.md)).
+- Which iMessage vendor (Photon, Sendblue or Linq), after a trial on a real iPhone ([0032](0032-imessage-first.md)).
+- Does Ticketmaster, or a live web search limited to named sites, count as one source a person can approve ([0036](0036-approve-a-source-for-asked-answers.md))?
+- Luma's calendar feeds: its terms were read by keyword and the feeds aren't a documented API; a lawyer's read before the first member ([research 20](../../research/20-reading-listing-platforms.md)).
 - Which price to test first (a fee per yes or a membership), and when do payments come in?
