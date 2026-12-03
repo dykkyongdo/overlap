@@ -1,6 +1,6 @@
 # 0002 design: find it, bring someone, sort it out, get in
 
-- **Status:** Proposed build plan. Nothing here is built. It builds on [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), Accepted on 2026-11-10.
+- **Status:** Proposed build plan. Nothing here is built. Finding (M1 to M3: the migration, the import, three options) moved to [design 0005](0005-finding.md) on 2026-12-02, and the introduction half of M3 to [design 0004](0004-safety.md); what stays here is the relayed thread (M4), booking (M5), the calendar (M6) and the live Ticketmaster search. It builds on [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), Accepted on 2026-11-10.
 - **Date:** 2026-11-09
 - **Builds on:** [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), and [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0007](../decisions/0007-agent-claude-with-tools.md) (tools, the server checks every call), [0008](../decisions/0008-platform-cloudflare-and-temporal.md)–[0010](../decisions/0010-storage-hybrid.md) (Cloudflare, Temporal, storage), [0018](../decisions/0018-safety-before-launch.md) (REPORT, BLOCK, public first meetings), [0024](../decisions/0024-introductions-both-say-yes.md) (both say yes before a name is shared). Comes after [design 0001](0001-ask-get-a-pass-go.md).
 - **Evidence:** [research 05](../../research/05-agents-booking-and-payments.md). Labels: **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
@@ -136,14 +136,14 @@ Each source is one activity, so a broken feed doesn't stop the others. Imported 
 
 | Step | Build | What it teaches | Done when |
 | --- | --- | --- | --- |
-| M1 | The migration, and the owner adding plans through the hosting form | Migrations, the new plan columns | 20 real Vancouver plans for the next two weeks are in `plans` |
-| M2 | `ImportWorkflow` for iCal and organiser calendars (a Luma key first), plus a live Ticketmaster search with a day's cache | Scheduled workflows, upserts, parsing iCal, keeping secrets per organiser, an API under a quota | One organiser's calendar and Granville Island's feed import with no duplicates after a second run; a Ticketmaster search returns Vancouver events |
-| M3 | `search_plans` and `find_company` in the agent. `find_company`, `propose_intro` and the introduction's two passes are built in [design 0004](0004-safety.md), S4 (moved 2026-11-29: 0018's public-place rule is a rule on `propose_intro`); what stays here is the three options and the limits that need plan data | Tool design, SQL checks for blocks and limits | "anything saturday?" gets 3 options, and an introduction is queued for approval |
+| M1 | Moved to [design 0005](0005-finding.md), F1. The migration, and the owner adding plans through the hosting form | Migrations, the new plan columns | 20 real Vancouver plans for the next two weeks are in `plans` |
+| M2 | iCal import moved to [design 0005](0005-finding.md), F1; organiser calendars and Ticketmaster stay here. `ImportWorkflow` for iCal and organiser calendars (a Luma key first), plus a live Ticketmaster search with a day's cache | Scheduled workflows, upserts, parsing iCal, keeping secrets per organiser, an API under a quota | One organiser's calendar and Granville Island's feed import with no duplicates after a second run; a Ticketmaster search returns Vancouver events |
+| M3 | `search_plans` and `find_company` in the agent. `find_company`, `propose_intro` and the introduction's two passes are built in [design 0004](0004-safety.md), S4 (moved 2026-11-29: 0018's public-place rule is a rule on `propose_intro`); the three options and the "free only" limit are built in [design 0005](0005-finding.md), F2 | Tool design, SQL checks for blocks and limits | "anything saturday?" gets 3 options, and an introduction is queued for approval |
 | M4 | `ThreadWorkflow`: routing, relaying, the filter, the cap, quiet hours, LEAVE | Long-lived workflows with signals, a server-side filter | A two-phone test: relay, vote, a phone number blocked, closes the day after |
 | M5 | `BookingWorkflow` with Browser Run and the link fallback | Browser automation, stopping safely, fallbacks | 1 test form books; a page with a CAPTCHA falls back to the link |
 | M6 | (optional) calendar free and busy | OAuth, minimal scopes | A connected test calendar changes `find_company`'s results |
 
-**Ships as v0.3.0** once M1 to M5 work end to end (v0.1.0 is design 0001; v0.2.0 is the safety slice).
+**Its version is set when it is scheduled.** v0.1.0 is design 0001, v0.2.0 the safety slice and v0.3.0 finding ([design 0005](0005-finding.md)).
 
 ## 5. Decided with 0022, and still open
 
@@ -167,6 +167,8 @@ Questions 1 and 2 were decided when [0022](../decisions/0022-find-events-and-sta
    - A site that blocks an agent that identifies itself gets the link instead.
 
 **Decided with [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (2026-11-11): are the options in §1's story approved by a person?** The plan is, once. Options drawn from plans a person has already approved go out at once, as the story shows. Results from a live outside search (Ticketmaster) wait for a person. Unasked passes go out on Tuesdays at about 6 pm.
+
+**Decided with [0036](../decisions/0036-approve-a-source-for-asked-answers.md) (2026-12-02):** a person may approve a source once, and its plans then answer a question at once. Built in [design 0005](0005-finding.md).
 
 ## 6. Checks run on 2026-11-09
 
