@@ -377,6 +377,17 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(await importer.finishPassedPlans()).toBeGreaterThanOrEqual(1);
     expect((await plans()).map((p) => p.status)).toEqual(["done", "live"]);
 
+    // The feed moves a finished plan to a later date: it is live again. A cancelled one stays.
+    await sql`update sources set status = 'proposed' where id = ${id}`;
+    await sql`update plans set status = 'cancelled' where source_id = ${id} and source_event_id = 'b'`;
+    feedText = calendar(vevent("a", "Board games", soon), vevent("b", "Life drawing", soon));
+    await importer.importSource(id);
+    expect((await plans()).map((p) => p.status)).toEqual(["live", "cancelled"]);
+
+    // An id too long to store is left out, not cut short.
+    feedText = calendar(vevent("x".repeat(301), "Long id", soon));
+    expect(await importer.importSource(id)).toEqual({ plans: 0, skipped: 1, error: null });
+
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
   });

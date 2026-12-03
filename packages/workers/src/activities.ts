@@ -47,17 +47,38 @@ export interface ImportResult {
 
 const FEED_MAX_BYTES = 2_000_000;
 
-/** Fetches a feed's text. Once a day per source, and it says who is asking (design 0005). */
-async function fetchFeed(url: string): Promise<string> {
-  if (!url.startsWith("https://")) throw new Error("not an https address");
-  const res = await fetch(url, {
-    headers: { "user-agent": "overlap-import/1", accept: "text/calendar" },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) throw new Error(`the feed answered ${res.status}`);
-  const text = await res.text();
-  if (text.length > FEED_MAX_BYTES) throw new Error("the feed is over 2 MB");
-  return text;
+/**
+ * Fetches a feed's text. Once a day per source, and it says who is asking (design 0005).
+ * Redirects are followed by hand, so every hop is https, and the body is read with a byte cap,
+ * so a huge or endless answer is dropped and not held in memory.
+ */
+export async function fetchFeed(url: string): Promise<string> {
+  const signal = AbortSignal.timeout(20_000);
+  let res: Response | undefined;
+  for (let hop = 0; hop < 4; hop++) {
+    if (!url.startsWith("https://")) throw new Error("not an https address");
+    res = await fetch(url, {
+      headers: { "user-agent": "overlap-import/1", accept: "text/calendar" },
+      redirect: "manual",
+      signal,
+    });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) break;
+    await res.body?.cancel();
+    url = new URL(next, url).href;
+    res = undefined;
+  }
+  if (!res) throw new Error("too many redirects");
+  if (!res.ok || !res.body) throw new Error(`the feed answered ${res.status}`);
+
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of res.body) {
+    bytes += chunk.length;
+    if (bytes > FEED_MAX_BYTES) throw new Error("the feed is over 2 MB");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 /**
@@ -349,7 +370,9 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
 
       const now = Date.now();
       const rows = parsed.events
-        .filter((e) => e.startsAt.getTime() > now) // feeds list past events too
+        // Feeds list past events too. An id too long to store is left out, not cut short: two
+        // cut ids could be the same, and an event must keep its own.
+        .filter((e) => e.startsAt.getTime() > now && e.uid.length <= 300)
         .map((e) => ({
           title: e.title.slice(0, 200),
           description: e.description.slice(0, 4000),
@@ -361,18 +384,22 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
           startsAt: e.startsAt,
           endsAt: e.endsAt,
           sourceId,
-          sourceEventId: e.uid.slice(0, 300),
+          sourceEventId: e.uid,
           sourceUrl: e.url?.slice(0, 500) ?? null,
         }));
-      if (rows.length > 0) {
-        // A changed event updates its plan. Its status, and whether a person approved it or
-        // switched it off, are left as they are.
+      // In batches: one statement holds about 65,000 values, and a row uses 12.
+      for (let i = 0; i < rows.length; i += 500) {
+        // A changed event updates its plan. Whether a person approved it, switched it off or
+        // cancelled it is left as it is. A plan marked done that the feed has moved to a later
+        // date is live again.
         await sql`
-          insert into plans ${sql(rows)}
+          insert into plans ${sql(rows.slice(i, i + 500))}
           on conflict (source_id, source_event_id) do update set
             title = excluded.title, description = excluded.description, tags = excluded.tags,
             venue = excluded.venue, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
-            source_url = excluded.source_url`;
+            source_url = excluded.source_url,
+            status = case when plans.status = 'done' and excluded.starts_at > now()
+                          then 'live' else plans.status end`;
       }
       await sql`update sources set last_fetched_at = now(), last_error = null where id = ${sourceId}`;
       return {
