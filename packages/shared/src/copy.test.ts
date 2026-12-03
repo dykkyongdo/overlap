@@ -128,3 +128,16 @@ describe("the words", () => {
     expect(copy.smsSafe("It’s “great” — see you… \u{1F3C3}")).toBe('It\'s "great" - see you...');
   });
 });
+
+test("an imported plan has no meeting point, so the texts give its venue", () => {
+  const imported = { ...plan, meetPoint: "" };
+  for (const text of [
+    copy.youreIn(imported),
+    copy.introduced(imported, "Sam"),
+    copy.reminder(imported),
+  ]) {
+    expect(text).toContain("Kits Beach");
+    expect(text).not.toMatch(/at [.,]/);
+  }
+  expect(copy.youreIn(plan)).toContain("the Kits pool steps");
+});

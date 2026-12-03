@@ -329,6 +329,25 @@ infra/prod-sql.sh "update reports set about_person_id = null, plan_id = null whe
 
 A member who asks what overlap holds about them, or for a correction, is answered by a person, by hand: the privacy page promises it and there is no code for it.
 
+## Sources (design 0005, sections 4 and 5)
+
+Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/sources`). A source is one named iCal feed, approved once by a person (decision 0036). The worker reads every source that isn't off each day at 5 am Vancouver time, and adds or updates its coming plans.
+
+**Which feeds first is the owner's call.** The ones read so far are in [research note 21](../research/21-the-first-feeds.md): the Roundhouse community centre (`https://www.roundhouse.ca/events/?ical=1`), Luma's Vancouver page and single Luma calendars (`https://api.lu.ma/ics/get?entity=...`, copied from "Add to calendar" on the page). Luma's terms were read by keyword only, and a lawyer's read is open (design 0005, section 11). The city and the library publish no iCal feed.
+
+**Until F2.1 ships,** an imported plan is found by the agent's search like a typed-in one, whatever its source's status, and so is a plan you switched off. Every pass still waits in the inbox, and only your phone is texted, so reject any you don't want.
+
+### Add a source and see its plans
+
+1. **Add it.** Under "Add a source": a name, the feed's https address, the city and the time zone (for times that carry none). It starts as `proposed`: imported, and each plan waits for a person.
+2. **Read it now,** not at 5 am. Temporal Cloud, namespace `overlap.k0v4f`, Schedules, `import-daily`, then Trigger [I: the button's name]. One `ImportWorkflow` runs, with one activity per source; it takes seconds.
+3. **Look.** Reload Sources: the source says "last read" with a time and how many plans are to come. Open it to see them, each with its listing link. A failed read shows its error there; the next day's read tries again.
+4. **Read the plans before approving.** Switch off any that is private, not welcoming, or wrong for overlap. Approving is recorded once, as `owner`; it changes nothing that is sent until F2, and after that it lets the source's plans answer a member at once.
+
+**Switching off** a plan or a whole source hides it and closes the offers nobody has answered: their workflows are cancelled and nobody is told. A member who already said yes is yours to text. If the button says someone said yes while it closed, text them too. A source that is off stays off: it isn't read, can't be approved, and there is no button to turn it back on.
+
+**What to watch.** A feed's address can change without notice (Luma's aren't a documented API): the last error says so. The same event on two feeds becomes two plans; switch one off.
+
 ## When it fails
 
 What went wrong while setting up M6, and the fix for each.
@@ -355,3 +374,5 @@ What went wrong while setting up M6, and the fix for each.
 | A Cloudflare build fails on every push, or `overlap-agent` suddenly runs the dev config | Workers Builds (Cloudflare's GitHub link) is connected; only `deploy.yml` deploys | Dashboard, Workers & Pages, the project, Settings, Builds: Disconnect. Delete the empty Worker it made |
 | Every text begins `Sent from your Twilio trial account` | The Twilio account is a trial; it also texts only verified numbers | Upgrade the account before the first real member |
 | A workflow fails with a value that looks like `<...>` | A variable was set to placeholder text | `gh variable list`, then `gh variable set NAME --body <the real value>` |
+| No `import-daily` in Temporal Cloud's Schedules | The worker couldn't create it when it started (`/overlap/worker` says `couldn't create the import-daily schedule`), for example a key without write on the namespace | Fix what the log says, then restart the worker: `aws ecs update-service --cluster overlap --service overlap-worker --force-new-deployment`. It creates the Schedule on start |
+| A source says `the feed answered 403` (or another status) | The site refuses the worker, or the address moved | Open the address in a browser; if it moved, switch the source off and add the new address |
