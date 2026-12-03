@@ -22,7 +22,10 @@ export interface IcalEvent {
 
 export interface ParsedFeed {
   events: IcalEvent[];
-  /** Events left out: no id, title, start time or place; cancelled; or repeating. */
+  /**
+   * Events left out: no id, title, start time or place (a link or a date with no time counts
+   * as none); cancelled; repeating; a second event with an id already seen; or never closed.
+   */
   skipped: number;
 }
 
@@ -53,12 +56,14 @@ function instant(prop: Property, feedTimeZone: string): Date | null {
     number,
     number,
   ];
+  // Date.UTC would roll month 13 or hour 25 over into a real date.
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
   let at: Date;
   if (m[7] === "Z") {
     at = new Date(Date.UTC(year, month - 1, day, hour, minute));
   } else {
     // A wall-clock time: in the zone the property names, or the feed's own when it names none.
-    const zone = /(?:^|;)TZID=([^;]+)/i.exec(prop.params)?.[1] ?? feedTimeZone;
+    const zone = /;TZID=("?)([^";]+)\1/i.exec(prop.params)?.[2] ?? feedTimeZone;
     try {
       at = fromLocal({ year, month, day, hour, minute }, zone);
     } catch {
@@ -78,32 +83,40 @@ export function parseIcal(text: string, feedTimeZone: string): ParsedFeed {
   const lines = text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
 
   const events: IcalEvent[] = [];
+  const seen = new Set<string>();
   let skipped = 0;
   let current: Map<string, Property> | null = null;
   let nested = 0; // inside an alarm or another block within the event
 
   for (const line of lines) {
     if (line === "BEGIN:VEVENT") {
+      if (current) skipped++; // the one before was never closed
       current = new Map();
       nested = 0;
       continue;
     }
     if (!current) continue; // the calendar's header, and time zone blocks
-    if (line.startsWith("BEGIN:")) nested++;
-    else if (line.startsWith("END:") && nested > 0) nested--;
-    else if (line === "END:VEVENT") {
+    // Before the nested check, so an alarm that is never closed doesn't swallow the event's end.
+    if (line === "END:VEVENT") {
       const event = toEvent(current, feedTimeZone);
-      if (event) events.push(event);
-      else skipped++;
+      // One plan per id: a second event with the same id is dropped.
+      if (event && !seen.has(event.uid)) {
+        seen.add(event.uid);
+        events.push(event);
+      } else skipped++;
       current = null;
-    } else if (nested === 0) {
-      const m = /^([A-Za-z0-9-]+)((?:;[^:]*)?):(.*)$/.exec(line);
+    } else if (line.startsWith("BEGIN:")) nested++;
+    else if (line.startsWith("END:")) nested = Math.max(0, nested - 1);
+    else if (nested === 0) {
+      // A parameter's value may be quoted, and a quoted value may hold a colon.
+      const m = /^([A-Za-z0-9-]+)((?:;(?:"[^"]*"|[^":;])*)*):(.*)$/.exec(line);
       const name = m?.[1]?.toUpperCase();
       // The first of each property wins.
       if (m && name && !current.has(name))
         current.set(name, { params: m[2] ?? "", value: m[3] ?? "" });
     }
   }
+  if (current) skipped++; // the text ended inside an event
   return { events, skipped };
 }
 
@@ -112,7 +125,8 @@ function toEvent(props: Map<string, Property>, feedTimeZone: string): IcalEvent 
 
   // ponytail: a repeating event is skipped, since none of the feeds in research note 21 has one
   // (each occurrence is its own event). Use an iCal library when a feed we want does.
-  if (props.has("RRULE") || props.has("RDATE")) return null;
+  // RECURRENCE-ID is one changed occurrence of a series: it has the series' id and no rule.
+  if (props.has("RRULE") || props.has("RDATE") || props.has("RECURRENCE-ID")) return null;
   if (text("STATUS").toUpperCase() === "CANCELLED") return null;
 
   const uid = text("UID");
@@ -128,6 +142,7 @@ function toEvent(props: Map<string, Property>, feedTimeZone: string): IcalEvent 
   const endsAt = end ? instant(end, feedTimeZone) : null;
   // The feed's URL, or (Luma) the first link in the description.
   const link = text("URL") || /https:\/\/[^\s<>"]+/.exec(description)?.[0] || "";
+  const url = link.replace(/[).,;!?]+$/, ""); // "(see https://…)." ends with the sentence's marks
 
   return {
     uid,
@@ -136,7 +151,7 @@ function toEvent(props: Map<string, Property>, feedTimeZone: string): IcalEvent 
     venue,
     startsAt,
     endsAt: endsAt && endsAt > startsAt ? endsAt : null,
-    url: /^https:\/\//i.test(link) ? link : null,
+    url: /^https:\/\//i.test(url) ? url : null,
     tags: list(props.get("CATEGORIES")?.value ?? ""),
   };
 }

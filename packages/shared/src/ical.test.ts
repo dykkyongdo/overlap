@@ -63,7 +63,9 @@ test.each([
     "a zone that doesn't exist",
     [...without("DTSTART"), "DTSTART;TZID=Mars/Olympus:20261205T190000"],
   ],
+  ["a date that doesn't exist", [...without("DTSTART"), "DTSTART:20261305T250000Z"]],
   ["cancelled", [...good, "STATUS:CANCELLED"]],
+  ["one changed occurrence of a series", [...good, "RECURRENCE-ID:20261205T030000Z"]],
   ["repeating", [...good, "RRULE:FREQ=WEEKLY"]],
 ])("an event with %s is skipped, not guessed", (_name, lines) => {
   expect(parseIcal(feed(event(...lines)), TZ)).toEqual({ events: [], skipped: 1 });
@@ -105,4 +107,42 @@ test("an end that isn't after the start is dropped, and an alarm's lines aren't 
 test("text that isn't a calendar gives nothing", () => {
   expect(parseIcal("<html>Not found</html>", TZ)).toEqual({ events: [], skipped: 0 });
   expect(parseIcal("", TZ)).toEqual({ events: [], skipped: 0 });
+});
+
+test("quoted parameters: a quoted zone is read, and a colon inside quotes isn't the value's start", () => {
+  const { events } = parseIcal(
+    feed(
+      event(
+        ...without("DTSTART"),
+        'DTSTART;TZID="America/Toronto":20261205T190000',
+        'DESCRIPTION;ALTREP="http://example.com/a":Real text (see https://example.com/x).',
+      ),
+    ),
+    "UTC",
+  );
+  expect(events[0]?.startsAt.toISOString()).toBe("2026-12-06T00:00:00.000Z");
+  expect(events[0]?.description).toBe("Real text (see https://example.com/x).");
+  expect(events[0]?.url).toBe("https://example.com/x");
+});
+
+test("a second event with the same id is dropped and counted", () => {
+  const other = good.map((l) => (l.startsWith("SUMMARY") ? "SUMMARY:Moved" : l));
+  const { events, skipped } = parseIcal(feed(event(...good), event(...other)), TZ);
+  expect(events.map((e) => e.title)).toEqual(["Board games"]);
+  expect(skipped).toBe(1);
+});
+
+test("an alarm or an event that is never closed loses nothing silently", () => {
+  // The alarm has no END: the event still ends, and keeps what came before the alarm.
+  const openAlarm = parseIcal(feed(event(...good, "BEGIN:VALARM", "TRIGGER:-PT1H")), TZ);
+  expect(openAlarm).toMatchObject({ events: [{ uid: "a1" }], skipped: 0 });
+
+  // An event with no END, then a good one; and the text ending inside an event.
+  const b = good.map((l) => (l === "UID:a1" ? "UID:b2" : l));
+  const open = ["BEGIN:VEVENT", ...good].join("\r\n");
+  expect(parseIcal(feed(open, event(...b)), TZ)).toMatchObject({
+    events: [{ uid: "b2" }],
+    skipped: 1,
+  });
+  expect(parseIcal(`BEGIN:VCALENDAR\r\n${open}`, TZ)).toEqual({ events: [], skipped: 1 });
 });

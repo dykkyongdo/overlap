@@ -1,6 +1,6 @@
 # 0005 design: ask, and it finds the thing
 
-- **Status:** Proposed build plan. Nothing here is built.
+- **Status:** Proposed build plan, being built: F1.2 (the iCal parser) is done; the rest is not.
 - **Date:** 2026-12-02
 - **Builds on:** Accepted decisions [0035](../decisions/0035-an-ai-social-agent-asking-first.md) (asking first, standing asks, the forwarded link, on top of the listing platforms), [0036](../decisions/0036-approve-a-source-for-asked-answers.md) (a person approves a source once), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) (overlap finds events; answers to a question don't count against the weekly limit), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (approved plans go out at once when asked for), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits are server rules), [0018](../decisions/0018-safety-before-launch.md) and [0024](../decisions/0024-introductions-both-say-yes.md) (blocks, checked in SQL), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set), [0017](../decisions/0017-migrations-dbmate.md).
 - **Follows:** [design 0004](0004-safety.md), shipped as v0.2.0. It takes M1 to M3 of [design 0002](0002-find-coordinate-book.md); the relayed thread and booking stay there.
@@ -10,7 +10,7 @@
 
 ## 1. The slice in one story
 
-> The owner adds the library's feed, a community centre's calendar and Luma's Vancouver feed in the inbox and approves both. That night the import brings in 40 plans.
+> The owner adds the library's feed, a community centre's calendar and Luma's Vancouver feed in the inbox and approves all three. That night the import brings in 40 plans.
 > Sam texts: *"anything to do saturday?"*
 > overlap, within seconds: *"Three for Saturday: 1) Kits run club, 9am, Kits Beach 2) Board games night, 2pm, Storm Crow 3) Open studio, 6pm, Main St. Reply 1, 2 or 3."*
 > Sam: *"2"*. overlap: *"You're in for board games, Sat 2pm at Storm Crow. I'll remind you the day before."*
@@ -78,8 +78,8 @@ An imported plan has no meeting point; `meet_point` stays required for typed-in 
 - **What a source is** (0036): one named feed or calendar. A plan someone types in is never a source.
 - **Adding one:** the owner pastes a feed URL in the inbox. It starts `proposed`: its plans are imported and can be found, and each waits for a person. `approved` lets its plans answer a question at once. `off` stops the import and hides its plans.
 - **`ImportWorkflow`** runs daily on a Temporal Schedule the worker creates if it's missing. One activity per source, so a broken feed doesn't stop the others: fetch, parse, upsert by source and event id, record the fetch. A last step marks plans that have passed as `done`.
-- **What an event needs:** a title, a start time and a place. One without all three is skipped, not guessed. A changed event updates its plan; an event that leaves the feed is left alone until it passes. `// ponytail: an event removed from a feed stays offerable until its date; mark it off when a feed shows it happens.`
-- **Parsing** is a pure function in `packages/shared` (`ical.ts`), with no iCal library: the feeds looked at in F1.2 use plain times and no repeat rules [V], [research 21](../../research/21-the-first-feeds.md). A repeating or all-day event is skipped.
+- **What an event needs:** an id, a title, a start time and a place. One without all four is skipped, not guessed. So is a cancelled event, one whose place is only a link (Luma, when the host hides the address), and a second event with an id already seen. The parser returns the events and a count of what it skipped, which the import records with the fetch. A changed event updates its plan; an event that leaves the feed is left alone until it passes. `// ponytail: an event removed from a feed stays offerable until its date; mark it off when a feed shows it happens.`
+- **Parsing** is a pure function in `packages/shared` (`ical.ts`), with no iCal library: the feeds looked at in F1.2 use plain times and no repeat rules [V], [research 21](../../research/21-the-first-feeds.md). A repeating or all-day event is skipped, and so is one changed occurrence of a repeating series.
 - **Not only listing platforms** (the owner, 2026-12-03). Luma is one source among several, never the one the catalogue depends on: its feed isn't a documented API and its terms weren't read by a lawyer ([research 20](../../research/20-reading-listing-platforms.md)). The catalogue has four legs: public institutions' own calendars (the library, community centres), plans the owner types in, overlap's own hosted plans ([0037](../decisions/0037-hosting-overlap-runs-the-plan.md), the next slice), and listing platforms last. Switching Luma off must leave every "done when" in this design still passing.
 - **The library gets its own parser** (F1.7). It publishes RSS with its own event fields, not iCal, and its events are free, which no iCal feed says [V], [research 21](../../research/21-the-first-feeds.md). `sources.kind` gains a second value by migration. The city's pages refuse a script [V], so the city is not a source.
 - **Being polite:** one fetch a day per source (Luma asks for 12 hours at most [V]), with a user agent that names overlap.
