@@ -32,6 +32,7 @@ const run: PlanResult = {
   venue: "Kits Beach",
   startsAt: THU_6PM,
   timezone: TZ,
+  offerable: true,
 };
 
 /** A turn with fakes that record what they were asked. */
