@@ -1,0 +1,115 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Roundhouse Community Centre - ECPv6.15.12.2//NONSGML v1.0//EN
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Roundhouse Community Centre
+X-ORIGINAL-URL:https://www.roundhouse.ca
+X-WR-CALDESC:Events for Roundhouse Community Centre
+REFRESH-INTERVAL;VALUE=DURATION:PT1H
+X-Robots-Tag:noindex
+X-PUBLISHED-TTL:PT1H
+BEGIN:VTIMEZONE
+TZID:America/Vancouver
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0800
+TZOFFSETTO:-0700
+TZNAME:PDT
+DTSTART:20250309T100000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0700
+TZOFFSETTO:-0800
+TZNAME:PST
+DTSTART:20251102T090000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0800
+TZOFFSETTO:-0700
+TZNAME:PDT
+DTSTART:20260308T100000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0700
+TZOFFSETTO:-0800
+TZNAME:PST
+DTSTART:20261101T090000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0800
+TZOFFSETTO:-0700
+TZNAME:PDT
+DTSTART:20270314T100000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0700
+TZOFFSETTO:-0800
+TZNAME:PST
+DTSTART:20271107T090000
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:-0800
+TZOFFSETTO:-0700
+TZNAME:PDT
+DTSTART:20280312T100000
+END:DAYLIGHT
+BEGIN:STANDARD
+TZOFFSETFROM:-0700
+TZOFFSETTO:-0800
+TZNAME:PST
+DTSTART:20281105T090000
+END:STANDARD
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTART;TZID=America/Vancouver:20261203T160000
+DTEND;TZID=America/Vancouver:20261203T193000
+DTSTAMP:20261203T114532
+CREATED:20261117T211004Z
+LAST-MODIFIED:20261119T171128Z
+UID:10000814-1796313600-1796326200@www.roundhouse.ca
+SUMMARY:Project EveryBODY: Celebrating All Abilities on Stage & Screen
+DESCRIPTION:A Roundhouse partnership with Open Door Group Thu Dec 3\, 4:00 – 7:30 PM Exhibition Hall & Performance CentreInfo & Registration: EventbriteJoin us on December 3 for Project EveryBODY: Celebrating All Abilities on Stage & Screen\, an evening recognizing the United Nations International Day of Persons with Disabilities. The event will feature a panel discussion on disability and authentic representation in stage and screen\, networking opportunities\, a community resource fair\, live music\, refreshments\, and an inclusive dance performance presented in partnership with All Bodies Dance Project.
+URL:https://www.roundhouse.ca/event/international-day-of-disabilities-project-everybody-inclusion-dance/
+LOCATION:British Columbia
+CATEGORIES:Dance
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/Vancouver:20261203T193000
+DTEND;TZID=America/Vancouver:20261203T213000
+DTSTAMP:20261203T114532
+CREATED:20261112T171623Z
+LAST-MODIFIED:20261112T172030Z
+UID:10000805-1796326200-1796333400@www.roundhouse.ca
+SUMMARY:Phenomena
+DESCRIPTION:A Roundhouse partnership with All Bodies Dance ProjectThursday\, December 3\, 7:30pm*Free preview performance in celebration of International Day of Person with Disabilities presented by Project EveryBODYFriday\, December 4\, 7:30pmSaturday\, December 5\, 4pm \n\n\n\nPerformance CentreTickets allbodies.caFeaturing three new works created and performed by All Bodies DanceProject’s diverse community of artists with and without disabilities.With thanks to Canada Council for the Arts\, Vancouver Park Board
+URL:https://www.roundhouse.ca/event/phenomena/2026-12-03/
+LOCATION:Roundhouse Arts & Recreation Centre\, 181 Roundhouse Mews\, Vancouver\, British Columbia\, V6Z 2W3\, Canada
+CATEGORIES:Dance
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/Vancouver:20261206T100000
+DTEND;TZID=America/Vancouver:20261206T120000
+DTSTAMP:20261203T114532
+CREATED:20261110T205706Z
+LAST-MODIFIED:20261110T205745Z
+UID:10000804-1796551200-1796558400@www.roundhouse.ca
+SUMMARY:Pet Photos with Santa
+DESCRIPTION:Sunday\, Dec 6 10am to 12pmExhibition Hall \n\n\n\nBring your furry friends to meet Santa\, snap a cute holiday memory and celebrate the season together. All pets welcome.  \n\n\n\nEvent by donation.
+URL:https://www.roundhouse.ca/event/pet-photos-with-santa/
+LOCATION:Roundhouse Arts & Recreation Centre\, 181 Roundhouse Mews\, Vancouver\, British Columbia\, V6Z 2W3\, Canada
+CATEGORIES:Family-friendly,Holiday Season,Special Event
+END:VEVENT
+BEGIN:VEVENT
+DTSTART;TZID=America/Vancouver:20261206T130000
+DTEND;TZID=America/Vancouver:20261206T170000
+DTSTAMP:20261203T114532
+CREATED:20260914T232049Z
+LAST-MODIFIED:20261118T174310Z
+UID:10000791-1796562000-1796576400@www.roundhouse.ca
+SUMMARY:Concord Christmas
+DESCRIPTION:Concord Pacific Presents in Partnership with RoundhouseCONCORD CHRISTMASEntry by Donation;Registration not required \n\n\n\n\n\nCelebrate the season at the Roundhouse with photos with Santa\, live entertainment by Quayside Voices and the Elizabeth Irving Duo\, cookie decoration\, holiday crafts\, face painting and festive lights. Bring the family and enjoy hot chocolate at this cheerful holiday event. Proudly supported by Prompton Real Estate and Novus.  \n\n\n\n\n\n\nPhoto of Concord Christmas 2024\n\n\n\n\n\n\n\nPhoto of Concord Christmas 2024\n\n\n\n\n\nPhoto of Concord Christmas 2024\n\n\n\n\n\n\n\nPhoto of Concord Christmas 2024\n\n\n\n\n\nPhoto of Concord Christmas 2024
+URL:https://www.roundhouse.ca/event/concord-christmas/
+LOCATION:Roundhouse Arts & Recreation Centre\, 181 Roundhouse Mews\, Vancouver\, British Columbia\, V6Z 2W3\, Canada
+CATEGORIES:Family-friendly,Holiday Season,Special Event
+END:VEVENT
+END:VCALENDAR
