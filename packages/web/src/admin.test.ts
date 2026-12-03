@@ -177,6 +177,11 @@ test("a form's clock time is read in its zone, on both sides of the clock change
   expect(instantOf("2026-12-05T19:00", "Mars/Olympus")).toBeNull();
   expect(instantOf("tomorrow", "UTC")).toBeNull();
   expect(instantOf("2026-13-45T19:00", "UTC")).toBeNull();
+  // Neither is rolled forward into a time nobody typed: a date that doesn't exist, and the hour
+  // Toronto's clocks skip in spring. The hour they repeat in the fall is the first of the two.
+  expect(instantOf("2026-02-30T10:00", "America/Toronto")).toBeNull();
+  expect(instantOf("2026-03-08T02:30", "America/Toronto")).toBeNull();
+  expect(instantOf("2026-11-01T01:30", "America/Toronto")).toBe("2026-11-01T05:30:00.000Z");
 });
 
 test("the catalogue's actions, called directly without the cookie, are refused before the agent", async () => {
@@ -232,7 +237,12 @@ test("a plan form the agent would misread is stopped here, and its refusals are 
   expect(await addPlan("", fields({ ...PLAN_FORM, timezone: "Mars/Olympus" }))).toMatch(/times/);
   // "free" would reach the agent as null, which means "price not known".
   expect(await addPlan("", fields({ ...PLAN_FORM, price: "free" }))).toMatch(/numbers/);
+  expect(await addPlan("", fields({ ...PLAN_FORM, capacity: "Infinity" }))).toMatch(/numbers/);
   expect(agent.fetch).not.toHaveBeenCalled();
+
+  // A capacity that isn't whole goes to the agent as typed, for it to refuse; it isn't rounded.
+  await addPlan("", fields({ ...PLAN_FORM, capacity: "2.5" }));
+  expect(await agent.fetch.mock.calls[0]?.[0].json()).toMatchObject({ capacity: 2.5 });
 
   agent.fetch.mockResolvedValueOnce(new Response("venue is needed", { status: 400 }));
   expect(await addPlan("", fields(PLAN_FORM))).toBe("venue is needed");

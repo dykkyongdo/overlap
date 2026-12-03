@@ -50,9 +50,9 @@ async function post(
   if (!res.ok) return (await res.text()) || `The agent answered ${res.status}.`;
   // Switching off closes unanswered offers; someone can say yes while it does (the agent's
   // closeOffers), and their reminders are gone, so the owner is told to text them.
-  const { saidYesMeanwhile: n = 0 } = (await res.json().catch(() => ({}))) as {
-    saidYesMeanwhile?: number;
-  };
+  const { saidYesMeanwhile: n = 0 } = (
+    verb === "off" ? await res.json().catch(() => ({})) : {}
+  ) as { saidYesMeanwhile?: number };
   refresh();
   return n > 0 ? `Off. ${n} said yes while it closed: text them yourself.` : "";
 }
@@ -125,16 +125,17 @@ export async function addPlan(_previous: string, form: FormData): Promise<string
   const startsAt = instantOf(text("startsAt"), timezone);
   const endsAt = text("endsAt") ? instantOf(text("endsAt"), timezone) : null;
   if (!startsAt || (text("endsAt") && !endsAt)) {
-    return "Give the times as a date and a time, in a real time zone.";
+    return "Give the times as a date and a time that exist, in a real time zone.";
   }
-  // Empty is "not known"; NaN would turn into the same null on its way to the agent.
-  const number = (value: string, times = 1) =>
-    value === "" ? null : Math.round(Number(value) * times);
+  // Empty is "not known". Anything that isn't a number would turn into the same null on its way
+  // to the agent, so it stops here; the agent refuses a capacity that isn't whole.
+  const number = (value: string) => (value === "" ? null : Number(value));
   const capacity = number(text("capacity"));
-  const priceCents = number(text("price"), 100);
-  if (Number.isNaN(capacity) || Number.isNaN(priceCents)) {
+  const price = number(text("price"));
+  if (![capacity, price].every((n) => n === null || Number.isFinite(n))) {
     return "Capacity and price must be numbers.";
   }
+  const priceCents = price === null ? null : Math.round(price * 100);
   return create("/admin/plans", {
     title: text("title"),
     description: text("description"),

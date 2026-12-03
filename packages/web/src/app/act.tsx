@@ -35,7 +35,10 @@ export function Fill(props: {
     event.preventDefault();
     const form = event.currentTarget;
     start(async () => {
-      const refusal = await props.action("", new FormData(form));
+      // A throw (the agent out of reach) would otherwise look like nothing happened.
+      const refusal = await props
+        .action("", new FormData(form))
+        .catch(() => "That didn't go through. Try again, or look at the agent's log.");
       setError(refusal);
       if (!refusal) form.reset();
     });
