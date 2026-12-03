@@ -2,6 +2,7 @@
 // deterministic workflow sandbox, so nothing here may touch the network, the clock or a database.
 // Migrations live in ../db/migrations (applied by dbmate); queries arrive with M2 and M3.
 
+export * from "./bibliocommons.ts";
 export * as copy from "./copy.ts";
 export * from "./ical.ts";
 export * from "./replies.ts";

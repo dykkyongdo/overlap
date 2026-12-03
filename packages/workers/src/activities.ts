@@ -15,13 +15,16 @@ import {
   hasSensitiveWord,
   type IntroSide,
   type IntroStatus,
+  type ParsedFeed,
   type PassStatus,
   type PersonStatus,
   type Plan,
   type PlanStatus,
+  parseBiblioCommons,
   parseIcal,
   passWorkflowId,
   type RequestStatus,
+  type SourceKind,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import { ApplicationFailure } from "@temporalio/activity";
@@ -112,6 +115,33 @@ export async function fetchFeed(url: string, resolve = addressesOf): Promise<str
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+// ponytail: 20 pages of 25 is about ten days of the library's events, which is as far ahead as a
+// member asks. Raise it, or ask by date, if plans further out are wanted.
+const MAX_PAGES = 20;
+
+/**
+ * A BiblioCommons feed, page by page (`?page=2`), until a page is empty. An event that moves to
+ * the next page while the pages are read is kept once.
+ */
+async function readPages(url: string, feed: (url: string) => Promise<string>): Promise<ParsedFeed> {
+  const events = new Map<string, ParsedFeed["events"][number]>();
+  let skipped = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const pageUrl = new URL(url);
+    pageUrl.searchParams.set("page", String(page));
+    const text = await feed(pageUrl.href);
+    if (!text.includes("<rss")) throw new Error("not an RSS feed");
+    const parsed = parseBiblioCommons(text);
+    if (parsed.events.length + parsed.skipped === 0) break;
+    skipped += parsed.skipped;
+    for (const event of parsed.events) {
+      if (events.has(event.uid)) skipped++;
+      else events.set(event.uid, event);
+    }
+  }
+  return { events: [...events.values()], skipped };
 }
 
 /**
@@ -385,15 +415,20 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
      * with its length capped, and never run.
      */
     async importSource(sourceId: string): Promise<ImportResult> {
-      const [source] = await sql<{ url: string; city: string; timezone: string }[]>`
-        select url, city, timezone from sources where id = ${sourceId} and status <> 'off'`;
+      const [source] = await sql<
+        { url: string; city: string; timezone: string; kind: SourceKind }[]
+      >`
+        select url, city, timezone, kind from sources where id = ${sourceId} and status <> 'off'`;
       if (!source) return { plans: 0, skipped: 0, error: "no such source, or it is off" };
 
-      let parsed: ReturnType<typeof parseIcal>;
+      let parsed: ParsedFeed;
       try {
-        const text = await feed(source.url);
-        if (!text.includes("BEGIN:VCALENDAR")) throw new Error("not a calendar");
-        parsed = parseIcal(text, source.timezone);
+        if (source.kind === "bibliocommons") parsed = await readPages(source.url, feed);
+        else {
+          const text = await feed(source.url);
+          if (!text.includes("BEGIN:VCALENDAR")) throw new Error("not a calendar");
+          parsed = parseIcal(text, source.timezone);
+        }
       } catch (e) {
         const error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
         await sql`
@@ -419,8 +454,10 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
           sourceId,
           sourceEventId: e.uid,
           sourceUrl: e.url?.slice(0, 500) ?? null,
+          // The library's events are free [S, research note 21]; an iCal feed says nothing.
+          priceCents: source.kind === "bibliocommons" ? 0 : null,
         }));
-      // In batches: one statement holds about 65,000 values, and a row uses 12.
+      // In batches: one statement holds about 65,000 values, and a row uses 13.
       for (let i = 0; i < rows.length; i += 500) {
         // A changed event updates its plan. Whether a person approved it, switched it off or
         // cancelled it is left as it is. A plan marked done that the feed has moved to a later
@@ -430,7 +467,7 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
           on conflict (source_id, source_event_id) do update set
             title = excluded.title, description = excluded.description, tags = excluded.tags,
             venue = excluded.venue, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
-            source_url = excluded.source_url,
+            source_url = excluded.source_url, price_cents = excluded.price_cents,
             status = case when plans.status = 'done' and excluded.starts_at > now()
                           then 'live' else plans.status end`;
       }

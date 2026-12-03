@@ -39,7 +39,7 @@ All [V].
 
 ## The city and the library
 
-- **Vancouver Public Library:** `gateway.bibliocommons.com/v2/libraries/vpl/rss/events` returns RSS, 25 events a page, with start and end in UTC, a full address, a room, "is cancelled", "is virtual" and whether registration is full. No price field; library events are free [S]. It is better data than either iCal feed, in a format the parser doesn't read. [V]
+- **Vancouver Public Library:** `gateway.bibliocommons.com/v2/libraries/vpl/rss/events` returns RSS, 25 events a page, with start and end in UTC, a full address, a room, "is cancelled", "is virtual" and whether registration is full. No price field; library events are free [S]. It is better data than either iCal feed, in a format the parser doesn't read. [V] Paging (looked at on 2026-12-03, for F1.7): `?page=2` gives the next 25, and a page covers about half a day, so a week ahead is about 15 pages; `limit` is ignored. Of 25 events on the first page, 7 were tagged "Adults"; most were for children or teens. The worker's own headers get a 200. [V]
 - **City of Vancouver:** `vancouver.ca/events-html-rss.aspx` and the events calendar both answer 403 to a script. [V] Whether the city offers a feed a program may read: [?].
 - **So "one city feed" in design 0005's F1 can be a community centre's.** The Roundhouse is a Park Board centre with a working feed; how many of the other 23 centres have one wasn't checked. [?]
 

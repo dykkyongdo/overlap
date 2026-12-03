@@ -6,7 +6,7 @@
 // Below the inbox: the catalogue (design 0005, sections 4 and 5), which is sources, their plans,
 // and plans a person types in.
 
-import { passWorkflowId, TEXTING_HOURS, toLocal } from "@overlap/shared";
+import { isBiblioCommons, passWorkflowId, TEXTING_HOURS, toLocal } from "@overlap/shared";
 import { type Db, HELD, type NewPlan, type ResolveResult } from "./db.ts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -263,7 +263,9 @@ async function addSource(request: Request, db: Db): Promise<Response> {
   if (!url) return refuse("url must be an https address on a named host", 400);
   if (!city) return refuse("city is needed", 400);
   if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
-  const id = await db.addSource({ name, url, city, timezone });
+  // The library's feed is known by its host, so the form needs no kind (design 0005, F1.7).
+  const kind = isBiblioCommons(url) ? "bibliocommons" : "ical";
+  const id = await db.addSource({ name, url, city, timezone, kind });
   if (!id) return refuse("That address is already a source", 409);
   console.log(`admin: source ${id} added`);
   return json({ id }, 201);
