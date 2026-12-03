@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-01
 - **Question:** Meta is reported to be launching an events app called IRL. What does that change for overlap, and how should overlap do the hosting side, given how Partiful, Luma, Meetup, Pie, RealRoots, Timeleft and 222 do it?
-- **Fed into:** [0035](../docs/decisions/0035-an-ai-social-agent-asking-first.md), [0036](../docs/decisions/0036-approve-a-source-for-asked-answers.md), [0037](../docs/decisions/0037-hosting-overlap-runs-the-plan.md) (all Proposed).
+- **Fed into:** [0035](../docs/decisions/0035-an-ai-social-agent-asking-first.md), [0036](../docs/decisions/0036-approve-a-source-for-asked-answers.md), [0037](../docs/decisions/0037-hosting-overlap-runs-the-plan.md) (all Accepted on 2026-12-02).
 - **Labels:** **[V]** read on the company's own page on 2026-12-01, **[S]** secondhand (a search summary, a review or the press), **[I]** inferred, **[?]** unverified. Prices and programme terms change often; re-check before relying on one.
 
 ## In short

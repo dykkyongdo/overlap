@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
+- **Amended:** 2026-12-02, by [0036](0036-approve-a-source-for-asked-answers.md): for an answer a member asked for, a person may approve a plan's source once instead of each plan. Item 2 otherwise holds. The consequence that a live search of an outside source waits for a person now holds for any source a person hasn't approved.
 - **Decision:** Four things:
   1. **Unasked passes go out on one day a week: Tuesday at about 6 pm,** local time. Not on that rhythm: reminders, day-after questions, and anything a member asked for. A plan that appears after Tuesday and happens before the next one may go out on another day, with a person's approval and inside the weekly limit.
   2. **A person approves the plan, not each asked-for option.** When a member asks ("anything Saturday?"), options drawn from plans a person has already approved go out at once. Unasked passes and every introduction still wait for a person, as now.

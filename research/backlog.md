@@ -25,19 +25,7 @@ A fee per yes, or a membership. Which to test first is open.
 
 A third thing to test with it (logged 2026-11-11): a small refundable deposit on a yes. Paid events lose about 17% of the people who said yes, free ones about 28% [S] ([note 12](12-product-mechanics.md)). It needs payments, so it waits with the rest.
 
-## A group that meets for a run of weeks
-
-- **Park until:** friend groups are designed ([0002](../docs/decisions/0002-audience-and-v1-scope.md)).
-- **Logged:** 2026-11-11.
-
-The same 4 to 6 members, 3 or 4 weeks running, at a public place overlap picks. Everyone present is a member, so a second plan with someone from the first happens by design ([note 15](15-product-review.md)). The earlier sketch of agent-started groups is in [design 0000](../docs/design/0000-mvp.md), "Next". It was proposed as the first thing after a pilot gate in [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md), which the owner rejected.
-
-## A few standing plans for the pilot
-
-- **Park until:** the pilot is planned.
-- **Logged:** 2026-11-11.
-
-About 5 standing weekly plans in one part of the city, one of them for first-timers, instead of many one-offs. 50 members over 20 plans is 2 to 3 per plan; over 5 it is 10 [I] ([note 15](15-product-review.md)). From [0028](../docs/decisions/0028-pilot-gate-and-order-of-v1.md), rejected as a whole; this part can be taken up by itself.
+A fourth (logged 2026-12-02): venues paying for the people overlap brings, as 222 does ([note 19](19-meta-irl-and-hosting-models.md)). Parked when [0037](../docs/decisions/0037-hosting-overlap-runs-the-plan.md) was accepted.
 
 ## More languages
 

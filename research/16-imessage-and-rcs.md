@@ -2,7 +2,7 @@
 
 - **Date:** 2026-11-12
 - **Question:** Should overlap's passes go out by iMessage first, by RCS first, or stay on SMS? What do the iMessage vendors cost, how likely is a ban, and is business RCS ready for iPhones in Canada?
-- **Fed into:** [0032](../docs/decisions/0032-imessage-first.md) (Proposed), which adds to [0005](../docs/decisions/0005-channel-sms-and-web.md). Builds on [note 06](06-sms-in-canada.md) (RCS on Canadian carriers) and [note 13](13-open-questions-checked.md) §6 (RCS prices).
+- **Fed into:** [0032](../docs/decisions/0032-imessage-first.md) (Accepted on 2026-12-02), which adds to [0005](../docs/decisions/0005-channel-sms-and-web.md). Builds on [note 06](06-sms-in-canada.md) (RCS on Canadian carriers) and [note 13](13-open-questions-checked.md) §6 (RCS prices).
 
 ## In short
 

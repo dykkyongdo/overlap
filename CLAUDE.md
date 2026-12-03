@@ -1,8 +1,8 @@
 # overlap: project memory for Claude Code
 
-overlap is a texting agent that finds people plans and groups in their city that fit them. A member signs up once and says what they're into in their own words. When a plan genuinely fits, they get a text with a pass that says why, they reply IN or tap I'm in, and newcomers can walk in with someone else who's new. The day after, it asks how it went.
+overlap is an AI social agent you text (decision 0035): text it what you feel like doing, and it finds the thing. A member signs up once and says what they're into in their own words. It also reaches out when a plan genuinely fits, with a pass that says why; they reply IN or tap I'm in, and after a yes it can offer someone to walk in with. The day after, it asks how it went.
 
-Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. Slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) is deployed; the owner's two-phone run is still to do. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
+Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. Slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) shipped as v0.2.0. Next is slice 3 (design 0005: finding, with sources, a daily import, answers at once and standing asks). The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 
@@ -104,10 +104,10 @@ src/components/     the pass, the hero deck, illustrations, motion helpers
 
 ## Rules
 
-1. **Fit, not facts.** Never show a member's number, profile or words to another member or a host. Pairing shares a first name and a meeting point only. A pass reason uses only that member's own words and facts about the plan. A text never names anything sensitive a member said; the full reason is on the pass page (decision 0030). A pass may show how many members are in, at 3 or more, never who (decision 0031).
-2. **A person approves every unasked pass and every introduction during the pilot.** Options that answer a member's own question go out at once only when a person already approved the plan (decision 0029). Don't add other automatic sending without an Accepted decision in `docs/decisions/`.
+1. **Fit, not facts.** Never show a member's number, profile or words to another member or a host. Pairing shares a first name and a meeting point only. A pass reason uses only that member's own words and facts about the plan. A text never names anything sensitive a member said; the full reason is on the pass page (decision 0030). A pass may show how many members are in, at 3 or more, never who (decision 0031). An offer of a plan's next session may say people from last time are invited, never who said yes (decision 0037).
+2. **A person approves every unasked pass and every introduction during the pilot.** Options that answer a member's own question or standing ask go out at once only when a person already approved the plan (decision 0029) or its source, a named feed or calendar approved once, with a person reading what went out once a day (decision 0036). Don't add other automatic sending without an Accepted decision in `docs/decisions/`.
 3. **One place for behaviour.** Pages, the text webhook and the daily job all call `src/lib/flows.ts`, so a pass accepted by text and on the web go through the same code.
-4. **One place for words.** Every text a member receives is in `src/lib/copy.ts`. Keep SMS to plain characters; `smsSafe()` cleans curly quotes and dashes, which would otherwise triple the cost of a text.
+4. **One place for words.** Every text a member receives is in `src/lib/copy.ts`. Keep SMS to plain characters; `smsSafe()` cleans curly quotes and dashes, which would otherwise triple the cost of a text. When iMessage is built (decision 0032), the words stay in one place in two forms.
 5. **Admin actions check the login themselves.** Every admin server action starts with `requireAdmin()`, because server actions can be called directly.
 6. **Database changes.** In the new stack every change is a numbered dbmate migration that works with the running code (decision 0017). In `packages/app` (the MVP) they stay additive: `create table if not exists` and `alter table ... add column if not exists` in `src/lib/db.ts`. Plan versioned migrations before the first change that renames or removes anything.
 7. **Calm, not compulsive.** At most `MAX_PASSES_PER_WEEK` unasked passes (2) per person per 7 days, sent on Tuesdays at about 6 pm (decision 0029); three ignored in a row pauses them (decision 0031). No feeds, likes, streaks or badges. Texts only between 9 am and 9 pm in the plan's time zone.

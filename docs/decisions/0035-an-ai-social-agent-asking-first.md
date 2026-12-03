@@ -1,13 +1,15 @@
 # 0035 overlap is an AI social agent, and asking comes first
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
-- **Decision:** Five things:
+- **Accepted:** 2026-12-02, by the owner. Items 1 to 4 and 6 are built in [design 0005](../design/0005-finding.md).
+- **Decision:** Six things:
   1. **overlap describes itself as an AI social agent, and leads with asking.** The first thing anyone hears is "text it what you feel like doing, and it finds the thing". Finding plans is the same job Meta's IRL app does, done by an agent that knows the member. Introductions are not the headline: they are what overlap offers after a member says yes to a plan ("want someone to walk in with?"). The six kinds in [0002](0002-audience-and-v1-scope.md) stay.
   2. **A standing ask.** A member can say "tell me when there's a climbing night" and overlap keeps it until they drop it. At most 3 per member. What it finds counts as asked for ([0022](0022-find-events-and-stay-in-the-chat.md)), with at most one text a week per standing ask.
   3. **A reason may use how the last plan went.** "Smaller than last time, since you said that one was loud." Only the member's own answers, and inside [0030](0030-sensitive-words-and-hard-limits.md)'s rule on sensitive words.
   4. **A pass a member can forward.** A member who is going gets a link to send to a friend. It shows the plan's facts and how to join overlap, never the member's reason or who else is in. overlap texts nobody who hasn't signed up.
   5. **Not copied from IRL:** a map, a list to browse, public "interested" lists, following as a feed, and a standalone app. These stay non-goals.
+  6. **overlap sits on top of the listing platforms.** It does not try to be the catalogue. The agent finds events on them, as [0022](0022-find-events-and-stay-in-the-chat.md) decided, through what each one allows: feeds, calendars an organiser connects (Luma, Meetup), and Ticketmaster for concerts. No scraping, and a member is never asked to paste a link. IRL becomes one more source if Meta opens a way to read it.
 
 ## Why it matters
 
@@ -42,7 +44,8 @@ overlap has been an agent since [0004](0004-two-way-agent.md) but describes itse
 - Today a member has one open request, which ends within 14 days. [V], [design 0001](../design/0001-ask-get-a-pass-go.md).
 - Hard limits such as "free only" are already server rules. [V], [0030](0030-sensitive-words-and-hard-limits.md).
 - That leading with asking wins more sign-ups than leading with introductions, and that a forwarded pass brings in friends: [I], not measured.
-- The owner's direction on 2026-12-01: do what IRL does as an AI social agent, and don't lead with introductions.
+- What each platform lets overlap read: Luma any public calendar through its iCal feed ([V], [research 20](../../research/20-reading-listing-platforms.md)), Meetup only a signed feed link from a logged-in person ([V], same note), Eventbrite no public search, Ticketmaster concerts with a clause on revenue still to ask about. [S], [research 09](../../research/09-event-sources-vancouver.md). Whether IRL will have any way to read it: [?].
+- The owner's direction on 2026-12-01: do what IRL does as an AI social agent, and don't lead with introductions. On 2026-12-02: sit on top of the listing platforms, and let the agent find the events instead of members pasting links.
 
 ## Consequences
 
@@ -53,4 +56,5 @@ overlap has been an agent since [0004](0004-two-way-agent.md) but describes itse
 - **Rule 1 holds without change:** the friend sees the plan, never the member's words.
 - **The golden set ([0026](0026-evals-and-cost-cap.md)) gains cases:** a standing ask saved, a fourth refused, one dropped, and a reason that uses last time's answer without a sensitive word.
 - **Matching for a standing ask depends on the catalogue.** It is as good as the plans overlap may offer, which is what [0036](0036-approve-a-source-for-asked-answers.md) is about.
-- `docs/architecture.md` (sections 1 and 2) and `CLAUDE.md`'s first paragraph change on acceptance.
+- **What the agent finds on a platform is up to that platform.** Luma's calendars are open to read; Meetup and Eventbrite show only what an organiser shares, so organisers connecting a calendar still matters; that is item 6 of [0037](0037-hosting-overlap-runs-the-plan.md).
+- `docs/architecture.md` (sections 1 and 2) and `CLAUDE.md`'s first paragraph were updated on acceptance.

@@ -5,6 +5,8 @@
 - **Builds on:** Accepted decisions [0002](../decisions/0002-audience-and-v1-scope.md) (who it's for), [0004](../decisions/0004-two-way-agent.md) (two-way agent), [0005](../decisions/0005-channel-sms-and-web.md) (SMS and web, no native app in v1), [0006](../decisions/0006-one-pass-for-everything.md) (one pass), [0018](../decisions/0018-safety-before-launch.md), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md), [0023](../decisions/0023-texting-in-canada.md), [0024](../decisions/0024-introductions-both-say-yes.md). The stories come from [design 0001](0001-ask-get-a-pass-go.md) (Sam's run) and [design 0002](0002-find-coordinate-book.md) (Sam and Priya).
 - **Labels:** **[V]** verified at the source, **[S]** secondhand, **[I]** our inference, **[?]** unverified.
 
+**Changed since rounds 1 and 2 were settled** (2026-12-02): the first lines lead with asking ([0035](../decisions/0035-an-ai-social-agent-asking-first.md); the sign-up page's are changed in [design 0005](0005-finding.md), F4), sign-up will end with a button that opens Messages once iMessage is built ([0032](../decisions/0032-imessage-first.md)), and hosting (round 6) follows [0037](../decisions/0037-hosting-overlap-runs-the-plan.md).
+
 This doc designs every surface a member sees in v1, one step per round. It changes no code. `packages/web` and the texts in `packages/shared/src/copy.ts` are built from it later.
 
 ## How a round works
