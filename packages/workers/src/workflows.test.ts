@@ -17,6 +17,7 @@ import {
   answer,
   approve,
   feedback,
+  ImportWorkflow,
   IntroWorkflow,
   introAnswer,
   newPlan,
@@ -59,6 +60,7 @@ function fakes(plan: PassPlan) {
     introAt: [] as number[],
     answers: undefined as { asker: boolean | null; other: boolean | null } | undefined,
     mayIntroduce: { offer: true, release: true },
+    imports: [] as string[],
   };
   const at = () => env.currentTimeMs();
   const activities: Activities = {
@@ -92,6 +94,15 @@ function fakes(plan: PassPlan) {
     },
     sendRequestExpired: async () =>
       void log.texts.push({ kind: "request_expired", at: await at() }),
+    listImportSources: async () => ["ok", "unreadable", "db-down", "ok-too"],
+    importSource: async (id) => {
+      log.imports.push(id);
+      if (id === "db-down") throw new Error("connection refused");
+      return id === "unreadable"
+        ? { plans: 0, skipped: 0, error: "the feed answered 500" }
+        : { plans: 2, skipped: 1, error: null };
+    },
+    finishPassedPlans: async () => 3,
   };
   return { log, activities };
 }
@@ -438,4 +449,18 @@ test("an introduction's texts go out within texting hours", async () => {
     expect(hour).toBeGreaterThanOrEqual(9);
     expect(hour).toBeLessThan(21);
   }
+});
+
+// The daily import (design 0005, section 5).
+
+test("the import reads every source, and one that fails doesn't stop the others", async () => {
+  const { log, activities } = fakes(await planIn(3));
+  const taskQueue = `q${n++}`;
+  const result = await (await worker(activities, taskQueue)).runUntil(
+    env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
+  );
+  expect(result).toBe("4 sources (2 failed), 4 plans, 3 done");
+  // A feed that can't be read is asked once; a failing database is tried three times.
+  expect(log.imports).toEqual(["ok", "unreadable", "db-down", "db-down", "db-down", "ok-too"]);
+  expect(ImportWorkflow.name).toBe(WORKFLOW_TYPES.import);
 });

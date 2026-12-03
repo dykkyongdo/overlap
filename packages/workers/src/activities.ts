@@ -17,6 +17,7 @@ import {
   type PersonStatus,
   type Plan,
   type PlanStatus,
+  parseIcal,
   passWorkflowId,
   type RequestStatus,
 } from "@overlap/shared";
@@ -37,6 +38,49 @@ export type IntroText = "offer" | "introduced" | "off" | "declined";
 
 export type Activities = ReturnType<typeof createActivities>;
 
+/** One source's import: plans added or updated, events left out, and why it failed if it did. */
+export interface ImportResult {
+  plans: number;
+  skipped: number;
+  error: string | null;
+}
+
+const FEED_MAX_BYTES = 2_000_000;
+
+/**
+ * Fetches a feed's text. Once a day per source, and it says who is asking (design 0005).
+ * Redirects are followed by hand, so every hop is https, and the body is read with a byte cap,
+ * so a huge or endless answer is dropped and not held in memory.
+ */
+export async function fetchFeed(url: string): Promise<string> {
+  const signal = AbortSignal.timeout(20_000);
+  let res: Response | undefined;
+  for (let hop = 0; hop < 4; hop++) {
+    if (!url.startsWith("https://")) throw new Error("not an https address");
+    res = await fetch(url, {
+      headers: { "user-agent": "overlap-import/1", accept: "text/calendar" },
+      redirect: "manual",
+      signal,
+    });
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!next) break;
+    await res.body?.cancel();
+    url = new URL(next, url).href;
+    res = undefined;
+  }
+  if (!res) throw new Error("too many redirects");
+  if (!res.ok || !res.body) throw new Error(`the feed answered ${res.status}`);
+
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for await (const chunk of res.body) {
+    bytes += chunk.length;
+    if (bytes > FEED_MAX_BYTES) throw new Error("the feed is over 2 MB");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 /**
  * A pass or request that no longer exists (a deleted member cascades, decision 0021) won't come
  * back, so retrying is pointless: non-retryable, and the workflows end quietly on type "Gone".
@@ -55,8 +99,9 @@ const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string) => string> = {
 /**
  * `sql` must be made with `transform: postgres.camel`, so rows come back as camelCase. Texts are
  * dry runs unless `sms` says live (worker.ts reads it from the environment).
+ * `feed` fetches a feed's text; tests pass their own, so they never fetch.
  */
-export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
+export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetchFeed) {
   /** Saves an outgoing text and sends it if live. Skips anyone who isn't active: STOP wins. */
   async function text(personId: string, kind: string, body: string, key: string, passId?: string) {
     await sendText(sql, sms, { personId, kind, body, key, passId, activeOnly: true });
@@ -290,6 +335,86 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN) {
         copy.requestExpired("that"),
         `request:${requestId}:expired`,
       );
+    },
+
+    /** The sources the daily import reads: every one that isn't switched off. */
+    async listImportSources(): Promise<string[]> {
+      const rows = await sql<{ id: string }[]>`
+        select id from sources where status <> 'off' order by created_at`;
+      return rows.map((r) => r.id);
+    },
+
+    /**
+     * Reads one feed and adds or updates its coming plans. Safe to run twice: a plan is keyed by
+     * its source and the feed's id for the event. A feed that can't be read or isn't a calendar
+     * is recorded on the source and returned, not thrown: tomorrow's run is the retry, and
+     * asking again sooner isn't polite. Everything in a feed is text from outside: it is stored,
+     * with its length capped, and never run.
+     */
+    async importSource(sourceId: string): Promise<ImportResult> {
+      const [source] = await sql<{ url: string; city: string; timezone: string }[]>`
+        select url, city, timezone from sources where id = ${sourceId} and status <> 'off'`;
+      if (!source) return { plans: 0, skipped: 0, error: "no such source, or it is off" };
+
+      let parsed: ReturnType<typeof parseIcal>;
+      try {
+        const text = await feed(source.url);
+        if (!text.includes("BEGIN:VCALENDAR")) throw new Error("not a calendar");
+        parsed = parseIcal(text, source.timezone);
+      } catch (e) {
+        const error = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+        await sql`
+          update sources set last_fetched_at = now(), last_error = ${error} where id = ${sourceId}`;
+        return { plans: 0, skipped: 0, error };
+      }
+
+      const now = Date.now();
+      const rows = parsed.events
+        // Feeds list past events too. An id too long to store is left out, not cut short: two
+        // cut ids could be the same, and an event must keep its own.
+        .filter((e) => e.startsAt.getTime() > now && e.uid.length <= 300)
+        .map((e) => ({
+          title: e.title.slice(0, 200),
+          description: e.description.slice(0, 4000),
+          tags: e.tags.slice(0, 10).map((t) => t.slice(0, 40)),
+          city: source.city,
+          timezone: source.timezone,
+          venue: e.venue.slice(0, 300),
+          meetPoint: "", // a feed has none; the texts fall back to the venue (design 0005)
+          startsAt: e.startsAt,
+          endsAt: e.endsAt,
+          sourceId,
+          sourceEventId: e.uid,
+          sourceUrl: e.url?.slice(0, 500) ?? null,
+        }));
+      // In batches: one statement holds about 65,000 values, and a row uses 12.
+      for (let i = 0; i < rows.length; i += 500) {
+        // A changed event updates its plan. Whether a person approved it, switched it off or
+        // cancelled it is left as it is. A plan marked done that the feed has moved to a later
+        // date is live again.
+        await sql`
+          insert into plans ${sql(rows.slice(i, i + 500))}
+          on conflict (source_id, source_event_id) do update set
+            title = excluded.title, description = excluded.description, tags = excluded.tags,
+            venue = excluded.venue, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
+            source_url = excluded.source_url,
+            status = case when plans.status = 'done' and excluded.starts_at > now()
+                          then 'live' else plans.status end`;
+      }
+      await sql`update sources set last_fetched_at = now(), last_error = null where id = ${sourceId}`;
+      return {
+        plans: rows.length,
+        skipped: parsed.skipped + parsed.events.length - rows.length,
+        error: null,
+      };
+    },
+
+    /** Marks plans that are over as done: past their end, or 3 hours past a start with no end. */
+    async finishPassedPlans(): Promise<number> {
+      const done = await sql`
+        update plans set status = 'done'
+        where status = 'live' and coalesce(ends_at, starts_at + interval '3 hours') < now()`;
+      return done.count;
     },
   };
 }
