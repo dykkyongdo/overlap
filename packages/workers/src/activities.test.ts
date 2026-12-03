@@ -391,4 +391,52 @@ describe.skipIf(!url)("activities against Postgres", () => {
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
   });
+
+  test("the library's feed is read page by page until one is empty, once per event, as free", async () => {
+    const url = "https://gateway.bibliocommons.com/v2/libraries/test/rss/events";
+    await sql`delete from plans where source_id in (select id from sources where url = ${url})`;
+    await sql`delete from sources where url = ${url}`;
+    const [source] = await sql<{ id: string }[]>`
+      insert into sources (name, url, city, timezone, kind)
+      values ('Workers test library', ${url}, ${CITY}, 'America/Vancouver', 'bibliocommons')
+      returning id`;
+    const id = source?.id ?? "";
+    const soon = new Date(Date.now() + 2 * 86_400_000).toISOString().replace(/\.\d{3}/, "");
+    const item = (guid: string, title: string, virtual = false) =>
+      `<item><title><![CDATA[${title}]]></title><guid isPermaLink="true">${guid}</guid>` +
+      `<bc:start_date>${soon}</bc:start_date><bc:is_virtual>${virtual}</bc:is_virtual>` +
+      "<bc:location><bc:name>Kitsilano Branch</bc:name></bc:location></item>";
+    const pages = [
+      [item("a", "Board games"), item("b", "Online talk", true)],
+      [item("a", "Board games"), item("c", "Life drawing")], // "a" moved down a page meanwhile
+      [],
+    ];
+    const asked: string[] = [];
+    const importer = createActivities(sql, undefined, async (pageUrl) => {
+      asked.push(new URL(pageUrl).searchParams.get("page") ?? "");
+      const page = pages[Number(new URL(pageUrl).searchParams.get("page")) - 1] ?? [];
+      return `<?xml version="1.0"?><rss><channel>${page.join("")}</channel></rss>`;
+    });
+
+    expect(await importer.importSource(id)).toEqual({ plans: 2, skipped: 2, error: null });
+    expect(asked).toEqual(["1", "2", "3"]);
+    const rows = await sql<{ title: string; priceCents: number | null }[]>`
+      select title, price_cents from plans where source_id = ${id} order by source_event_id`;
+    expect(rows).toEqual([
+      { title: "Board games", priceCents: 0 },
+      { title: "Life drawing", priceCents: 0 },
+    ]);
+
+    // A server that ignores `page` sends the same page again: the read stops there.
+    asked.length = 0;
+    const same = createActivities(sql, undefined, async (pageUrl) => {
+      asked.push(new URL(pageUrl).searchParams.get("page") ?? "");
+      return `<rss><channel>${pages[0]?.join("")}</channel></rss>`;
+    });
+    expect(await same.importSource(id)).toEqual({ plans: 1, skipped: 1, error: null });
+    expect(asked).toEqual(["1", "2"]);
+
+    await sql`delete from plans where source_id = ${id}`;
+    await sql`delete from sources where id = ${id}`;
+  });
 });

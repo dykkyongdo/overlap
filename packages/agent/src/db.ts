@@ -15,6 +15,7 @@ import {
   type ReportKind,
   type ReportStep,
   type SignUp,
+  type SourceKind,
   type SourceStatus,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
@@ -962,10 +963,12 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       url: string;
       city: string;
       timezone: string;
+      kind?: SourceKind;
     }): Promise<string | null> {
       const [row] = await sql<{ id: string }[]>`
-        insert into sources (name, url, city, timezone)
-        values (${source.name}, ${source.url}, ${source.city}, ${source.timezone})
+        insert into sources (name, url, city, timezone, kind)
+        values (${source.name}, ${source.url}, ${source.city}, ${source.timezone},
+                ${source.kind ?? "ical"})
         on conflict (url) do nothing returning id`;
       return row?.id ?? null;
     },

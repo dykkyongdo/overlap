@@ -32,9 +32,10 @@ const act = proxyActivities<Activities>({
 });
 
 // A feed is asked once: importSource records a feed it can't read and returns. What's left to
-// fail is the database, which is worth a few tries.
+// fail is the database, which is worth a few tries. Ten minutes covers the library's 20 pages at
+// 20 seconds each, so a slow feed is recorded as failed and never retried from page one.
 const importAct = proxyActivities<Activities>({
-  startToCloseTimeout: "1 minute",
+  startToCloseTimeout: "10 minutes",
   retry: { maximumAttempts: 3 },
 });
 

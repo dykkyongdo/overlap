@@ -621,7 +621,11 @@ test("a source is added as given, and only from an https address on a named host
   const { d, db } = catalogue();
   const ok = await handle(posted("sources", { ...A_SOURCE, name: "  Roundhouse " }), d);
   expect([ok.status, await ok.json()]).toEqual([201, { id: SOURCE }]);
-  expect(db.addSource).toHaveBeenCalledWith(A_SOURCE);
+  expect(db.addSource).toHaveBeenCalledWith({ ...A_SOURCE, kind: "ical" });
+  // The library's feed is known by its host.
+  const vpl = "https://gateway.bibliocommons.com/v2/libraries/vpl/rss/events";
+  await handle(posted("sources", { ...A_SOURCE, url: vpl }), d);
+  expect(db.addSource).toHaveBeenLastCalledWith({ ...A_SOURCE, url: vpl, kind: "bibliocommons" });
 
   for (const url of [
     "http://www.roundhouse.ca/events/?ical=1",
@@ -647,7 +651,7 @@ test("a source is added as given, and only from an https address on a named host
   expect((await handle(admin("sources", { method: "POST", body: "not json" }), d)).status).toBe(
     400,
   );
-  expect(db.addSource).toHaveBeenCalledTimes(1);
+  expect(db.addSource).toHaveBeenCalledTimes(2);
 
   db.addSource.mockResolvedValueOnce(null);
   expect((await handle(posted("sources", A_SOURCE), d)).status).toBe(409);
