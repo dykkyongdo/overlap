@@ -8,12 +8,12 @@ export type PersonStatus = (typeof PERSON_STATUSES)[number];
 export const PLAN_STATUSES = ["live", "done", "cancelled"] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
-/** A feed or calendar (decision 0036). `proposed`: imported, each plan waits for a person.
- * `approved`: its plans may answer a question at once. `off`: not imported, its plans hidden. */
 /** The feed formats the import reads (ical.ts, bibliocommons.ts). */
 export const SOURCE_KINDS = ["ical", "bibliocommons"] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
+/** A feed or calendar (decision 0036). `proposed`: imported, each plan waits for a person.
+ * `approved`: its plans may answer a question at once. `off`: not imported, its plans hidden. */
 export const SOURCE_STATUSES = ["proposed", "approved", "off"] as const;
 export type SourceStatus = (typeof SOURCE_STATUSES)[number];
 

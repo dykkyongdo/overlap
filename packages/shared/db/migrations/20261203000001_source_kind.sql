@@ -8,5 +8,7 @@ alter table sources add constraint sources_kind_check check (kind in ('ical', 'b
 
 -- migrate:down
 
+-- Fails while a bibliocommons source exists: switch it off and delete it (and its plans) first.
+
 alter table sources drop constraint sources_kind_check;
 alter table sources add constraint sources_kind_check check (kind in ('ical'));

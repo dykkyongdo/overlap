@@ -427,6 +427,15 @@ describe.skipIf(!url)("activities against Postgres", () => {
       { title: "Life drawing", priceCents: 0 },
     ]);
 
+    // A server that ignores `page` sends the same page again: the read stops there.
+    asked.length = 0;
+    const same = createActivities(sql, undefined, async (pageUrl) => {
+      asked.push(new URL(pageUrl).searchParams.get("page") ?? "");
+      return `<rss><channel>${pages[0]?.join("")}</channel></rss>`;
+    });
+    expect(await same.importSource(id)).toEqual({ plans: 1, skipped: 1, error: null });
+    expect(asked).toEqual(["1", "2"]);
+
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
   });

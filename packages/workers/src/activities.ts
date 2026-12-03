@@ -120,19 +120,27 @@ export async function fetchFeed(url: string, resolve = addressesOf): Promise<str
 // ponytail: 20 pages of 25 is about ten days of the library's events, which is as far ahead as a
 // member asks. Raise it, or ask by date, if plans further out are wanted.
 const MAX_PAGES = 20;
+const PAGE_PAUSE_MS = 500;
 
 /**
- * A BiblioCommons feed, page by page (`?page=2`), until a page is empty. An event that moves to
- * the next page while the pages are read is kept once.
+ * A BiblioCommons feed, page by page (`?page=2`), until a page is empty. One read of a source
+ * (design 0005, "Being polite"): the pages one after another, with a pause between them. An
+ * event that moves to the next page while the pages are read is kept once. A page that repeats
+ * the one before means the server ignores `page`, so the read stops there.
  */
 async function readPages(url: string, feed: (url: string) => Promise<string>): Promise<ParsedFeed> {
   const events = new Map<string, ParsedFeed["events"][number]>();
   let skipped = 0;
+  let previous = "";
   for (let page = 1; page <= MAX_PAGES; page++) {
+    if (page > 1) await new Promise((resolve) => setTimeout(resolve, PAGE_PAUSE_MS));
     const pageUrl = new URL(url);
     pageUrl.searchParams.set("page", String(page));
     const text = await feed(pageUrl.href);
     if (!text.includes("<rss")) throw new Error("not an RSS feed");
+    const ids = [...text.matchAll(/<guid[^>]*>([^<]*)<\/guid>/g)].map((m) => m[1]).join("\n");
+    if (ids === previous) break;
+    previous = ids;
     const parsed = parseBiblioCommons(text);
     if (parsed.events.length + parsed.skipped === 0) break;
     skipped += parsed.skipped;
@@ -140,6 +148,7 @@ async function readPages(url: string, feed: (url: string) => Promise<string>): P
       if (events.has(event.uid)) skipped++;
       else events.set(event.uid, event);
     }
+    if (page === MAX_PAGES) console.warn(`import: stopped at ${MAX_PAGES} pages of ${url}`);
   }
   return { events: [...events.values()], skipped };
 }
@@ -467,7 +476,7 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
           on conflict (source_id, source_event_id) do update set
             title = excluded.title, description = excluded.description, tags = excluded.tags,
             venue = excluded.venue, starts_at = excluded.starts_at, ends_at = excluded.ends_at,
-            source_url = excluded.source_url, price_cents = excluded.price_cents,
+            source_url = excluded.source_url, price_cents = coalesce(excluded.price_cents, plans.price_cents),
             status = case when plans.status = 'done' and excluded.starts_at > now()
                           then 'live' else plans.status end`;
       }
