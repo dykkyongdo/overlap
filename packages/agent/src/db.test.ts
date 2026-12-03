@@ -1110,4 +1110,118 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(held?.status).toBe("dry_run");
     expect(await db.recentMessages(personId, [], 1)).toHaveLength(1);
   });
+
+  // Sources and the catalogue (admin.ts; design 0005), on the real tables.
+  describe("the catalogue", () => {
+    const FEED = "https://feeds.test/agent-test.ics";
+    async function clearSource() {
+      await sql`delete from plans where source_id in (select id from sources where url = ${FEED})`;
+      await sql`delete from sources where url = ${FEED}`;
+    }
+    afterAll(clearSource);
+    const source = async (id: string) => (await db.listSources()).find((s) => s.id === id);
+
+    test("a source: added once, approved once, listed with its coming plans, switched off", async () => {
+      await clearSource();
+      const feed = {
+        name: "Agent test feed",
+        url: FEED,
+        city: CITY,
+        timezone: "America/Vancouver",
+      };
+      const id = (await db.addSource(feed)) ?? "";
+      expect(await db.addSource(feed)).toBeNull(); // the same address again
+      expect(await source(id)).toMatchObject({
+        status: "proposed",
+        approvedAt: null,
+        comingPlans: 0,
+      });
+
+      expect(await db.approveSource(id, "owner")).toBe("approved");
+      const first = (await source(id))?.approvedAt;
+      expect(await db.approveSource(id, "someone else")).toBe("already");
+      const [row] = await sql<{ approved_by: string; approved_at: Date }[]>`
+        select approved_by, approved_at from sources where id = ${id}`;
+      expect([row?.approved_by, row?.approved_at]).toEqual(["owner", first]);
+      expect(await db.approveSource("00000000-0000-4000-8000-000000000000", "owner")).toBe("none");
+
+      // Two coming plans from it, one of them switched off, and one that's over.
+      await sql`
+        insert into plans (title, city, timezone, venue, meet_point, starts_at, source_id, source_event_id)
+        select 'Feed plan ' || n, ${CITY}, 'America/Vancouver', 'Agent Test Park', '',
+               now() + (n - 2) * interval '3 days', ${id}, 'e' || n
+        from generate_series(1, 3) n`;
+      const coming = await db.cataloguePlans(id);
+      expect(coming.map((p) => p.title)).toEqual(["Feed plan 3"]); // 1 is past, 2 starts now
+      expect(coming[0]).toMatchObject({ approvedAt: null, offAt: null, status: "live" });
+      expect((await source(id))?.comingPlans).toBe(1);
+      expect(await db.switchOffPlan(coming[0]?.id ?? "")).toBe(true);
+      expect((await source(id))?.comingPlans).toBe(0);
+      // Still listed, marked off, and the first time is the one kept.
+      const offAt = (await db.cataloguePlans(id))[0]?.offAt;
+      expect(offAt).not.toBeNull();
+      await db.switchOffPlan(coming[0]?.id ?? "");
+      expect((await db.cataloguePlans(id))[0]?.offAt).toEqual(offAt);
+
+      expect(await db.switchOffSource(id)).toBe(true);
+      expect((await source(id))?.status).toBe("off");
+      expect(await db.switchOffSource("00000000-0000-4000-8000-000000000000")).toBe(false);
+    });
+
+    test("a typed-in plan is approved by the person who typed it, and listed apart from feeds", async () => {
+      await clear();
+      const id = await db.addPlan({
+        title: "Typed-in plan",
+        description: "Bring a game.",
+        tags: ["games"],
+        city: CITY,
+        timezone: "America/Vancouver",
+        venue: "Agent Test Park",
+        meetPoint: "the gate",
+        startsAt: new Date(Date.now() + 86_400_000),
+        endsAt: null,
+        capacity: 8,
+        priceCents: 0,
+      });
+      const [row] = await sql<
+        { approved_at: Date | null; source_id: string | null; price_cents: number }[]
+      >`
+        select approved_at, source_id, price_cents from plans where id = ${id}`;
+      expect(row?.approved_at).not.toBeNull();
+      expect([row?.source_id, row?.price_cents]).toEqual([null, 0]);
+      expect((await db.cataloguePlans(null)).map((p) => p.id)).toContain(id);
+    });
+
+    test("unanswered offers are found by plan and by source, and an accepted pass is left", async () => {
+      await clearSource();
+      const { personId, planIds } = await seed();
+      const id = (await db.addSource({ name: "t", url: FEED, city: CITY, timezone: "UTC" })) ?? "";
+      await sql`update plans set source_id = ${id}, source_event_id = id::text
+                where id in ${sql(planIds.slice(0, 4))}`;
+      const suggested = await pass(personId, planIds[0], "suggested");
+      const sent = await pass(personId, planIds[1], "sent");
+      const accepted = await pass(personId, planIds[2], "accepted");
+      const declined = await pass(personId, planIds[3], "declined");
+      const elsewhere = await pass(personId, planIds[4], "sent"); // not this source's plan
+
+      expect(await db.unansweredOffers({ planId: planIds[1] ?? "" })).toEqual([sent]);
+      expect((await db.unansweredOffers({ sourceId: id })).sort()).toEqual(
+        [suggested, sent].sort(),
+      );
+
+      // An id that was answered meanwhile isn't touched.
+      await db.expireOffers([suggested, sent, accepted, declined]);
+      await db.expireOffers([]);
+      const rows = await sql<{ id: string; status: string }[]>`
+        select id, status from passes where person_id = ${personId}`;
+      const status = (passId: string) => rows.find((r) => r.id === passId)?.status;
+      expect([suggested, sent, accepted, declined, elsewhere].map(status)).toEqual([
+        "expired",
+        "expired",
+        "accepted",
+        "declined",
+        "sent",
+      ]);
+    });
+  });
 });

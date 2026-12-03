@@ -554,3 +554,175 @@ test("Turnstile's check: closed without a secret, and only `success: true` passe
   expect(await verifyTurnstile("s", "t", ok as unknown as typeof fetch)).toBe(true);
   expect(String(ok.mock.calls[0]?.[1]?.body)).toBe("secret=s&response=t");
 });
+
+// The catalogue's routes (admin.ts; design 0005). The queries run on Postgres in db.test.ts.
+
+const SOURCE = "00000000-0000-4000-8000-000000000007";
+const PLAN = "00000000-0000-4000-8000-000000000008";
+const posted = (path: string, data: unknown) =>
+  admin(path, { method: "POST", body: JSON.stringify(data) });
+const A_SOURCE = {
+  name: "Roundhouse",
+  url: "https://www.roundhouse.ca/events/?ical=1",
+  city: "Vancouver",
+  timezone: "America/Vancouver",
+};
+const A_PLAN = {
+  title: "Board games",
+  venue: "The Cafe, 1 Main St",
+  meetPoint: "the big table at the back",
+  city: "Vancouver",
+  timezone: "America/Vancouver",
+  startsAt: "2999-01-01T19:00:00-08:00",
+};
+
+/** A database with only the catalogue's queries, each a spy. */
+function catalogue() {
+  let approved = false;
+  const db = {
+    listSources: vi.fn(async () => [{ id: SOURCE }]),
+    addSource: vi.fn(async (): Promise<string | null> => SOURCE),
+    approveSource: vi.fn(async (): Promise<"approved" | "already" | "none"> => {
+      if (approved) return "already";
+      approved = true;
+      return "approved";
+    }),
+    switchOffSource: vi.fn(async () => true),
+    cataloguePlans: vi.fn(async (sourceId: string | null) => [{ id: PLAN, sourceId }]),
+    addPlan: vi.fn(async () => PLAN),
+    switchOffPlan: vi.fn(async () => true),
+    unansweredOffers: vi.fn(async () => ["pass-a", "pass-b"]),
+    expireOffers: vi.fn(async () => {}),
+  };
+  const opened = vi.fn(() => db as unknown as Db);
+  const base = deps();
+  return { d: { ...base.d, db: opened } as Deps, db, opened, cancel: base.cancel };
+}
+
+test("every catalogue route is 403 without the token, and the database isn't opened", async () => {
+  const requests = [
+    admin("sources", {}, null),
+    admin("sources", { method: "POST", body: JSON.stringify(A_SOURCE) }, "wrong"),
+    admin(`sources/${SOURCE}/approve`, { method: "POST" }, null),
+    admin(`sources/${SOURCE}/off`, { method: "POST" }, null),
+    admin(`sources/${SOURCE}/plans`, {}, null),
+    admin("plans", {}, null),
+    admin("plans", { method: "POST", body: JSON.stringify(A_PLAN) }, null),
+    admin(`plans/${PLAN}/off`, { method: "POST" }, null),
+  ];
+  for (const request of requests) {
+    const { d, opened } = catalogue();
+    expect((await handle(request, d)).status).toBe(403);
+    expect(opened).not.toHaveBeenCalled();
+  }
+});
+
+test("a source is added as given, and only from an https address on a named host", async () => {
+  const { d, db } = catalogue();
+  const ok = await handle(posted("sources", { ...A_SOURCE, name: "  Roundhouse " }), d);
+  expect([ok.status, await ok.json()]).toEqual([201, { id: SOURCE }]);
+  expect(db.addSource).toHaveBeenCalledWith(A_SOURCE);
+
+  for (const url of [
+    "http://www.roundhouse.ca/events/?ical=1",
+    "https://10.0.0.5/feed.ics",
+    "https://[::1]/feed.ics",
+    "https://localhost/feed.ics",
+    "https://db.internal/feed.ics",
+    "https://user:pw@example.com/feed.ics",
+    "file:///etc/passwd",
+    "not an address",
+  ]) {
+    expect((await handle(posted("sources", { ...A_SOURCE, url }), d)).status, url).toBe(400);
+  }
+  expect((await handle(posted("sources", { ...A_SOURCE, name: "" }), d)).status).toBe(400);
+  expect(
+    (await handle(posted("sources", { ...A_SOURCE, timezone: "Mars/Olympus" }), d)).status,
+  ).toBe(400);
+  expect((await handle(admin("sources", { method: "POST", body: "not json" }), d)).status).toBe(
+    400,
+  );
+  expect(db.addSource).toHaveBeenCalledTimes(1);
+
+  db.addSource.mockResolvedValueOnce(null);
+  expect((await handle(posted("sources", A_SOURCE), d)).status).toBe(409);
+});
+
+test("approving a source twice is fine; an unknown one is 404", async () => {
+  const { d, db } = catalogue();
+  const approve = () => handle(admin(`sources/${SOURCE}/approve`, { method: "POST" }), d);
+  expect((await approve()).status).toBe(200);
+  expect((await approve()).status).toBe(200);
+  expect(db.approveSource).toHaveBeenCalledWith(SOURCE, "owner");
+  db.approveSource.mockResolvedValueOnce("none");
+  expect((await approve()).status).toBe(404);
+  expect((await handle(admin("sources/not-a-uuid/approve", { method: "POST" }), d)).status).toBe(
+    404,
+  );
+  expect((await handle(admin(`sources/${SOURCE}/approve`), d)).status).toBe(404); // a GET
+});
+
+test("the lists: sources, a source's plans, and the plans a person typed in", async () => {
+  const { d } = catalogue();
+  expect(await (await handle(admin("sources"), d)).json()).toEqual([{ id: SOURCE }]);
+  expect(await (await handle(admin(`sources/${SOURCE}/plans`), d)).json()).toEqual([
+    { id: PLAN, sourceId: SOURCE },
+  ]);
+  expect(await (await handle(admin("plans"), d)).json()).toEqual([{ id: PLAN, sourceId: null }]);
+});
+
+test("switching a plan or a source off cancels its unanswered offers, then expires them", async () => {
+  for (const [path, of] of [
+    [`plans/${PLAN}/off`, { planId: PLAN }],
+    [`sources/${SOURCE}/off`, { sourceId: SOURCE }],
+  ] as const) {
+    const { d, db, cancel } = catalogue();
+    const res = await handle(admin(path, { method: "POST" }), d);
+    expect(await res.json()).toEqual({ off: true, closed: 2 });
+    expect(db.unansweredOffers).toHaveBeenCalledWith(of);
+    expect(cancel.mock.calls).toEqual([["pass-pass-a"], ["pass-pass-b"]]);
+    expect(db.expireOffers).toHaveBeenCalledWith(["pass-a", "pass-b"]);
+    // Cancelled before expired, so a second press after a failure still finds them.
+    expect(cancel.mock.invocationCallOrder[1]).toBeLessThan(
+      db.expireOffers.mock.invocationCallOrder[0] ?? 0,
+    );
+  }
+  const { d, db, cancel } = catalogue();
+  db.switchOffPlan.mockResolvedValueOnce(false);
+  expect((await handle(admin(`plans/${PLAN}/off`, { method: "POST" }), d)).status).toBe(404);
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+test("a plan typed in needs a title, a place, a meeting point and a time still to come", async () => {
+  const { d, db } = catalogue();
+  const ok = await handle(posted("plans", { ...A_PLAN, priceCents: 0, tags: ["games"] }), d);
+  expect([ok.status, await ok.json()]).toEqual([201, { id: PLAN }]);
+  expect(db.addPlan).toHaveBeenCalledWith({
+    ...A_PLAN,
+    description: "",
+    tags: ["games"],
+    startsAt: new Date(A_PLAN.startsAt),
+    endsAt: null,
+    capacity: null,
+    priceCents: 0,
+  });
+
+  for (const wrong of [
+    { title: "" },
+    { venue: undefined },
+    { meetPoint: " " },
+    { timezone: "Vancouver" },
+    { startsAt: "2020-01-01T19:00:00-08:00" },
+    { startsAt: "saturday" },
+    { endsAt: "2998-01-01T19:00:00-08:00" },
+    { capacity: 0 },
+    { priceCents: -1 },
+    { priceCents: "free" },
+    { tags: ["ok", 5] },
+    { description: "x".repeat(4001) },
+  ]) {
+    const res = await handle(posted("plans", { ...A_PLAN, ...wrong }), d);
+    expect(res.status, JSON.stringify(wrong).slice(0, 60)).toBe(400);
+  }
+  expect(db.addPlan).toHaveBeenCalledTimes(1);
+});

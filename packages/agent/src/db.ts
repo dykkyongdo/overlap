@@ -11,9 +11,11 @@ import {
   OPEN_PASS_STATUSES,
   type PassStatus,
   type PersonStatus,
+  type PlanStatus,
   type ReportKind,
   type ReportStep,
   type SignUp,
+  type SourceStatus,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
@@ -196,6 +198,50 @@ export interface ReportDetail {
     timezone: string;
     attendees: { id: string; firstName: string; reportsAbout: number }[];
   }[];
+}
+
+/** A feed or calendar, as the Sources page lists it (design 0005, section 5). */
+export interface SourceRow {
+  id: string;
+  name: string;
+  url: string;
+  city: string;
+  timezone: string;
+  status: SourceStatus;
+  approvedAt: Date | null;
+  lastFetchedAt: Date | null;
+  lastError: string | null;
+  /** Its plans still to come and not switched off. */
+  comingPlans: number;
+}
+
+/** A coming plan, as the owner lists them. No member's words are here. */
+export interface CataloguePlan {
+  id: string;
+  title: string;
+  venue: string;
+  startsAt: Date;
+  timezone: string;
+  sourceUrl: string | null;
+  status: PlanStatus;
+  /** A person looked at this plan. Null for an imported one nobody has. */
+  approvedAt: Date | null;
+  offAt: Date | null;
+}
+
+/** A plan a person types in (0036, limit 2: never a source, approved by itself). */
+export interface NewPlan {
+  title: string;
+  description: string;
+  tags: string[];
+  city: string;
+  timezone: string;
+  venue: string;
+  meetPoint: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  capacity: number | null;
+  priceCents: number | null;
 }
 
 /** Replies are dry runs unless `sms` says live (index.ts reads it from the Worker's env). */
@@ -896,6 +942,102 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       await sql`
         update people set status = 'active', updated_at = now()
         where id = ${personId} and status = 'stopped'`;
+    },
+
+    // Sources and the catalogue (design 0005, sections 4 and 5; admin.ts).
+
+    async listSources(): Promise<SourceRow[]> {
+      return sql<SourceRow[]>`
+        select s.id, s.name, s.url, s.city, s.timezone, s.status, s.approved_at as "approvedAt",
+               s.last_fetched_at as "lastFetchedAt", s.last_error as "lastError",
+               (select count(*)::int from plans pl
+                where pl.source_id = s.id and pl.status = 'live' and pl.off_at is null
+                  and pl.starts_at > now()) as "comingPlans"
+        from sources s order by s.created_at`;
+    },
+
+    /** A new source starts `proposed`. Null if that address is already a source. */
+    async addSource(source: {
+      name: string;
+      url: string;
+      city: string;
+      timezone: string;
+    }): Promise<string | null> {
+      const [row] = await sql<{ id: string }[]>`
+        insert into sources (name, url, city, timezone)
+        values (${source.name}, ${source.url}, ${source.city}, ${source.timezone})
+        on conflict (url) do nothing returning id`;
+      return row?.id ?? null;
+    },
+
+    /**
+     * Approves a source: from now on its plans may answer a member's question at once (0036).
+     * Who and when are recorded by the first approval only; pressing twice changes nothing.
+     */
+    async approveSource(id: string, by: string): Promise<"approved" | "already" | "none"> {
+      const [row] = await sql`
+        update sources set status = 'approved', approved_by = ${by}, approved_at = now()
+        where id = ${id} and status <> 'approved' returning id`;
+      if (row) return "approved";
+      const [exists] = await sql`select 1 from sources where id = ${id}`;
+      return exists ? "already" : "none";
+    },
+
+    /** Off: the import skips it and its plans are hidden. False if there's no such source. */
+    async switchOffSource(id: string): Promise<boolean> {
+      const [row] = await sql`update sources set status = 'off' where id = ${id} returning id`;
+      return row !== undefined;
+    },
+
+    /** Coming plans: one source's, or with null the ones a person typed in. */
+    async cataloguePlans(sourceId: string | null): Promise<CataloguePlan[]> {
+      return sql<CataloguePlan[]>`
+        select id, title, venue, starts_at as "startsAt", timezone, source_url as "sourceUrl",
+               status, approved_at as "approvedAt", off_at as "offAt"
+        from plans
+        where source_id is not distinct from ${sourceId} and starts_at > now()
+        order by starts_at limit 200`;
+    },
+
+    /** A plan typed in by a person, who has therefore looked at it. */
+    async addPlan(plan: NewPlan): Promise<string> {
+      const [row] = await sql<{ id: string }[]>`
+        insert into plans (title, description, tags, city, timezone, venue, meet_point,
+                           starts_at, ends_at, capacity, price_cents, approved_at)
+        values (${plan.title}, ${plan.description}, ${plan.tags}, ${plan.city}, ${plan.timezone},
+                ${plan.venue}, ${plan.meetPoint}, ${plan.startsAt}, ${plan.endsAt},
+                ${plan.capacity}, ${plan.priceCents}, now())
+        returning id`;
+      if (!row) throw new Error("the plan wasn't saved");
+      return row.id;
+    },
+
+    /** Switches one plan off; the first time is the one recorded. False if there's none. */
+    async switchOffPlan(id: string): Promise<boolean> {
+      const [row] = await sql`
+        update plans set off_at = coalesce(off_at, now()) where id = ${id} returning id`;
+      return row !== undefined;
+    },
+
+    /**
+     * The offers nobody has answered, for one plan or for every plan of a source: waiting for a
+     * person, approved, or sent. An accepted pass isn't one: they said yes, and the owner tells
+     * them (design 0005, section 10).
+     */
+    async unansweredOffers(of: { planId: string } | { sourceId: string }): Promise<string[]> {
+      const rows = await sql<{ id: string }[]>`
+        select p.id from passes p join plans pl on pl.id = p.plan_id
+        where p.status in ('suggested', 'approved', 'sent')
+          and ${"planId" in of ? sql`pl.id = ${of.planId}` : sql`pl.source_id = ${of.sourceId}`}`;
+      return rows.map((r) => r.id);
+    },
+
+    /** After their workflows are cancelled, as closeOpenWork does for a member who stops. */
+    async expireOffers(passIds: string[]): Promise<void> {
+      if (passIds.length === 0) return;
+      await sql`
+        update passes set status = 'expired', updated_at = now()
+        where id in ${sql(passIds)} and status in ('suggested', 'approved', 'sent')`;
     },
   };
 }
