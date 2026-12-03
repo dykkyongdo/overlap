@@ -582,7 +582,7 @@ function catalogue() {
   const db = {
     listSources: vi.fn(async () => [{ id: SOURCE }]),
     addSource: vi.fn(async (): Promise<string | null> => SOURCE),
-    approveSource: vi.fn(async (): Promise<"approved" | "already" | "none"> => {
+    approveSource: vi.fn(async (): Promise<"approved" | "already" | "off" | "none"> => {
       if (approved) return "already";
       approved = true;
       return "approved";
@@ -592,7 +592,7 @@ function catalogue() {
     addPlan: vi.fn(async () => PLAN),
     switchOffPlan: vi.fn(async () => true),
     unansweredOffers: vi.fn(async () => ["pass-a", "pass-b"]),
-    expireOffers: vi.fn(async () => {}),
+    expireOffers: vi.fn(async () => 0),
   };
   const opened = vi.fn(() => db as unknown as Db);
   const base = deps();
@@ -630,6 +630,11 @@ test("a source is added as given, and only from an https address on a named host
     "https://localhost/feed.ics",
     "https://db.internal/feed.ics",
     "https://user:pw@example.com/feed.ics",
+    "https://localhost./feed.ics",
+    "https://metadata.google.internal./feed.ics",
+    "https://example.com:6379/feed.ics",
+    "https://nas.lan/feed.ics",
+    "https://wiki.corp/feed.ics",
     "file:///etc/passwd",
     "not an address",
   ]) {
@@ -656,6 +661,8 @@ test("approving a source twice is fine; an unknown one is 404", async () => {
   expect(db.approveSource).toHaveBeenCalledWith(SOURCE, "owner");
   db.approveSource.mockResolvedValueOnce("none");
   expect((await approve()).status).toBe(404);
+  db.approveSource.mockResolvedValueOnce("off"); // switched off: it stays off
+  expect((await approve()).status).toBe(409);
   expect((await handle(admin("sources/not-a-uuid/approve", { method: "POST" }), d)).status).toBe(
     404,
   );
@@ -678,7 +685,7 @@ test("switching a plan or a source off cancels its unanswered offers, then expir
   ] as const) {
     const { d, db, cancel } = catalogue();
     const res = await handle(admin(path, { method: "POST" }), d);
-    expect(await res.json()).toEqual({ off: true, closed: 2 });
+    expect(await res.json()).toEqual({ off: true, closed: 2, saidYesMeanwhile: 0 });
     expect(db.unansweredOffers).toHaveBeenCalledWith(of);
     expect(cancel.mock.calls).toEqual([["pass-pass-a"], ["pass-pass-b"]]);
     expect(db.expireOffers).toHaveBeenCalledWith(["pass-a", "pass-b"]);
@@ -687,6 +694,20 @@ test("switching a plan or a source off cancels its unanswered offers, then expir
       db.expireOffers.mock.invocationCallOrder[0] ?? 0,
     );
   }
+  // One of the two said yes between the list and the cancel: reported, not counted as closed.
+  const raced = catalogue();
+  raced.db.expireOffers.mockResolvedValueOnce(1);
+  const res = await handle(admin(`plans/${PLAN}/off`, { method: "POST" }), raced.d);
+  expect(await res.json()).toEqual({ off: true, closed: 1, saidYesMeanwhile: 1 });
+
+  // A cancel that fails: nothing is expired, so pressing again still finds both offers.
+  const failing = catalogue();
+  failing.cancel.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Temporal"));
+  await expect(handle(admin(`plans/${PLAN}/off`, { method: "POST" }), failing.d)).rejects.toThrow(
+    "Temporal",
+  );
+  expect(failing.db.expireOffers).not.toHaveBeenCalled();
+
   const { d, db, cancel } = catalogue();
   db.switchOffPlan.mockResolvedValueOnce(false);
   expect((await handle(admin(`plans/${PLAN}/off`, { method: "POST" }), d)).status).toBe(404);
@@ -714,6 +735,11 @@ test("a plan typed in needs a title, a place, a meeting point and a time still t
     { timezone: "Vancouver" },
     { startsAt: "2020-01-01T19:00:00-08:00" },
     { startsAt: "saturday" },
+    { startsAt: "2999-01-01T19:00:00" }, // no offset: it would be read as UTC
+    { endsAt: "2999-01-01T21:00:00" },
+    { endsAt: "" },
+    { capacity: 1e10 },
+    { tags: "games" },
     { endsAt: "2998-01-01T19:00:00-08:00" },
     { capacity: 0 },
     { priceCents: -1 },

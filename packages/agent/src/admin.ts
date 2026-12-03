@@ -173,6 +173,7 @@ export async function catalogueRoutes(
     if (post && action === "approve") {
       const result = await db().approveSource(id, OWNER);
       if (result === "none") return refuse("No such source", 404);
+      if (result === "off") return refuse("This source is off; it can't be approved", 409);
       if (result === "approved") console.log(`admin: source ${id} approved`);
       return json({ approved: true });
     }
@@ -180,8 +181,8 @@ export async function catalogueRoutes(
       // Off first, so nothing new is offered while the old offers are closed.
       if (!(await db().switchOffSource(id))) return refuse("No such source", 404);
       const closed = await closeOffers(db(), cancel, { sourceId: id });
-      console.log(`admin: source ${id} off, ${closed} offers closed`);
-      return json({ off: true, closed });
+      console.log(`admin: source ${id} off, ${closed.closed} offers closed`);
+      return json({ off: true, ...closed });
     }
     return null;
   }
@@ -191,8 +192,8 @@ export async function catalogueRoutes(
     const id = plan[1] ?? "";
     if (!UUID.test(id) || !(await db().switchOffPlan(id))) return refuse("No such plan", 404);
     const closed = await closeOffers(db(), cancel, { planId: id });
-    console.log(`admin: plan ${id} off, ${closed} offers closed`);
-    return json({ off: true, closed });
+    console.log(`admin: plan ${id} off, ${closed.closed} offers closed`);
+    return json({ off: true, ...closed });
   }
   return null;
 }
@@ -201,16 +202,21 @@ export async function catalogueRoutes(
  * Cancels each unanswered offer's workflow, then expires the rows, in the order a STOP uses
  * (stop.ts): pressed again after a failure, it still finds the workflows to cancel. Nobody is
  * told (design 0005, section 10).
+ *
+ * A member can say yes between the list and the cancel. Their pass stays accepted but its
+ * workflow is gone, so no reminder will come: `saidYesMeanwhile` counts them, for the owner to
+ * tell, as they tell everyone who already said yes to a plan they switch off.
  */
 async function closeOffers(
   db: Db,
   cancel: (workflowId: string) => Promise<void>,
   of: Parameters<Db["unansweredOffers"]>[0],
-): Promise<number> {
+): Promise<{ closed: number; saidYesMeanwhile: number }> {
   const ids = await db.unansweredOffers(of);
   for (const id of ids) await cancel(passWorkflowId(id));
-  await db.expireOffers(ids);
-  return ids.length;
+  const saidYesMeanwhile = await db.expireOffers(ids);
+  if (saidYesMeanwhile > 0) console.warn(`admin: ${saidYesMeanwhile} said yes during a close`);
+  return { closed: ids.length - saidYesMeanwhile, saidYesMeanwhile };
 }
 
 /** A trimmed string of 1 to `max` characters, or null. */
@@ -229,17 +235,21 @@ const isTimeZone = (zone: string) => {
 };
 
 /**
- * A feed's address: https, and a named host. The worker fetches it from inside the private
- * network, so an address that is a bare IP or a local name is refused here.
+ * A feed's address: https on the usual port, and a public-looking named host. The worker
+ * fetches it from inside the private network, so a bare IP, a local name or another port is
+ * refused here. A name can still point at a private address: the worker checks what it resolves
+ * to before each fetch (fetchFeed in packages/workers).
  */
 function feedUrl(value: unknown): string | null {
   const text = words(value, 500);
   if (!text || !URL.canParse(text)) return null;
   const url = new URL(text);
   const host = url.hostname;
-  const named = host.includes(".") && !/^[\d.]+$/.test(host) && !host.includes(":");
-  if (url.protocol !== "https:" || !named || url.username || url.password) return null;
-  if (/\.(local|internal|localhost)$/i.test(host)) return null;
+  // A trailing dot ("localhost.") is the same host and would slip past the checks below.
+  const named =
+    host.includes(".") && !host.endsWith(".") && !/^[\d.]+$/.test(host) && !host.includes(":");
+  if (url.protocol !== "https:" || !named || url.port || url.username || url.password) return null;
+  if (/\.(local|localhost|internal|intranet|lan|corp|home|private|arpa)$/i.test(host)) return null;
   return url.href;
 }
 
@@ -259,10 +269,18 @@ async function addSource(request: Request, db: Db): Promise<Response> {
   return json({ id }, 201);
 }
 
+/**
+ * A time with its offset ("2026-12-05T19:00:00-08:00" or ending in Z), or an invalid date. A
+ * time without one would be read as UTC here, hours away from what the person meant.
+ */
+const instant = (value: unknown): Date =>
+  new Date(typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : Number.NaN);
+
+// Up to what a Postgres integer holds.
 const wholeNumber = (value: unknown, min: number): number | null | undefined =>
   value === undefined || value === null || value === ""
     ? null
-    : typeof value === "number" && Number.isInteger(value) && value >= min
+    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2 ** 31 - 1
       ? value
       : undefined; // given, and wrong
 
@@ -275,9 +293,11 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   const venue = words(b.venue, 300);
   const meetPoint = words(b.meetPoint, 300);
   const description = typeof b.description === "string" ? b.description.trim() : "";
-  const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : [];
-  const startsAt = new Date(typeof b.startsAt === "string" ? b.startsAt : Number.NaN);
-  const endsAt = b.endsAt ? new Date(typeof b.endsAt === "string" ? b.endsAt : Number.NaN) : null;
+  const noTags = b.tags === undefined || b.tags === null;
+  const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : noTags ? [] : [null];
+  const startsAt = instant(b.startsAt);
+  const noEnd = b.endsAt === undefined || b.endsAt === null;
+  const endsAt = noEnd ? null : instant(b.endsAt);
   const capacity = wholeNumber(b.capacity, 1);
   const priceCents = wholeNumber(b.priceCents, 0);
 
@@ -287,7 +307,9 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   if (!city) return refuse("city is needed", 400);
   if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
   if (description.length > 4000) return refuse("description is up to 4000 characters", 400);
-  if (tags.length > 10 || tags.includes(null)) return refuse("tags: up to 10 short words", 400);
+  if (tags.length > 10 || tags.includes(null)) {
+    return refuse("tags must be a list of up to 10 short words", 400);
+  }
   if (!(startsAt.getTime() > now.getTime())) {
     return refuse("startsAt must be a time still to come, with its offset", 400);
   }

@@ -1165,6 +1165,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
 
       expect(await db.switchOffSource(id)).toBe(true);
       expect((await source(id))?.status).toBe("off");
+      // Approving it again doesn't turn it back on, and the first approval's record stays.
+      expect(await db.approveSource(id, "someone else")).toBe("off");
+      expect(await source(id)).toMatchObject({ status: "off", approvedAt: first });
       expect(await db.switchOffSource("00000000-0000-4000-8000-000000000000")).toBe(false);
     });
 
@@ -1210,8 +1213,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       );
 
       // An id that was answered meanwhile isn't touched.
-      await db.expireOffers([suggested, sent, accepted, declined]);
-      await db.expireOffers([]);
+      // One of the four had said yes by the time they were expired.
+      expect(await db.expireOffers([suggested, sent, accepted, declined])).toBe(1);
+      expect(await db.expireOffers([])).toBe(0);
       const rows = await sql<{ id: string; status: string }[]>`
         select id, status from passes where person_id = ${personId}`;
       const status = (passId: string) => rows.find((r) => r.id === passId)?.status;

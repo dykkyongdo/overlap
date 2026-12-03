@@ -973,14 +973,18 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     /**
      * Approves a source: from now on its plans may answer a member's question at once (0036).
      * Who and when are recorded by the first approval only; pressing twice changes nothing.
+     * Only a proposed source can be approved: one that was switched off stays off, so a stray
+     * press can't put its plans back in front of members.
      */
-    async approveSource(id: string, by: string): Promise<"approved" | "already" | "none"> {
+    async approveSource(id: string, by: string): Promise<"approved" | "already" | "off" | "none"> {
       const [row] = await sql`
         update sources set status = 'approved', approved_by = ${by}, approved_at = now()
-        where id = ${id} and status <> 'approved' returning id`;
+        where id = ${id} and status = 'proposed' returning id`;
       if (row) return "approved";
-      const [exists] = await sql`select 1 from sources where id = ${id}`;
-      return exists ? "already" : "none";
+      const [now] = await sql<{ status: SourceStatus }[]>`
+        select status from sources where id = ${id}`;
+      if (!now) return "none";
+      return now.status === "off" ? "off" : "already";
     },
 
     /** Off: the import skips it and its plans are hidden. False if there's no such source. */
@@ -1032,12 +1036,20 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return rows.map((r) => r.id);
     },
 
-    /** After their workflows are cancelled, as closeOpenWork does for a member who stops. */
-    async expireOffers(passIds: string[]): Promise<void> {
-      if (passIds.length === 0) return;
+    /**
+     * After their workflows are cancelled, as closeOpenWork does for a member who stops. Returns
+     * how many of them said yes in the moment between being listed and being cancelled: those
+     * stay accepted, with no workflow left to remind them, so a person has to tell them.
+     */
+    async expireOffers(passIds: string[]): Promise<number> {
+      if (passIds.length === 0) return 0;
       await sql`
         update passes set status = 'expired', updated_at = now()
         where id in ${sql(passIds)} and status in ('suggested', 'approved', 'sent')`;
+      const [row] = await sql<{ n: number }[]>`
+        select count(*)::int as n from passes
+        where id in ${sql(passIds)} and status = 'accepted'`;
+      return row?.n ?? 0;
     },
   };
 }
