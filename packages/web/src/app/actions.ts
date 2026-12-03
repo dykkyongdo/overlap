@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { adminCall, isAdmin } from "../admin.ts";
 import { COOKIE, DAYS, sameToken, sessionCookie } from "../session.ts";
+import { instantOf } from "./format.ts";
 
 // A __Host- cookie is only kept when set with Secure and Path=/, its deletion included.
 const FLAGS = { httpOnly: true, secure: true, sameSite: "strict", path: "/" } as const;
@@ -37,7 +38,7 @@ export async function logout(): Promise<void> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function post(
-  kind: "passes" | "intros" | "replies" | "reports",
+  kind: "passes" | "intros" | "replies" | "reports" | "sources" | "plans",
   id: string,
   verb: string,
   allowed: readonly string[],
@@ -47,8 +48,13 @@ async function post(
   if (!UUID.test(id) || !allowed.includes(verb)) return "That isn't something the inbox can do.";
   const res = await adminCall(`/admin/${kind}/${id}/${verb}`, { method: "POST", body });
   if (!res.ok) return (await res.text()) || `The agent answered ${res.status}.`;
+  // Switching off closes unanswered offers; someone can say yes while it does (the agent's
+  // closeOffers), and their reminders are gone, so the owner is told to text them.
+  const { saidYesMeanwhile: n = 0 } = (
+    verb === "off" ? await res.json().catch(() => ({})) : {}
+  ) as { saidYesMeanwhile?: number };
   refresh();
-  return "";
+  return n > 0 ? `Off. ${n} said yes while it closed: text them yourself.` : "";
 }
 
 export async function decidePass(id: string, verb: string, _previous: string, _form: FormData) {
@@ -77,4 +83,73 @@ export async function handleReport(id: string, _previous: string, _form: FormDat
   const error = await post("reports", id, "handled", ["handled"]);
   if (error) return error;
   redirect("/");
+}
+
+// The catalogue (design 0005, sections 4 and 5; decision 0036). The agent checks every field
+// again; here the form's text only becomes the JSON it expects.
+
+/** Approving lets a source's plans answer a member at once. Off hides them and stops the import. */
+export async function sourceAction(id: string, verb: string, _previous: string, _form: FormData) {
+  return post("sources", id, verb, ["approve", "off"]);
+}
+
+/** Hides one plan and closes its unanswered offers; nobody is told. */
+export async function planOff(id: string, _previous: string, _form: FormData) {
+  return post("plans", id, "off", ["off"]);
+}
+
+async function create(path: "/admin/sources" | "/admin/plans", body: unknown): Promise<string> {
+  const res = await adminCall(path, { method: "POST", body });
+  if (!res.ok) return (await res.text()) || `The agent answered ${res.status}.`;
+  refresh();
+  return "";
+}
+
+/** A new source starts `proposed`: imported, and each plan waits for a person. */
+export async function addSource(_previous: string, form: FormData): Promise<string> {
+  if (!(await isAdmin())) throw new Error("Not logged in");
+  const text = (name: string) => String(form.get(name) ?? "").trim();
+  return create("/admin/sources", {
+    name: text("name"),
+    url: text("url"),
+    city: text("city"),
+    timezone: text("timezone"),
+  });
+}
+
+/** A plan typed in by the owner, who has therefore looked at it (0036, limit 2). */
+export async function addPlan(_previous: string, form: FormData): Promise<string> {
+  if (!(await isAdmin())) throw new Error("Not logged in");
+  const text = (name: string) => String(form.get(name) ?? "").trim();
+  const timezone = text("timezone");
+  const startsAt = instantOf(text("startsAt"), timezone);
+  const endsAt = text("endsAt") ? instantOf(text("endsAt"), timezone) : null;
+  if (!startsAt || (text("endsAt") && !endsAt)) {
+    return "Give the times as a date and a time that exist, in a real time zone.";
+  }
+  // Empty is "not known". Anything that isn't a number would turn into the same null on its way
+  // to the agent, so it stops here; the agent refuses a capacity that isn't whole.
+  const number = (value: string) => (value === "" ? null : Number(value));
+  const capacity = number(text("capacity"));
+  const price = number(text("price"));
+  if (![capacity, price].every((n) => n === null || Number.isFinite(n))) {
+    return "Capacity and price must be numbers.";
+  }
+  const priceCents = price === null ? null : Math.round(price * 100);
+  return create("/admin/plans", {
+    title: text("title"),
+    description: text("description"),
+    tags: text("tags")
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    city: text("city"),
+    timezone,
+    venue: text("venue"),
+    meetPoint: text("meetPoint"),
+    startsAt,
+    endsAt,
+    capacity,
+    priceCents,
+  });
 }

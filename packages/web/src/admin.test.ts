@@ -31,9 +31,19 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { adminCall } = await import("./admin.ts");
-const { decidePass, handleReport, heldReply, login, logout, resolveReport } = await import(
-  "./app/actions.ts"
-);
+const {
+  addPlan,
+  addSource,
+  decidePass,
+  handleReport,
+  heldReply,
+  login,
+  logout,
+  planOff,
+  resolveReport,
+  sourceAction,
+} = await import("./app/actions.ts");
+const { instantOf } = await import("./app/format.ts");
 const COOKIE = "__Host-overlap-admin";
 
 beforeEach(() => {
@@ -138,4 +148,102 @@ test("arguments from the browser never shape the path", async () => {
   expect(await heldReply(ID, "approve", "", none)).not.toBe("");
   expect(await resolveReport(ID, "", none)).toBe("Pick who it was about first.");
   expect(agent.fetch).not.toHaveBeenCalled();
+});
+
+// The catalogue's pages (slice 3, F1.5).
+const fields = (values: Record<string, string>) => {
+  const form = new FormData();
+  for (const [name, value] of Object.entries(values)) form.set(name, value);
+  return form;
+};
+const PLAN_FORM = {
+  title: "Board games",
+  startsAt: "2026-12-05T19:00",
+  venue: "The Cafe",
+  meetPoint: "By the door",
+  city: "Toronto",
+  timezone: "America/Toronto",
+  price: "12.50",
+  capacity: "",
+  tags: "games, , indoors",
+  description: "",
+};
+
+test("a form's clock time is read in its zone, on both sides of the clock change", () => {
+  // Toronto, whose winter and summer offsets every version of the zone data agrees on.
+  expect(instantOf("2026-12-05T19:00", "America/Toronto")).toBe("2026-12-06T00:00:00.000Z");
+  expect(instantOf("2026-07-05T19:00", "America/Toronto")).toBe("2026-07-05T23:00:00.000Z");
+  expect(instantOf("2026-12-05T19:00", "UTC")).toBe("2026-12-05T19:00:00.000Z");
+  expect(instantOf("2026-12-05T19:00", "Mars/Olympus")).toBeNull();
+  expect(instantOf("tomorrow", "UTC")).toBeNull();
+  expect(instantOf("2026-13-45T19:00", "UTC")).toBeNull();
+  // Neither is rolled forward into a time nobody typed: a date that doesn't exist, and the hour
+  // Toronto's clocks skip in spring. The hour they repeat in the fall is the first of the two.
+  expect(instantOf("2026-02-30T10:00", "America/Toronto")).toBeNull();
+  expect(instantOf("2026-03-08T02:30", "America/Toronto")).toBeNull();
+  expect(instantOf("2026-11-01T01:30", "America/Toronto")).toBe("2026-11-01T05:30:00.000Z");
+});
+
+test("the catalogue's actions, called directly without the cookie, are refused before the agent", async () => {
+  for (const call of [
+    () => sourceAction(ID, "approve", "", none),
+    () => planOff(ID, "", none),
+    () => addSource("", none),
+    () => addPlan("", fields(PLAN_FORM)),
+    () => addPlan("", none), // would be refused anyway; the login still comes first
+  ]) {
+    await expect(call()).rejects.toThrow("Not logged in");
+  }
+  expect(agent.fetch).not.toHaveBeenCalled();
+});
+
+test("logged in: a source is added, approved and switched off; a plan is added with its offset", async () => {
+  jar.set(COOKIE, await sessionCookie("secret", new Date()));
+  const source = { name: "Luma", url: "https://example.com/a.ics", city: "Vancouver" };
+  expect(await addSource("", fields({ ...source, timezone: "America/Vancouver" }))).toBe("");
+  expect(await sourceAction(ID, "approve", "", none)).toBe("");
+  expect(await sourceAction(ID, "delete", "", none)).not.toBe("");
+  expect(await planOff("../sources", "", none)).not.toBe("");
+
+  agent.fetch.mockResolvedValueOnce(Response.json({ off: true, closed: 1, saidYesMeanwhile: 2 }));
+  expect(await planOff(ID, "", none)).toMatch(/^Off\. 2 said yes/);
+
+  expect(await addPlan("", fields(PLAN_FORM))).toBe("");
+  expect(sent()).toEqual([
+    "POST /admin/sources",
+    `POST /admin/sources/${ID}/approve`,
+    `POST /admin/plans/${ID}/off`,
+    "POST /admin/plans",
+  ]);
+  expect(await agent.fetch.mock.calls[3]?.[0].json()).toEqual({
+    title: "Board games",
+    description: "",
+    tags: ["games", "indoors"],
+    city: "Toronto",
+    timezone: "America/Toronto",
+    venue: "The Cafe",
+    meetPoint: "By the door",
+    startsAt: "2026-12-06T00:00:00.000Z",
+    endsAt: null,
+    capacity: null,
+    priceCents: 1250,
+  });
+});
+
+test("a plan form the agent would misread is stopped here, and its refusals are shown", async () => {
+  jar.set(COOKIE, await sessionCookie("secret", new Date()));
+  expect(await addPlan("", fields({ ...PLAN_FORM, startsAt: "" }))).toMatch(/times/);
+  expect(await addPlan("", fields({ ...PLAN_FORM, endsAt: "later" }))).toMatch(/times/);
+  expect(await addPlan("", fields({ ...PLAN_FORM, timezone: "Mars/Olympus" }))).toMatch(/times/);
+  // "free" would reach the agent as null, which means "price not known".
+  expect(await addPlan("", fields({ ...PLAN_FORM, price: "free" }))).toMatch(/numbers/);
+  expect(await addPlan("", fields({ ...PLAN_FORM, capacity: "Infinity" }))).toMatch(/numbers/);
+  expect(agent.fetch).not.toHaveBeenCalled();
+
+  // A capacity that isn't whole goes to the agent as typed, for it to refuse; it isn't rounded.
+  await addPlan("", fields({ ...PLAN_FORM, capacity: "2.5" }));
+  expect(await agent.fetch.mock.calls[0]?.[0].json()).toMatchObject({ capacity: 2.5 });
+
+  agent.fetch.mockResolvedValueOnce(new Response("venue is needed", { status: 400 }));
+  expect(await addPlan("", fields(PLAN_FORM))).toBe("venue is needed");
 });
