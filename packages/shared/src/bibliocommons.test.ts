@@ -14,32 +14,58 @@ const good = [
   "<bc:location><bc:name>Kitsilano Branch</bc:name></bc:location>",
 ];
 
-test("the library's page: online-only and full events are skipped, a room joins the venue", () => {
+test("the library's page: online-only, full and children's events are skipped", () => {
   const { events, skipped } = parseBiblioCommons(vpl);
-  expect(skipped).toBe(3); // two online only, one whose registration is full
+  // Two online only, one full, and the teen drop-in (tagged Teens, not Adults).
+  expect(skipped).toBe(4);
   expect(events.map((e) => e.title)).toEqual([
-    "Teen Drop-In",
     "The Prime Minister versus the Governor General: the King-Byng Affair at 100",
     "Adult Colouring Club",
   ]);
-  const [teens, talk, colouring] = events;
-  expect(teens?.uid).toBe("https://vpl.bibliocommons.com/events/6a7f95885d8bc300315a6bf3");
-  expect(teens?.url).toBe(teens?.uid);
-  expect(teens?.startsAt.toISOString()).toBe("2026-12-03T22:30:00.000Z");
-  expect(teens?.endsAt?.toISOString()).toBe("2026-12-04T00:00:00.000Z");
-  expect(teens?.venue).toBe("Central Library, 350 West Georgia St., Vancouver");
-  expect(teens?.tags).toEqual(["Meetups", "Teens", "English"]);
+  const [talk, colouring] = events;
+  expect(talk?.uid).toBe("https://vpl.bibliocommons.com/events/6a91d18b69166f088b959c06");
+  expect(talk?.url).toBe(talk?.uid);
+  expect(talk?.startsAt.toISOString()).toBe("2026-12-04T01:00:00.000Z");
+  expect(talk?.endsAt?.toISOString()).toBe("2026-12-04T02:30:00.000Z");
+  // A room joins the venue.
   expect(talk?.venue).toBe(
     "Central Library, Montalbano Family Theatre, Level 8, 350 West Georgia St., Vancouver",
   );
   expect(colouring?.venue).toBe("Renfrew Branch, Meeting Room, 2969 East 22nd Ave., Vancouver");
+  expect(colouring?.tags).toEqual([
+    "Activities & Games",
+    "Meetups",
+    "Adults",
+    "Seniors",
+    "English",
+  ]);
+  expect(colouring?.description).toMatch(/^Relax and enjoy the many benefits of colouring/);
+  expect(colouring?.description).not.toMatch(/<|&nbsp;/);
 });
 
 test("the description's HTML becomes plain lines, and no tag survives", () => {
-  const teens = parseBiblioCommons(vpl).events[0];
-  expect(teens?.description).toMatch(/^Looking for a new place to hang out/);
-  expect(teens?.description).toContain("\n- A quiet, laid-back space to read, study, and hangout");
-  expect(teens?.description).not.toMatch(/<|&nbsp;/);
+  const html =
+    "<p>Bring a game&nbsp;</p>\n<ul>\n <li>Snacks,      tea</li><li><strong>All</strong> welcome</li></ul><p>Drop in.<br>Free.</p>";
+  const { events } = parseBiblioCommons(
+    `<rss>${item(...good, `<description><![CDATA[${html}]]></description>`)}</rss>`,
+  );
+  expect(events[0]?.description).toBe(
+    "Bring a game\n\n- Snacks, tea\n- All welcome\nDrop in.\nFree.",
+  );
+});
+
+const tagged = (...tags: string[]) =>
+  parseBiblioCommons(
+    `<rss>${item(...good, ...tags.map((t) => `<category><![CDATA[${t}]]></category>`))}</rss>`,
+  ).events.length;
+
+test("an event only for children or teens is skipped; one also for grown-ups is kept", () => {
+  expect(tagged("Storytimes", "Babies", "Toddlers")).toBe(0);
+  expect(tagged("Meetups", "Teens")).toBe(0);
+  expect(tagged("Tweens")).toBe(0);
+  expect(tagged("Storytimes", "Toddlers", "Adults")).toBe(1);
+  expect(tagged("Film Screenings", "All Ages", "Teens")).toBe(1);
+  expect(tagged("Meetups")).toBe(1); // no age given
 });
 
 test.each([

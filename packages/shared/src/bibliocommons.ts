@@ -42,7 +42,7 @@ const plainText = (html: string) =>
   decode(
     html
       .replace(/<li[^>]*>/gi, "\n- ")
-      .replace(/<br\s*\/?>|<\/(p|li|ul|ol|h\d|div)>/gi, "\n")
+      .replace(/<br\s*\/?>|<\/(p|ul|ol|h\d|div)>/gi, "\n")
       .replace(/<[^>]*>/g, ""),
   )
     .split("\n")
@@ -58,10 +58,22 @@ const instant = (text: string) => {
   return Number.isNaN(at.getTime()) ? null : at;
 };
 
+// overlap is for adults. The library's own age categories, as seen on 2026-12-03 (research
+// note 21): an event for young people only is skipped; one also for grown-ups is kept.
+const YOUNG = new Set([
+  "Babies",
+  "Toddlers",
+  "Preschool Age Children",
+  "School Age Children",
+  "Tweens",
+  "Teens",
+]);
+const GROWN_UP = new Set(["Adults", "Seniors", "All Ages"]);
+
 /**
  * The importable events on one page. An event needs an id, a title, a start time and a branch;
- * one without all four is skipped, and so is one that is cancelled, online only, or whose
- * registration is full.
+ * one without all four is skipped, and so is one that is cancelled, online only, full, or only
+ * for children and teens.
  */
 export function parseBiblioCommons(text: string): ParsedFeed {
   const events: IcalEvent[] = [];
@@ -96,6 +108,11 @@ function toEvent(item: string): IcalEvent | null {
   const startsAt = instant(field(item, "bc:start_date"));
   if (!uid || !title || !startsAt || !branch) return null;
 
+  const tags = [...item.matchAll(/<category>([\s\S]*?)<\/category>/g)]
+    .map(([whole]) => field(whole, "category"))
+    .filter(Boolean);
+  if (tags.some((t) => YOUNG.has(t)) && !tags.some((t) => GROWN_UP.has(t))) return null;
+
   const endsAt = instant(field(item, "bc:end_date"));
   const link = field(item, "link");
   return {
@@ -106,8 +123,6 @@ function toEvent(item: string): IcalEvent | null {
     startsAt,
     endsAt: endsAt && endsAt > startsAt ? endsAt : null,
     url: /^https:\/\//i.test(link) ? link : null,
-    tags: [...item.matchAll(/<category>([\s\S]*?)<\/category>/g)]
-      .map(([whole]) => field(whole, "category"))
-      .filter(Boolean),
+    tags,
   };
 }
