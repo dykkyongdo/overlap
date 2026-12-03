@@ -31,6 +31,13 @@ const act = proxyActivities<Activities>({
   retry: { maximumInterval: "5 minutes" },
 });
 
+// A feed is asked once: importSource records a feed it can't read and returns. What's left to
+// fail is the database, which is worth a few tries.
+const importAct = proxyActivities<Activities>({
+  startToCloseTimeout: "1 minute",
+  retry: { maximumAttempts: 3 },
+});
+
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
@@ -275,4 +282,26 @@ async function request(requestId: string): Promise<string> {
   await act.setRequestStatus(requestId, "expired");
   await act.sendRequestExpired(requestId);
   return "expired";
+}
+
+/**
+ * The daily import (design 0005, section 5), started by the Schedule worker.ts creates. One
+ * activity per source, so a feed that fails doesn't stop the others. Then plans that are over
+ * are marked done.
+ */
+export async function ImportWorkflow(): Promise<string> {
+  const sources = await act.listImportSources();
+  let plans = 0;
+  let failed = 0;
+  for (const id of sources) {
+    try {
+      const result = await importAct.importSource(id);
+      plans += result.plans;
+      if (result.error) failed++;
+    } catch {
+      failed++;
+    }
+  }
+  const done = await act.finishPassedPlans();
+  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done`;
 }

@@ -19,6 +19,7 @@ export const WORKFLOW_TYPES = {
   pass: "PassWorkflow",
   request: "RequestWorkflow",
   intro: "IntroWorkflow",
+  import: "ImportWorkflow",
 } as const;
 
 /** The two members of an introduction: who asked for company, and who was found. */

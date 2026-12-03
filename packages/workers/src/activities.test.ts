@@ -289,4 +289,95 @@ describe.skipIf(!url)("activities against Postgres", () => {
     await sql`delete from people where id = ${otherId}`;
     await expect(act.getIntroPlan(id)).rejects.toThrow("no intro");
   });
+
+  // The daily import (design 0005, section 5). The feed is text handed in: tests never fetch.
+
+  const SOURCE_URL = "https://feeds.test/workers-test.ics";
+  const vevent = (uid: string, title: string, start: Date, place = "Test Hall, 1 Main St") =>
+    [
+      "BEGIN:VEVENT",
+      `UID:${uid}`,
+      `SUMMARY:${title}`,
+      `DTSTART:${start.toISOString().replace(/[-:]|\.\d{3}/g, "")}`,
+      `LOCATION:${place}`,
+      "URL:https://feeds.test/e",
+      "END:VEVENT",
+    ].join("\r\n");
+  const calendar = (...events: string[]) =>
+    ["BEGIN:VCALENDAR", ...events, "END:VCALENDAR"].join("\r\n");
+
+  test("an import adds plans once, updates a changed event and records a feed it can't read", async () => {
+    await sql`delete from plans where source_id in (select id from sources where url = ${SOURCE_URL})`;
+    await sql`delete from sources where url = ${SOURCE_URL}`;
+    const [source] = await sql<{ id: string }[]>`
+      insert into sources (name, url, city, timezone)
+      values ('Workers test feed', ${SOURCE_URL}, ${CITY}, 'America/Vancouver') returning id`;
+    const id = source?.id ?? "";
+    const soon = new Date(Date.now() + 2 * 86_400_000);
+    const past = new Date(Date.now() - 86_400_000);
+
+    let feedText = calendar(
+      vevent("a", "Board games", soon),
+      vevent("b", "Life drawing", soon),
+      vevent("old", "Last night's talk", past),
+      vevent("hidden", "Secret dinner", soon, "https://feeds.test/e"),
+    );
+    const importer = createActivities(sql, undefined, async (url) => {
+      expect(url).toBe(SOURCE_URL);
+      return feedText;
+    });
+    const plans = () => sql<{ title: string; status: string; approvedAt: Date | null }[]>`
+      select title, status, approved_at from plans where source_id = ${id} order by source_event_id`;
+
+    expect(await importer.listImportSources()).toContain(id);
+    // The past event and the one with no place are left out.
+    expect(await importer.importSource(id)).toEqual({ plans: 2, skipped: 2, error: null });
+    await importer.importSource(id); // tomorrow's run, or a retry
+    expect((await plans()).map((p) => p.title)).toEqual(["Board games", "Life drawing"]);
+    // An imported plan hasn't been looked at by a person, and has no meeting point.
+    const [first] = await sql<{ approvedAt: Date | null; meetPoint: string; sourceUrl: string }[]>`
+      select approved_at, meet_point, source_url from plans where source_id = ${id} limit 1`;
+    expect(first).toEqual({ approvedAt: null, meetPoint: "", sourceUrl: "https://feeds.test/e" });
+
+    // A changed event updates its plan, and leaves a person's decisions alone.
+    await sql`update plans set approved_at = now(), status = 'cancelled'
+              where source_id = ${id} and source_event_id = 'a'`;
+    feedText = calendar(vevent("a", "Board games, new room", soon));
+    await importer.importSource(id);
+    const after = await plans();
+    expect(after.map((p) => p.title)).toEqual(["Board games, new room", "Life drawing"]);
+    expect(after[0]?.status).toBe("cancelled");
+    expect(after[0]?.approvedAt).not.toBeNull();
+
+    // A page that isn't a calendar, and a feed that fails: recorded, not thrown, nothing lost.
+    feedText = "<html>Sign in</html>";
+    expect(await importer.importSource(id)).toEqual({
+      plans: 0,
+      skipped: 0,
+      error: "not a calendar",
+    });
+    const failing = createActivities(sql, undefined, async () => {
+      throw new Error("the feed answered 503");
+    });
+    expect((await failing.importSource(id)).error).toBe("the feed answered 503");
+    const [recorded] = await sql<{ lastError: string | null; lastFetchedAt: Date | null }[]>`
+      select last_error, last_fetched_at from sources where id = ${id}`;
+    expect(recorded?.lastError).toBe("the feed answered 503");
+    expect(recorded?.lastFetchedAt).not.toBeNull();
+    expect(await plans()).toHaveLength(2);
+
+    // A source that is switched off isn't read.
+    await sql`update sources set status = 'off' where id = ${id}`;
+    expect(await importer.listImportSources()).not.toContain(id);
+    expect((await importer.importSource(id)).error).toMatch(/off/);
+
+    // A plan that is over is marked done; one still to come is not.
+    await sql`update plans set status = 'live', starts_at = now() - interval '4 hours'
+              where source_id = ${id} and source_event_id = 'a'`;
+    expect(await importer.finishPassedPlans()).toBeGreaterThanOrEqual(1);
+    expect((await plans()).map((p) => p.status)).toEqual(["done", "live"]);
+
+    await sql`delete from plans where source_id = ${id}`;
+    await sql`delete from sources where id = ${id}`;
+  });
 });

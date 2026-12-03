@@ -26,5 +26,6 @@ test("signal names and workflow ids stay fixed", () => {
     pass: "PassWorkflow",
     request: "RequestWorkflow",
     intro: "IntroWorkflow",
+    import: "ImportWorkflow",
   });
 });
