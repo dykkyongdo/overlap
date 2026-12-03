@@ -340,6 +340,9 @@ async function introduction() {
   if (!toSam.includes("Priya") || !toPriya.includes("Sam")) {
     throw new Error("an introduction text is missing the other's first name");
   }
+  if (!toSam.includes("the Kits pool steps") || !toPriya.includes("the Kits pool steps")) {
+    throw new Error("an introduction text is missing the meeting point");
+  }
   await step(`Priya: yes  ->  to Sam: ${toSam}`);
   await step(`                to Priya: ${toPriya}`);
 }
