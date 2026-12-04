@@ -70,6 +70,13 @@ const cut = (text: string, max: number) => {
   return t.length > max ? `${t.slice(0, max - 3).trimEnd()}...` : t;
 };
 
+/** "Sat Nov 21 7pm": with the date, since a search looks two weeks ahead and has two Saturdays. */
+function dated(instant: Date, timeZone: string): string {
+  const day = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+  const [weekday, time] = when(instant, timeZone).split(" ");
+  return `${weekday} ${day.format(instant)} ${time}`;
+}
+
 /**
  * Plans that answer a member's question, sent at once (design 0005, section 6). The server
  * writes it from the plans' own facts, so nothing the model wrote about a plan goes out unread.
@@ -79,7 +86,9 @@ const cut = (text: string, max: number) => {
  */
 export const options = (plans: Pick<Plan, "title" | "venue" | "startsAt" | "timezone">[]) => {
   const line = (p: (typeof plans)[number]) =>
-    `${cut(p.title, 40)}, ${when(p.startsAt, p.timezone)}, ${cut(p.venue.split(",")[0] ?? "", 32)}`;
+    [cut(p.title, 36), dated(p.startsAt, p.timezone), cut(p.venue.split(",")[0] ?? "", 29)]
+      .filter(Boolean)
+      .join(", ");
   const [only] = plans;
   if (plans.length === 1 && only) return smsSafe(`${line(only)}. Want in?`);
   return smsSafe(

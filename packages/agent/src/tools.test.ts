@@ -47,6 +47,8 @@ function turn(
     company?: CompanyPlan[];
     introSaved?: boolean;
     intros?: OpenIntro[];
+    /** Plans switched off since the search. */
+    goneNow?: string[];
   } = {},
 ) {
   const calls = {
@@ -81,6 +83,8 @@ function turn(
         blockedAtPlan: false,
         ...opts.facts,
       }),
+      offerableNow: async (_p, ids) => ids.filter((id) => !opts.goneNow?.includes(id)),
+      deleteOptions: async (_p, ids) => void calls.db.push(`deleteOptions:${ids.join(",")}`),
       insertPass: async (p) => {
         calls.passes.push(p);
         return opts.passSaved ?? true;
@@ -365,6 +369,43 @@ describe("offer_options", () => {
       );
       expect(calls.passes).toEqual([]);
       expect(calls.replies).toEqual([]);
+    }
+  });
+
+  test("a plan switched off since the search is refused, and nothing is written", async () => {
+    const { ctx, calls } = await searched([run, games], { goneNow: ["plan-games"] });
+    await expect(offerOptions({ plan_ids: ["plan-run", "plan-games"] }, ctx)).rejects.toThrow(
+      "No longer available: plan-games. Leave them out.",
+    );
+    expect(calls.passes).toEqual([]);
+    expect(calls.replies).toEqual([]);
+  });
+
+  test("a write that fails part-way undoes the options already written, and sends nothing", async () => {
+    const [runId, gamesId] = [
+      await idFrom("SMturn1", "option", "plan-run"),
+      await idFrom("SMturn1", "option", "plan-games"),
+    ];
+    // Another pass for the second plan got in first: only the first was written.
+    const raced = await searched([run, games]);
+    raced.ctx.db.insertPass = async (p) => p.planId === "plan-run";
+    // Temporal can't start the second: both were written.
+    const down = await searched([run, games]);
+    down.ctx.startWorkflow = async (s) => {
+      if (s.workflowId === `pass-${gamesId}`) throw new Error("Temporal start failed: 503");
+      return true;
+    };
+    for (const [{ ctx, calls }, why, undone] of [
+      [raced, "already_offered", [runId]],
+      [down, "503", [runId, gamesId]],
+    ] as const) {
+      await expect(offerOptions({ plan_ids: ["plan-run", "plan-games"] }, ctx)).rejects.toThrow(
+        why,
+      );
+      expect(calls.cancelled).toEqual(undone.map((id) => `pass-${id}`));
+      expect(calls.db).toContain(`deleteOptions:${undone.join(",")}`);
+      expect(calls.replies).toEqual([]);
+      expect(ctx.turn.replies).toBe(0);
     }
   });
 

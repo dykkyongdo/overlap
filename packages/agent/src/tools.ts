@@ -59,7 +59,9 @@ export interface ToolContext {
     Db,
     | "searchPlans"
     | "passFacts"
+    | "offerableNow"
     | "insertPass"
+    | "deleteOptions"
     | "insertRequest"
     | "companyPlans"
     | "insertIntro"
@@ -203,8 +205,11 @@ export async function queuePass(
 /**
  * One to three plans answering their question, sent at once in one text the server writes from
  * the plans' own facts (design 0005, section 6). Each must be offerable at once: a person approved
- * it or its source (decision 0036), as search_plans said this turn. Each becomes an asked pass,
- * already sent, whose workflow waits for their pick. Every check runs before anything is written.
+ * it or its source (decision 0036), checked again here, not only in this turn's search. Each
+ * becomes an asked pass, already sent, whose workflow waits for their pick. Every check runs
+ * before anything is written, and if a write fails part-way the options written so far are undone,
+ * so none stays open that the member was never texted. Turns for one member never overlap (the
+ * Durable Object runs one alarm at a time, index.ts), so two lists can't race.
  */
 export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolContext) {
   const ids = input.plan_ids;
@@ -225,6 +230,11 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
   if (ctx.turn.replies >= REPLIES_PER_TURN) {
     throw new ToolRefusal(`Already ${REPLIES_PER_TURN} texts this turn.`);
   }
+  // Switched off, or its source switched off, since the search.
+  const fresh = new Set(await ctx.db.offerableNow(ctx.personId, ids));
+  const gone = ids.filter((id) => !fresh.has(id));
+  if (gone.length)
+    throw new ToolRefusal(`No longer available: ${gone.join(", ")}. Leave them out.`);
 
   // Soonest first, the order their open offers are listed in.
   plans.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
@@ -238,34 +248,43 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
     });
     if (!can.ok) throw new ToolRefusal(`Can't offer ${plan.id}: ${can.reason}. Leave it out.`);
   }
-  for (const { plan, id } of options) {
-    const workflowId = passWorkflowId(id);
-    const saved = await ctx.db.insertPass({
-      id,
+  const written: string[] = [];
+  try {
+    for (const { plan, id } of options) {
+      const workflowId = passWorkflowId(id);
+      const saved = await ctx.db.insertPass({
+        id,
+        personId: ctx.personId,
+        planId: plan.id,
+        reason: "", // options carry no reason (design 0005, section 10)
+        textReason: null,
+        workflowId,
+        sentAtOnce: true,
+      });
+      // Another open pass for this plan got in between the check and the insert.
+      if (!saved) throw new ToolRefusal(`Can't offer ${plan.id}: already_offered. Leave it out.`);
+      written.push(id);
+      await ctx.startWorkflow({
+        workflowId,
+        workflowType: WORKFLOW_TYPES.pass,
+        taskQueue: TASK_QUEUE,
+        args: [id, true],
+      });
+    }
+    // The text last: a member never gets an option that has no pass behind it.
+    await ctx.db.saveReply({
       personId: ctx.personId,
-      planId: plan.id,
-      reason: "", // options carry no reason (design 0005, section 10)
-      textReason: null,
-      workflowId,
-      sentAtOnce: true,
+      body: copy.options(plans),
+      kind: "reply",
+      key: `turn:${ctx.turnKey}:reply:${ctx.turn.replies}`,
     });
-    // Another open pass for this plan got in between the check and the insert.
-    if (!saved) throw new ToolRefusal(`Can't offer ${plan.id}: already_offered. Leave it out.`);
-    await ctx.startWorkflow({
-      workflowId,
-      workflowType: WORKFLOW_TYPES.pass,
-      taskQueue: TASK_QUEUE,
-      args: [id, true],
-    });
+    ctx.turn.replies++;
+  } catch (e) {
+    // A workflow whose pass is gone ends quietly ("gone"); cancelling stops it waiting two days.
+    for (const id of written) await ctx.cancel(passWorkflowId(id));
+    await ctx.db.deleteOptions(ctx.personId, written);
+    throw e;
   }
-  // The text last: a member never gets an option that has no pass behind it.
-  const n = ctx.turn.replies++;
-  await ctx.db.saveReply({
-    personId: ctx.personId,
-    body: copy.options(plans),
-    kind: "reply",
-    key: `turn:${ctx.turnKey}:reply:${n}`,
-  });
   return {
     sent: true,
     note: "overlap texted them these, numbered soonest first. Don't list them again.",

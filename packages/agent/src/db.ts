@@ -509,6 +509,30 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
+     * Which of these plans may go to this member at once right now: still in plans_for (live,
+     * not switched off, not blocked, not already theirs, within their limits) and offerable at
+     * once. Read again when the options are written, not taken from the turn's search.
+     */
+    async offerableNow(personId: string, planIds: string[]): Promise<string[]> {
+      if (planIds.length === 0) return [];
+      const rows = await sql<{ id: string }[]>`
+        select pl.id from plans_for(${personId}, '', now(), 'infinity') pl
+        where pl.id in ${sql(planIds)} and offerable_at_once(pl)`;
+      return rows.map((r) => r.id);
+    },
+
+    /**
+     * Undoes the options a failed offer_options wrote, so no pass stays open that was never
+     * texted, and the plans can be found again when the turn runs again.
+     */
+    async deleteOptions(personId: string, passIds: string[]): Promise<void> {
+      if (passIds.length === 0) return;
+      await sql`
+        delete from passes
+        where person_id = ${personId} and id in ${sql(passIds)} and status = 'sent'`;
+    },
+
+    /**
      * The facts canSendPass needs for a new pass to this plan. `exceptPassId` is left out of
      * "already has an open pass", so a retried turn can finish the pass it made the first time.
      */
