@@ -8,6 +8,7 @@ import {
   HANDLERS,
   idFrom,
   keepLooking,
+  offerOptions,
   proposeIntro,
   queuePass,
   recordFeedback,
@@ -46,6 +47,8 @@ function turn(
     company?: CompanyPlan[];
     introSaved?: boolean;
     intros?: OpenIntro[];
+    /** Plans switched off since the search. */
+    goneNow?: string[];
   } = {},
 ) {
   const calls = {
@@ -67,7 +70,7 @@ function turn(
     member: { firstName: "Sam", city: "Vancouver", timezone: TZ, about: "", status: "active" },
     now: NOW,
     turnKey: "SMturn1",
-    turn: { seenPlanIds: new Set(), replies: 0, stopped: false },
+    turn: { seen: new Map(), replies: 0, stopped: false },
     db: {
       searchPlans: async (_p, query, from, to) => {
         calls.search.push({ query, from, to });
@@ -80,6 +83,8 @@ function turn(
         blockedAtPlan: false,
         ...opts.facts,
       }),
+      offerableNow: async (_p, ids) => ids.filter((id) => !opts.goneNow?.includes(id)),
+      deleteOptions: async (_p, ids) => void calls.db.push(`deleteOptions:${ids.join(",")}`),
       insertPass: async (p) => {
         calls.passes.push(p);
         return opts.passSaved ?? true;
@@ -149,9 +154,10 @@ describe("search_plans", () => {
         venue: "Kits Beach",
         tags: ["running"],
         description: "Easy pace.",
+        offerable: true,
       },
     ]);
-    expect(ctx.turn.seenPlanIds.has("plan-run")).toBe(true);
+    expect(ctx.turn.seen.has("plan-run")).toBe(true);
   });
 
   test("a day means the whole day in their time zone, clamped to the window", async () => {
@@ -270,6 +276,144 @@ describe("queue_pass", () => {
     expect(await idFrom("x")).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     );
+  });
+});
+
+describe("offer_options", () => {
+  const SAT_10AM = fromLocal({ year: 2026, month: 11, day: 21, hour: 10, minute: 0 }, TZ);
+  const games: PlanResult = { ...run, id: "plan-games", title: "Board games", startsAt: SAT_10AM };
+  const hike: PlanResult = { ...run, id: "plan-hike", title: "Hike", venue: "Deep Cove" };
+  const waits: PlanResult = { ...run, id: "plan-waits", offerable: false };
+  const searched = async (plans: PlanResult[], opts: Parameters<typeof turn>[0] = {}) => {
+    const t = turn({ ...opts, plans });
+    await searchPlans({ query: "", from: null, to: null }, t.ctx);
+    return t;
+  };
+
+  test("offerable plans: one text, soonest first, and each an option already sent", async () => {
+    const { ctx, calls } = await searched([games, run]);
+    expect(await offerOptions({ plan_ids: ["plan-games", "plan-run"] }, ctx)).toMatchObject({
+      sent: true,
+    });
+
+    const ids = [
+      await idFrom("SMturn1", "option", "plan-run"),
+      await idFrom("SMturn1", "option", "plan-games"),
+    ];
+    expect(calls.passes).toEqual(
+      ["plan-run", "plan-games"].map((planId, i) => ({
+        id: ids[i],
+        personId: "person-1",
+        planId,
+        reason: "",
+        textReason: null,
+        workflowId: `pass-${ids[i]}`,
+        sentAtOnce: true,
+      })),
+    );
+    expect(calls.started.map((s) => s.args)).toEqual(ids.map((id) => [id, true]));
+    expect(calls.replies).toEqual([
+      {
+        personId: "person-1",
+        body: copy.options([run, games]),
+        kind: "reply",
+        key: "turn:SMturn1:reply:0",
+      },
+    ]);
+    expect(calls.db.at(-1)).toBe("saveReply:turn:SMturn1:reply:0"); // the text after the passes
+    expect(ctx.turn.replies).toBe(1);
+  });
+
+  test("four plans, none, the same one twice, or one not from this turn's search: refused", async () => {
+    const { ctx, calls } = await searched([run, games, hike]);
+    for (const plan_ids of [
+      ["plan-run", "plan-games", "plan-hike", "plan-run"],
+      [],
+      ["plan-run", "plan-run"],
+      ["plan-run", "plan-elsewhere"],
+    ]) {
+      await expect(offerOptions({ plan_ids }, ctx)).rejects.toThrow(ToolRefusal);
+    }
+    expect(calls.passes).toEqual([]);
+    expect(calls.replies).toEqual([]);
+  });
+
+  test("a plan that needs a person's approval is refused, pointing to queue_pass", async () => {
+    const { ctx, calls } = await searched([run, waits]);
+    await expect(offerOptions({ plan_ids: ["plan-run", "plan-waits"] }, ctx)).rejects.toThrow(
+      "A person checks these first: plan-waits. Offer the others, or queue_pass the best of these.",
+    );
+    expect(calls.passes).toEqual([]);
+    expect(calls.replies).toEqual([]);
+    // Queued instead: it waits for a person, as any pass did before.
+    expect(
+      await queuePass(
+        { plan_id: "plan-waits", text_reason: "You said runs.", page_reason: "You said runs." },
+        ctx,
+      ),
+    ).toMatchObject({ queued: true });
+    expect(calls.started.map((s) => s.args)).toEqual([
+      [await idFrom("SMturn1", "pass", "plan-waits")],
+    ]);
+  });
+
+  test("the pass rules still hold, checked before anything is written", async () => {
+    for (const facts of [
+      { personStatus: "stopped" as const },
+      { hasOpenPassForPlan: true },
+      { blockedAtPlan: true },
+    ]) {
+      const { ctx, calls } = await searched([run, games], { facts });
+      await expect(offerOptions({ plan_ids: ["plan-run", "plan-games"] }, ctx)).rejects.toThrow(
+        "Can't offer plan-run",
+      );
+      expect(calls.passes).toEqual([]);
+      expect(calls.replies).toEqual([]);
+    }
+  });
+
+  test("a plan switched off since the search is refused, and nothing is written", async () => {
+    const { ctx, calls } = await searched([run, games], { goneNow: ["plan-games"] });
+    await expect(offerOptions({ plan_ids: ["plan-run", "plan-games"] }, ctx)).rejects.toThrow(
+      "No longer available: plan-games. Leave them out.",
+    );
+    expect(calls.passes).toEqual([]);
+    expect(calls.replies).toEqual([]);
+  });
+
+  test("a write that fails part-way undoes the options already written, and sends nothing", async () => {
+    const [runId, gamesId] = [
+      await idFrom("SMturn1", "option", "plan-run"),
+      await idFrom("SMturn1", "option", "plan-games"),
+    ];
+    // Another pass for the second plan got in first: only the first was written.
+    const raced = await searched([run, games]);
+    raced.ctx.db.insertPass = async (p) => p.planId === "plan-run";
+    // Temporal can't start the second: both were written.
+    const down = await searched([run, games]);
+    down.ctx.startWorkflow = async (s) => {
+      if (s.workflowId === `pass-${gamesId}`) throw new Error("Temporal start failed: 503");
+      return true;
+    };
+    for (const [{ ctx, calls }, why, undone] of [
+      [raced, "already_offered", [runId]],
+      [down, "503", [runId, gamesId]],
+    ] as const) {
+      await expect(offerOptions({ plan_ids: ["plan-run", "plan-games"] }, ctx)).rejects.toThrow(
+        why,
+      );
+      expect(calls.cancelled).toEqual(undone.map((id) => `pass-${id}`));
+      expect(calls.db).toContain(`deleteOptions:${undone.join(",")}`);
+      expect(calls.replies).toEqual([]);
+      expect(ctx.turn.replies).toBe(0);
+    }
+  });
+
+  test("no third text in a turn", async () => {
+    const { ctx, calls } = await searched([run]);
+    ctx.turn.replies = 2;
+    await expect(offerOptions({ plan_ids: ["plan-run"] }, ctx)).rejects.toThrow("Already 2");
+    expect(calls.passes).toEqual([]);
   });
 });
 

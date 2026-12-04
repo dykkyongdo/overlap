@@ -142,7 +142,7 @@ export class MemberAgent extends DurableObject<Env> {
         signal: (id, name, args) => signalWorkflow(this.env, id, name, args),
         cancel: (id) => cancelWorkflow(this.env, id),
         setSummary: (s) => storage.kv.put("summary", s),
-        turn: { seenPlanIds: new Set(), replies: 0, stopped: false },
+        turn: { seen: new Map(), replies: 0, stopped: false },
       },
       createClaude(apiKey),
       // Saved as each round comes back, so tokens spent on a turn that later throws still count.

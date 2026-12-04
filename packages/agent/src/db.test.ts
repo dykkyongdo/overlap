@@ -239,6 +239,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       // No limit and no prices yet. A proposed source's plan is found, and waits for a person;
       // switched off is not found.
       expect(await found()).toEqual({ [typed]: true, [proposed]: false, [approved]: true });
+      // Read again when options are written: the same rule, only the offerable ones.
+      const all = [typed, proposed, approved, offPlan, priced];
+      expect((await db.offerableNow(personId, all)).sort()).toEqual([typed, approved].sort());
 
       // Approving the plan itself makes it offerable whatever its source.
       await sql`update plans set approved_at = now() where id = ${proposed}`;
@@ -339,6 +342,30 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect((await db.passFacts(personId, planId)).hasOpenPassForPlan).toBe(true);
     // A retried turn checks its own pass out of the way.
     expect((await db.passFacts(personId, planId, id)).hasOpenPassForPlan).toBe(false);
+
+    // An option sent at once (design 0005, section 6): already sent, and not counted weekly.
+    const option = crypto.randomUUID();
+    const otherPlan = planIds[2] ?? "";
+    expect(
+      await db.insertPass({
+        ...row,
+        id: option,
+        planId: otherPlan,
+        reason: "",
+        textReason: null,
+        workflowId: `pass-${option}`,
+        sentAtOnce: true,
+      }),
+    ).toBe(true);
+    const [sent] = await sql`
+      select status, asked, sent_at is not null as "sentAt" from passes where id = ${option}`;
+    expect(sent).toEqual({ status: "sent", asked: true, sentAt: true });
+    expect((await db.passFacts(personId, planId)).passesSentInLast7Days).toBe(1);
+
+    // Undoing a failed offer deletes only sent options, never the pass waiting for a person.
+    await db.deleteOptions(personId, [option, id]);
+    const left = await sql`select id from passes where id in ${sql([option, id])}`;
+    expect(left.map((r) => r.id)).toEqual([id]);
   });
 
   test("one open request per member", async () => {

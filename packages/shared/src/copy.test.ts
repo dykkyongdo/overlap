@@ -52,6 +52,29 @@ describe("the words", () => {
     );
   });
 
+  test("options: numbered from the plans' own facts, and three long ones fit two segments", () => {
+    const week = 7 * 86_400_000;
+    const next = { ...plan, startsAt: new Date(plan.startsAt.getTime() + week) };
+    const games = { ...next, title: "Board games night", venue: "The Rumpus Room, 123 Main St" };
+    expect(copy.options([plan])).toBe("5k + coffee, Thu Nov 12 6pm, Kits Beach. Want in?");
+    // Two Thursdays a week apart read apart; an empty venue leaves no stray comma.
+    expect(copy.options([plan, games, { ...next, venue: "" }])).toBe(
+      "1) 5k + coffee, Thu Nov 12 6pm, Kits Beach\n2) Board games night, Thu Nov 19 6pm, The Rumpus Room\n3) 5k + coffee, Thu Nov 19 6pm\nWant one? Send its number.",
+    );
+    const long = {
+      ...plan,
+      title: "The Prime Minister versus the Governor General: the King–Byng Affair at 100",
+      startsAt: fromLocal({ year: 2026, month: 11, day: 18, hour: 10, minute: 30 }, plan.timezone),
+      venue: "Central Library Montalbano Family Theatre Level 8, 350 West Georgia St., Vancouver",
+    };
+    const three = copy.options([long, long, long]);
+    expect(three.length).toBeLessThanOrEqual(306);
+    expect(three).toContain(
+      "3) The Prime Minister versus the Gov..., Wed Nov 18 10:30am, Central Library Montalbano...",
+    );
+    expect(three).not.toMatch(/\breply\b/i);
+  });
+
   test("times with minutes", () => {
     const t = fromLocal(
       { year: 2026, month: 11, day: 14, hour: 10, minute: 30 },

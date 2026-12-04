@@ -259,6 +259,9 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     },
     searchPlans: async (_p: string, query: string, from: Date, to: Date) =>
       plans.filter((p) => p.startsAt >= from && p.startsAt <= to && matches(query, p)),
+    offerableNow: async (_p: string, ids: string[]) =>
+      ids.filter((id) => planById.get(id)?.offerable),
+    deleteOptions: async () => {},
     passFacts: async () => ({
       personStatus: "active" as const,
       passesSentInLast7Days: 0,
@@ -316,7 +319,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
           signal,
           cancel: async () => {},
           setSummary: () => {},
-          turn: { seenPlanIds: new Set<string>(), replies: 0, stopped: false },
+          turn: { seen: new Map(), replies: 0, stopped: false },
         } as unknown as ToolContext;
         const out = await runModel(
           buildUserMessage({

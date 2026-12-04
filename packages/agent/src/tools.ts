@@ -19,7 +19,7 @@ import {
   toLocal,
   WORKFLOW_TYPES,
 } from "@overlap/shared";
-import type { Db, MemberContext, OpenQuestion } from "./db.ts";
+import type { Db, MemberContext, OpenQuestion, PlanResult } from "./db.ts";
 import { alertUnsafe, reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 import { answerIntro } from "./turn.ts";
@@ -33,6 +33,8 @@ const DEFAULT_LOOKING_DAYS = 7;
 const TEXT_REASON_CHARS = 90;
 const PAGE_REASON_CHARS = 500;
 const REQUEST_CHARS = 300;
+/** Options answering a question, in one text (design 0005, section 6). */
+const MAX_OPTIONS = 3;
 /**
  * Two segments at most (decision 0026): a long text is sent in parts of 153 characters, since
  * each part gives 7 to the header that joins them, so two parts hold 306, not 320.
@@ -57,7 +59,9 @@ export interface ToolContext {
     Db,
     | "searchPlans"
     | "passFacts"
+    | "offerableNow"
     | "insertPass"
+    | "deleteOptions"
     | "insertRequest"
     | "companyPlans"
     | "insertIntro"
@@ -83,8 +87,8 @@ export interface ToolContext {
   cancel: (workflowId: string) => Promise<void>;
   /** Saves the profile summary in the member's Durable Object (decision 0010). */
   setSummary: (summary: string) => void;
-  /** This turn's state: the plans the model has seen, and the replies it has saved. */
-  turn: { seenPlanIds: Set<string>; replies: number; stopped: boolean };
+  /** This turn's state: the plans search_plans returned, and the replies it has saved. */
+  turn: { seen: Map<string, PlanResult>; replies: number; stopped: boolean };
 }
 
 /** A uuid made from the turn and what it's for, so a retried turn writes the same row. */
@@ -137,7 +141,7 @@ export async function searchPlans(
   if (window.to < window.from) return { plans: [] };
 
   const plans = await ctx.db.searchPlans(ctx.personId, input.query, window.from, window.to);
-  for (const p of plans) ctx.turn.seenPlanIds.add(p.id);
+  for (const p of plans) ctx.turn.seen.set(p.id, p);
   return {
     plans: plans.map((p) => ({
       plan_id: p.id,
@@ -147,6 +151,7 @@ export async function searchPlans(
       venue: p.venue,
       tags: p.tags,
       description: p.description,
+      offerable: p.offerable,
     })),
   };
 }
@@ -155,7 +160,7 @@ export async function queuePass(
   input: { plan_id: string; text_reason: string; page_reason: string },
   ctx: ToolContext,
 ) {
-  if (!ctx.turn.seenPlanIds.has(input.plan_id)) {
+  if (!ctx.turn.seen.has(input.plan_id)) {
     throw new ToolRefusal("plan_id must be one that search_plans returned in this turn.");
   }
   const textReason = required(input.text_reason, "text_reason", TEXT_REASON_CHARS);
@@ -194,8 +199,96 @@ export async function queuePass(
     taskQueue: TASK_QUEUE,
     args: [id],
   });
-  // ponytail: every asked pass waits for a person in M4; plans approved ahead (0029) come in M5.
   return { queued: true, note: "A person approves it before it goes out." };
+}
+
+/**
+ * One to three plans answering their question, sent at once in one text the server writes from
+ * the plans' own facts (design 0005, section 6). Each must be offerable at once: a person approved
+ * it or its source (decision 0036), checked again here, not only in this turn's search. Each
+ * becomes an asked pass, already sent, whose workflow waits for their pick. Every check runs
+ * before anything is written, and if a write fails part-way the options written so far are undone,
+ * so none stays open that the member was never texted. Turns for one member never overlap (the
+ * Durable Object runs one alarm at a time, index.ts), so two lists can't race.
+ */
+export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolContext) {
+  const ids = input.plan_ids;
+  if (ids.length < 1 || ids.length > MAX_OPTIONS) {
+    throw new ToolRefusal(`Offer 1 to ${MAX_OPTIONS} plans, not ${ids.length}.`);
+  }
+  if (new Set(ids).size !== ids.length) throw new ToolRefusal("A plan is in plan_ids twice.");
+  const plans = ids.map((id) => ctx.turn.seen.get(id));
+  if (!plans.every((p) => p !== undefined)) {
+    throw new ToolRefusal("plan_ids must be ones that search_plans returned in this turn.");
+  }
+  const waiting = plans.filter((p) => !p.offerable).map((p) => p.id);
+  if (waiting.length) {
+    throw new ToolRefusal(
+      `A person checks these first: ${waiting.join(", ")}. Offer the others, or queue_pass the best of these.`,
+    );
+  }
+  if (ctx.turn.replies >= REPLIES_PER_TURN) {
+    throw new ToolRefusal(`Already ${REPLIES_PER_TURN} texts this turn.`);
+  }
+  // Switched off, or its source switched off, since the search.
+  const fresh = new Set(await ctx.db.offerableNow(ctx.personId, ids));
+  const gone = ids.filter((id) => !fresh.has(id));
+  if (gone.length)
+    throw new ToolRefusal(`No longer available: ${gone.join(", ")}. Leave them out.`);
+
+  // Soonest first, the order their open offers are listed in.
+  plans.sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const options = await Promise.all(
+    plans.map(async (plan) => ({ plan, id: await idFrom(ctx.turnKey, "option", plan.id) })),
+  );
+  for (const { plan, id } of options) {
+    const can = canSendPass({
+      ...(await ctx.db.passFacts(ctx.personId, plan.id, id)),
+      asked: true,
+    });
+    if (!can.ok) throw new ToolRefusal(`Can't offer ${plan.id}: ${can.reason}. Leave it out.`);
+  }
+  const written: string[] = [];
+  try {
+    for (const { plan, id } of options) {
+      const workflowId = passWorkflowId(id);
+      const saved = await ctx.db.insertPass({
+        id,
+        personId: ctx.personId,
+        planId: plan.id,
+        reason: "", // options carry no reason (design 0005, section 10)
+        textReason: null,
+        workflowId,
+        sentAtOnce: true,
+      });
+      // Another open pass for this plan got in between the check and the insert.
+      if (!saved) throw new ToolRefusal(`Can't offer ${plan.id}: already_offered. Leave it out.`);
+      written.push(id);
+      await ctx.startWorkflow({
+        workflowId,
+        workflowType: WORKFLOW_TYPES.pass,
+        taskQueue: TASK_QUEUE,
+        args: [id, true],
+      });
+    }
+    // The text last: a member never gets an option that has no pass behind it.
+    await ctx.db.saveReply({
+      personId: ctx.personId,
+      body: copy.options(plans),
+      kind: "reply",
+      key: `turn:${ctx.turnKey}:reply:${ctx.turn.replies}`,
+    });
+    ctx.turn.replies++;
+  } catch (e) {
+    // A workflow whose pass is gone ends quietly ("gone"); cancelling stops it waiting two days.
+    for (const id of written) await ctx.cancel(passWorkflowId(id));
+    await ctx.db.deleteOptions(ctx.personId, written);
+    throw e;
+  }
+  return {
+    sent: true,
+    note: "overlap texted them these, numbered soonest first. Don't list them again.",
+  };
 }
 
 export async function keepLooking(
@@ -460,7 +553,7 @@ export const TOOLS = [
   {
     name: "search_plans",
     description:
-      "Upcoming plans in the member's city, soonest first, up to 10, leaving out any they've had a pass for. Any word of the query may match; an empty query lists everything in the window. The window is at most 14 days ahead.",
+      "Upcoming plans in the member's city, soonest first, up to 10, leaving out any they've had a pass for. Any word of the query may match; an empty query lists everything in the window. The window is at most 14 days ahead. offerable: it can go to them at once with offer_options; otherwise a person checks it first, through queue_pass.",
     strict: true,
     input_schema: schema({
       query: {
@@ -469,6 +562,14 @@ export const TOOLS = [
       },
       from: date("First day"),
       to: date("Last day"),
+    }),
+  },
+  {
+    name: "offer_options",
+    description: `Send them 1 to ${MAX_OPTIONS} offerable plans from this turn's search_plans results, best fits only. overlap writes the text itself, numbered, with each plan's title, time and place, and sends it at once; it counts as one of the turn's texts.`,
+    strict: true,
+    input_schema: schema({
+      plan_ids: { type: "array", items: { type: "string" } },
     }),
   },
   {
@@ -582,6 +683,7 @@ const unlessStopped =
 /** Each tool's handler, by name. The loop parses input against the strict schema first. */
 export const HANDLERS: Record<string, Handler> = {
   search_plans: unlessStopped(searchPlans),
+  offer_options: unlessStopped(offerOptions),
   queue_pass: unlessStopped(queuePass),
   keep_looking: unlessStopped(keepLooking),
   update_preferences: unlessStopped(updatePreferences),

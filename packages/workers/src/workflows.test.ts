@@ -214,6 +214,49 @@ test("a no ends it kindly; no approval expires at the plan's start", async () =>
   expect(unapproved.log.statuses).toEqual(["expired"]);
 });
 
+test("an option sent at once: no approval, a yes goes on as a pass; no pick ends in two days", async () => {
+  const picked = fakes(await planIn(3));
+  const q1 = `q${n++}`;
+  const q2 = `q${n++}`;
+  const yes = await (await worker(picked.activities, q1)).runUntil(async () => {
+    const h = await env.client.workflow.start(PassWorkflow, {
+      args: ["p1", true],
+      workflowId: `pass-${q1}`,
+      taskQueue: q1,
+    });
+    await h.signal(answer, true);
+    await h.signal(feedback, "fine");
+    return h.result();
+  });
+  // After the first run: the test server's clock is shared, and that run moved it on.
+  const ignored = fakes(await planIn(5));
+  let expiredAt = Number.NaN;
+  const setStatus = ignored.activities.setPassStatus;
+  ignored.activities.setPassStatus = async (id, status) => {
+    expiredAt = await env.currentTimeMs();
+    return setStatus(id, status);
+  };
+  const startedAt = await env.currentTimeMs();
+  const none = await (await worker(ignored.activities, q2)).runUntil(
+    env.client.workflow.execute(PassWorkflow, {
+      args: ["p2", true],
+      workflowId: `pass-${q2}`,
+      taskQueue: q2,
+    }),
+  );
+
+  expect(yes).toBe("done");
+  // The agent sent the offer itself.
+  expect(kinds(picked.log)).toEqual(["youre_in", "reminder", "follow_up", "thanks"]);
+  expect(picked.log.statuses).toEqual(["accepted"]);
+  expect(none).toBe("no answer");
+  expect(kinds(ignored.log)).toEqual([]);
+  expect(ignored.log.statuses).toEqual(["expired"]);
+  const waited = expiredAt - startedAt;
+  expect(waited).toBeGreaterThan(2 * DAY - HOUR);
+  expect(waited).toBeLessThan(2 * DAY + HOUR); // not the plan's start, five days out
+});
+
 test("a request finds a plan published later, woken by newPlan", async () => {
   // Its own test server: once a workflow has started an abandoned child, the time-skipping
   // server stopped skipping time for the tests after it (Temporal 1.24.0's test server).

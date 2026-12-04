@@ -509,6 +509,30 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
+     * Which of these plans may go to this member at once right now: still in plans_for (live,
+     * not switched off, not blocked, not already theirs, within their limits) and offerable at
+     * once. Read again when the options are written, not taken from the turn's search.
+     */
+    async offerableNow(personId: string, planIds: string[]): Promise<string[]> {
+      if (planIds.length === 0) return [];
+      const rows = await sql<{ id: string }[]>`
+        select pl.id from plans_for(${personId}, '', now(), 'infinity') pl
+        where pl.id in ${sql(planIds)} and offerable_at_once(pl)`;
+      return rows.map((r) => r.id);
+    },
+
+    /**
+     * Undoes the options a failed offer_options wrote, so no pass stays open that was never
+     * texted, and the plans can be found again when the turn runs again.
+     */
+    async deleteOptions(personId: string, passIds: string[]): Promise<void> {
+      if (passIds.length === 0) return;
+      await sql`
+        delete from passes
+        where person_id = ${personId} and id in ${sql(passIds)} and status = 'sent'`;
+    },
+
+    /**
      * The facts canSendPass needs for a new pass to this plan. `exceptPassId` is left out of
      * "already has an open pass", so a retried turn can finish the pass it made the first time.
      */
@@ -528,12 +552,13 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
-     * A `suggested` pass the member asked for, waiting for a person's approval. True if the row
-     * with this id exists afterwards: made now, or by this turn's first run. False if another
-     * open pass for the plan got there first (the unique index), so there is nothing to start.
-     * `asked` is always true: only the agent calls this, and only when the member asked. Fit is
-     * `good` because the model doesn't grade fit; ponytail: take it as a parameter if approval
-     * or matching ever reads it.
+     * A `suggested` pass the member asked for, waiting for a person's approval; or, with
+     * `sentAtOnce`, an option already `sent` in the turn's own text (design 0005, section 6).
+     * True if the row with this id exists afterwards: made now, or by this turn's first run.
+     * False if another open pass for the plan got there first (the unique index), so there is
+     * nothing to start. `asked` is always true: only the agent calls this, and only when the
+     * member asked. Fit is `good` because the model doesn't grade fit; ponytail: take it as a
+     * parameter if approval or matching ever reads it.
      */
     async insertPass(pass: {
       id: string;
@@ -542,11 +567,15 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       reason: string;
       textReason: string | null;
       workflowId: string;
+      sentAtOnce?: boolean;
     }): Promise<boolean> {
+      const sent = pass.sentAtOnce ?? false;
       const rows = await sql`
-        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked,
+                            status, sent_at)
         values (${pass.id}, ${pass.personId}, ${pass.planId}, ${pass.reason}, ${pass.textReason},
-                'good', ${pass.workflowId}, true)
+                'good', ${pass.workflowId}, true, ${sent ? "sent" : "suggested"},
+                ${sent ? sql`now()` : null})
         on conflict do nothing
         returning id`;
       if (rows.length === 1) return true;
