@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { adminCall, isAdmin } from "../admin.ts";
 import { Act } from "./act.tsx";
-import { decideIntro, decidePass, heldReply, logout } from "./actions.ts";
+import { decideIntro, decidePass, heldReply, logout, planOff, sourceAction } from "./actions.ts";
 import { KINDS, when } from "./format.ts";
 import { Login } from "./login.tsx";
 
@@ -38,6 +38,21 @@ interface Inbox {
     reason: string;
     asked: boolean;
   }[];
+  // Missing for the minutes a deploy has the new page and the old agent, as `intros` above.
+  offered?: {
+    id: string;
+    title: string;
+    venue: string;
+    startsAt: string;
+    timezone: string;
+    sourceUrl: string | null;
+    offAt: string | null;
+    sourceId: string;
+    sourceName: string;
+    sourceStatus: string;
+    offers: number;
+    yes: number;
+  }[];
 }
 
 function ReportItem({ r }: { r: Report }) {
@@ -52,7 +67,8 @@ function ReportItem({ r }: { r: Report }) {
 }
 
 // Design 0004, section 6: reports ("felt unsafe" first, as the agent sorts them), block
-// requests, introductions, held replies, suggested passes. A report opens to its own page.
+// requests, introductions, held replies, suggested passes; then the day's offers from sources
+// (design 0005, section 6). A report opens to its own page.
 export default async function Home() {
   if (!(await isAdmin())) {
     return (
@@ -75,6 +91,7 @@ export default async function Home() {
   const reports = inbox.reports.filter((r) => r.kind !== "block");
   const blocks = inbox.reports.filter((r) => r.kind === "block");
   const intros = inbox.intros ?? [];
+  const offered = inbox.offered ?? [];
 
   return (
     <main>
@@ -139,6 +156,35 @@ export default async function Home() {
             {p.asked && " (they asked)"}: <q>{p.reason}</q>{" "}
             <Act action={decidePass.bind(null, p.id, "approve")} label="Approve" />{" "}
             <Act action={decidePass.bind(null, p.id, "reject")} label="Reject" />
+          </li>
+        ))}
+      </ul>
+
+      {/* Decision 0036: what went out at once on a source's approval, read once a day. Switching
+          off ends its unanswered options quietly; anyone who said yes is yours to text. */}
+      <h2>Sent from sources in the last day ({offered.length})</h2>
+      <ul>
+        {offered.map((o) => (
+          <li key={o.id}>
+            <strong>{o.title}</strong>, {when(o.startsAt, o.timezone)}, {o.venue}, from{" "}
+            <Link href={`/sources/${o.sourceId}`}>{o.sourceName}</Link>
+            {/* A feed's link is text from outside: only an https one becomes a link. */}
+            {o.sourceUrl?.startsWith("https://") && (
+              <>
+                {" "}
+                <a href={o.sourceUrl} rel="noreferrer">
+                  listing
+                </a>
+              </>
+            )}
+            . Sent to {o.offers}, {o.yes} said yes
+            {o.offAt && " (plan off)"}
+            {o.sourceStatus === "off" && " (source off)"}{" "}
+            <Act action={planOff.bind(null, o.id)} label="Switch off the plan" />{" "}
+            <Act
+              action={sourceAction.bind(null, o.sourceId, "off")}
+              label={`Switch off ${o.sourceName}`}
+            />
           </li>
         ))}
       </ul>

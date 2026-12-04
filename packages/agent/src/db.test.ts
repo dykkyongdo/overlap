@@ -1136,6 +1136,51 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       expect((await mine()).reports).toEqual(["block"]);
     });
 
+    test("the daily read: plans that went out on their source's approval in the last day", async () => {
+      const { personId, otherId, planIds } = await two();
+      const [fromSource = "", readByPerson = "", old = "", asked = ""] = planIds;
+      const FEED = "https://feeds.test/agent-daily-read.ics";
+      await sql`delete from sources where url = ${FEED}`;
+      const [src] = await sql<{ id: string }[]>`
+        insert into sources (name, url, city, timezone, status, approved_at)
+        values ('Library', ${FEED}, ${CITY}, 'UTC', 'approved', now()) returning id`;
+      await sql`
+        update plans set source_id = ${src?.id ?? ""}, source_event_id = id::text
+        where id in ${sql([fromSource, readByPerson, old, asked])}`;
+      await sql`update plans set approved_at = now() where id = ${readByPerson}`;
+      const option = async (who: string, planId: string, ago: string, status = "sent") => {
+        const id = crypto.randomUUID();
+        await db.insertPass({
+          id,
+          personId: who,
+          planId,
+          reason: "",
+          textReason: null,
+          workflowId: `pass-${id}`,
+          option: { no: 1, sentAt: new Date() },
+        });
+        await sql`
+          update passes set status = ${status}, sent_at = now() - ${ago}::interval where id = ${id}`;
+      };
+      await option(personId, fromSource, "2 hours", "accepted");
+      await option(otherId, fromSource, "1 hour");
+      await option(personId, readByPerson, "1 hour"); // a person approved the plan: read already
+      await option(personId, old, "25 hours"); // yesterday's read
+      await pass(personId, asked, "sent"); // a pass a person approved, not an option
+
+      const offered = (await db.inbox()).offered.filter((o) => o.sourceId === src?.id);
+      expect(offered).toEqual([
+        expect.objectContaining({
+          id: fromSource,
+          sourceName: "Library",
+          sourceStatus: "approved",
+          offAt: null,
+          offers: 2,
+          yes: 1,
+        }),
+      ]);
+    });
+
     test("a report's page: their texts, their own count, and who else went to their plans", async () => {
       const { personId, otherId, planIds } = await two();
       const [p0 = "", p1 = ""] = planIds;

@@ -173,6 +173,25 @@ export interface Inbox {
     asked: boolean;
     createdAt: Date;
   }[];
+  /**
+   * The daily read (decision 0036; design 0005, section 6): each plan that went out at once in
+   * the last day on its source's approval alone, so no person had read it before it went.
+   */
+  offered: {
+    id: string;
+    title: string;
+    venue: string;
+    startsAt: Date;
+    timezone: string;
+    sourceUrl: string | null;
+    offAt: Date | null;
+    sourceId: string;
+    sourceName: string;
+    sourceStatus: SourceStatus;
+    /** Members it went to as an option, and how many of them said yes. */
+    offers: number;
+    yes: number;
+  }[];
 }
 
 /** One report, for the person deciding who it is about (GET /admin/reports/:id). */
@@ -841,7 +860,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     // The owner's inbox (admin.ts; design 0004, section 6).
 
-    /** Everything waiting for a person: open reports ("felt unsafe" first), introductions, held replies, suggested passes. */
+    /** Everything waiting for a person: open reports ("felt unsafe" first), introductions, held replies, suggested passes, and the day's offers from sources. */
     async inbox(): Promise<Inbox> {
       const reports = await sql<Inbox["reports"]>`
         select r.id, r.kind, r.step, r.created_at as "createdAt", r.person_id as "personId",
@@ -877,7 +896,18 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from passes p join people pe on pe.id = p.person_id join plans pl on pl.id = p.plan_id
         where p.status = 'suggested'
         order by p.created_at desc`;
-      return { reports, intros, held, passes };
+      // A plan a person approved was read before it went; this is the rest (0036).
+      const offered = await sql<Inbox["offered"]>`
+        select pl.id, pl.title, pl.venue, pl.starts_at as "startsAt", pl.timezone,
+               pl.source_url as "sourceUrl", pl.off_at as "offAt", s.id as "sourceId",
+               s.name as "sourceName", s.status as "sourceStatus", count(*)::int as offers,
+               (count(*) filter (where p.status = 'accepted'))::int as yes
+        from passes p join plans pl on pl.id = p.plan_id join sources s on s.id = pl.source_id
+        where p.option_no is not null and p.sent_at > now() - interval '1 day'
+          and pl.approved_at is null
+        group by pl.id, s.id
+        order by max(p.sent_at) desc`;
+      return { reports, intros, held, passes, offered };
     },
 
     /**
