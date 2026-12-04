@@ -32,6 +32,13 @@ export interface OpenQuestion {
   timezone: string;
 }
 
+/** One option in a list sent at once, and where it stands. */
+export interface OptionPass {
+  id: string;
+  optionNo: number;
+  status: PassStatus;
+}
+
 /** An introduction they were asked about and haven't answered (design 0004, section 8). */
 export interface OpenIntro {
   introId: string;
@@ -522,6 +529,37 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
+     * The newest list of options sent to this member (design 0005, section 6): the passes with
+     * an option number that share the latest such sent_at, whatever their status now. Empty if
+     * they have texted since it went out, leaving out this turn's own texts (by Twilio sid): a
+     * digit is a pick only as the next thing they say after the list.
+     */
+    async optionList(personId: string, turnSids: string[]): Promise<OptionPass[]> {
+      return sql<OptionPass[]>`
+        with list as (
+          select id, option_no, status, sent_at from passes
+          where person_id = ${personId} and option_no is not null
+            and sent_at = (select max(sent_at) from passes
+                           where person_id = ${personId} and option_no is not null)
+        )
+        select id, option_no as "optionNo", status from list
+        where not exists (
+          select 1 from messages m
+          where m.person_id = ${personId} and m.direction = 'in'
+            and m.created_at > list.sent_at
+            and (m.provider_sid is null or m.provider_sid <> all(${turnSids}::text[])))
+        order by option_no`;
+    },
+
+    /** The options not picked: they end quietly, after their workflows are cancelled. */
+    async expireOptions(personId: string, passIds: string[]): Promise<void> {
+      if (passIds.length === 0) return;
+      await sql`
+        update passes set status = 'expired', updated_at = now()
+        where person_id = ${personId} and id in ${sql(passIds)} and status = 'sent'`;
+    },
+
+    /**
      * Undoes the options a failed offer_options wrote, so no pass stays open that was never
      * texted, and the plans can be found again when the turn runs again.
      */
@@ -553,7 +591,7 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     /**
      * A `suggested` pass the member asked for, waiting for a person's approval; or, with
-     * `sentAtOnce`, an option already `sent` in the turn's own text (design 0005, section 6).
+     * `option`, an option already `sent` in the turn's own text (design 0005, section 6).
      * True if the row with this id exists afterwards: made now, or by this turn's first run.
      * False if another open pass for the plan got there first (the unique index), so there is
      * nothing to start. `asked` is always true: only the agent calls this, and only when the
@@ -567,15 +605,16 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       reason: string;
       textReason: string | null;
       workflowId: string;
-      sentAtOnce?: boolean;
+      /** An option: its number in the text, and the text's time, shared by its whole list. */
+      option?: { no: number; sentAt: Date };
     }): Promise<boolean> {
-      const sent = pass.sentAtOnce ?? false;
+      const o = pass.option;
       const rows = await sql`
         insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked,
-                            status, sent_at)
+                            status, sent_at, option_no)
         values (${pass.id}, ${pass.personId}, ${pass.planId}, ${pass.reason}, ${pass.textReason},
-                'good', ${pass.workflowId}, true, ${sent ? "sent" : "suggested"},
-                ${sent ? sql`now()` : null})
+                'good', ${pass.workflowId}, true, ${o ? "sent" : "suggested"},
+                ${o?.sentAt ?? null}, ${o?.no ?? null})
         on conflict do nothing
         returning id`;
       if (rows.length === 1) return true;

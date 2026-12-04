@@ -250,7 +250,7 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
   }
   const written: string[] = [];
   try {
-    for (const { plan, id } of options) {
+    for (const [i, { plan, id }] of options.entries()) {
       const workflowId = passWorkflowId(id);
       const saved = await ctx.db.insertPass({
         id,
@@ -259,7 +259,8 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
         reason: "", // options carry no reason (design 0005, section 10)
         textReason: null,
         workflowId,
-        sentAtOnce: true,
+        // Its number in the text, which a reply of that digit picks (turn.ts).
+        option: { no: i + 1, sentAt: ctx.now },
       });
       // Another open pass for this plan got in between the check and the insert.
       if (!saved) throw new ToolRefusal(`Can't offer ${plan.id}: already_offered. Leave it out.`);

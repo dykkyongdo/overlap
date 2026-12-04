@@ -308,7 +308,7 @@ describe("offer_options", () => {
         reason: "",
         textReason: null,
         workflowId: `pass-${ids[i]}`,
-        sentAtOnce: true,
+        option: { no: i + 1, sentAt: NOW },
       })),
     );
     expect(calls.started.map((s) => s.args)).toEqual(ids.map((id) => [id, true]));

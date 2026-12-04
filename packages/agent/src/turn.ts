@@ -9,6 +9,7 @@ import {
   copy,
   feelsUnsafe,
   introWorkflowId,
+  optionNumber,
   passWorkflowId,
   readReply,
   type SignalName,
@@ -39,6 +40,8 @@ export interface TurnDeps {
     | "moveReport"
     | "closeReports"
     | "confirmNumber"
+    | "optionList"
+    | "expireOptions"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -125,6 +128,12 @@ export async function runTurn(
   // and before a bare yes or no, which here is an answer to that question (decision 0018).
   if (await reportTurn(personId, texts, replies, sids, deps)) return "report";
 
+  // A digit picks an option from the newest list sent at once (design 0005, section 6).
+  if (texts.length === 1) {
+    const n = optionNumber(texts[0] ?? "");
+    if (n && (await pickOption(personId, n, sids, deps))) return "answered";
+  }
+
   // A bare yes or no counts only when exactly one question is open, and it is a pass offer or
   // an introduction. The pass workflow sends "You're in" or "No worries" itself.
   if (only === "yes" || only === "no") {
@@ -143,6 +152,33 @@ export async function runTurn(
 
   // Everything else: several texts, an ambiguous yes, a follow-up answer, a question.
   return deps.model ? `model: ${await deps.model()}` : "for the model";
+}
+
+/**
+ * Option `n` of the newest list: the others in the list end quietly (cancelled, then expired),
+ * then its workflow hears yes and sends "You're in". False if that list has no option `n` still
+ * `sent`, or the member has texted since the list (optionList), so the digit goes to the model as
+ * any text does: a "2" answering something else never books a plan. The signal is last, so a turn
+ * that throws before it finds option `n` still open when it runs again, and cancelling and
+ * expiring twice change nothing; once the signal is heard there is nothing left to fail.
+ * ponytail: a retried turn whose inbox has grown (["2", "hi"]) goes to the model, after a first
+ * run that may have ended the other options already. Rare, and the model sees what is still open.
+ */
+async function pickOption(
+  personId: string,
+  n: number,
+  sids: string[],
+  deps: TurnDeps,
+): Promise<boolean> {
+  const list = await deps.db.optionList(personId, sids);
+  const picked = list.find((o) => o.optionNo === n && o.status === "sent");
+  if (!picked) return false;
+  const others = list.filter((o) => o.id !== picked.id && o.status === "sent").map((o) => o.id);
+  for (const id of others) await deps.cancel(passWorkflowId(id));
+  await deps.db.expireOptions(personId, others);
+  // Too late (the plan has started): the model hears the digit instead. The others are ended
+  // already; ponytail: rare, as an option ends when its plan starts.
+  return deps.signal(passWorkflowId(picked.id), "answer", [true]);
 }
 
 /**

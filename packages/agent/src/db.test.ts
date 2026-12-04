@@ -354,7 +354,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
         reason: "",
         textReason: null,
         workflowId: `pass-${option}`,
-        sentAtOnce: true,
+        option: { no: 1, sentAt: new Date() },
       }),
     ).toBe(true);
     const [sent] = await sql`
@@ -366,6 +366,91 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     await db.deleteOptions(personId, [option, id]);
     const left = await sql`select id from passes where id in ${sql([option, id])}`;
     expect(left.map((r) => r.id)).toEqual([id]);
+  });
+
+  test("a digit picks from the newest list of options; a retried turn does the same once", async () => {
+    const { personId, planIds } = await seed();
+    const option = async (i: number, no: number, sentAt: Date) => {
+      const id = crypto.randomUUID();
+      await db.insertPass({
+        id,
+        personId,
+        planId: planIds[i] ?? "",
+        reason: "",
+        textReason: null,
+        workflowId: `pass-${id}`,
+        option: { no, sentAt },
+      });
+      return id;
+    };
+    const older = await option(0, 3, new Date(Date.now() - 3_600_000));
+    const now = new Date();
+    const first = await option(1, 1, now);
+    const second = await option(2, 2, now);
+    expect(await db.optionList(personId, [])).toEqual([
+      { id: first, optionNo: 1, status: "sent" },
+      { id: second, optionNo: 2, status: "sent" },
+    ]);
+
+    const signals: unknown[][] = [];
+    const cancelled: string[] = [];
+    let reachable = false;
+    const deps = {
+      db,
+      signal: async (...args: unknown[]) => {
+        if (!reachable) throw new Error("Temporal unreachable");
+        signals.push(args);
+        return true;
+      },
+      cancel: async (id: string) => void cancelled.push(id),
+    };
+    // The first run ends the others, then fails at the signal; the turn runs again.
+    await expect(runTurn(personId, ["2"], deps)).rejects.toThrow("unreachable");
+    reachable = true;
+    expect(await runTurn(personId, ["2"], deps)).toBe("answered");
+    expect(signals).toEqual([[`pass-${second}`, "answer", [true]]]);
+    expect(cancelled).toEqual([`pass-${first}`]); // once: by the retry it had expired
+    await sql`update passes set status = 'accepted' where id = ${second}`; // as the workflow does
+    const statuses = await sql`
+      select id, status from passes where id in ${sql([older, first, second])}`;
+    expect(Object.fromEntries(statuses.map((r) => [r.id, r.status]))).toEqual({
+      [older]: "sent", // an older list stays open for the model; a digit reads the newest
+      [first]: "expired",
+      [second]: "accepted",
+    });
+
+    // Picked already, no such option, or no longer open: the model's, never swallowed.
+    for (const digit of ["2", "3", "1"]) {
+      expect(await runTurn(personId, [digit], deps)).toBe("for the model");
+    }
+    expect(signals).toHaveLength(1);
+    // An accepted pass is never expired.
+    await db.expireOptions(personId, [second]);
+    const [kept] = await sql`select status from passes where id = ${second}`;
+    expect(kept?.status).toBe("accepted");
+  });
+
+  test("a digit is a pick only as the next thing they text after the list", async () => {
+    const { personId, planIds } = await seed();
+    const id = crypto.randomUUID();
+    await db.insertPass({
+      id,
+      personId,
+      planId: planIds[0] ?? "",
+      reason: "",
+      textReason: null,
+      workflowId: `pass-${id}`,
+      option: { no: 1, sentAt: new Date(Date.now() - 60_000) },
+    });
+    const text = async (sid: string) => sql`
+      insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
+      values (${personId}, ${phone}, 'in', 'hm', 'inbound', ${sid}, 'received')`;
+    // This turn's own "1" doesn't count against it.
+    await text("SMpick1");
+    expect(await db.optionList(personId, ["SMpick1"])).toHaveLength(1);
+    // A text in between (they chatted with the agent since): a later "1" is the model's.
+    await text("SMbetween");
+    expect(await db.optionList(personId, ["SMpick1"])).toEqual([]);
   });
 
   test("one open request per member", async () => {
