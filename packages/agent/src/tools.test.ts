@@ -308,10 +308,14 @@ describe("offer_options", () => {
         reason: "",
         textReason: null,
         workflowId: `pass-${ids[i]}`,
-        option: { no: i + 1, sentAt: NOW },
+        option: { no: i + 1, sentAt: expect.any(Date) },
       })),
     );
     expect(calls.started.map((s) => s.args)).toEqual(ids.map((id) => [id, true]));
+    // One time for the whole list, taken when it is written, not the turn's start.
+    const [a, b] = (calls.passes as { option: { sentAt: Date } }[]).map((p) => p.option.sentAt);
+    expect(a).toBe(b);
+    expect(a?.getTime()).toBeGreaterThan(NOW.getTime());
     expect(calls.replies).toEqual([
       {
         personId: "person-1",

@@ -10,7 +10,7 @@ import {
   type SignUp,
 } from "@overlap/shared";
 import postgres from "postgres";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { createDb } from "./db.ts";
 import { runTurn } from "./turn.ts";
 
@@ -451,6 +451,30 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     // A text in between (they chatted with the agent since): a later "1" is the model's.
     await text("SMbetween");
     expect(await db.optionList(personId, ["SMpick1"])).toEqual([]);
+  });
+
+  test("a digit sent before the list went out isn't a pick", async () => {
+    const { personId, planIds } = await seed();
+    // They texted "1" while the agent was still writing the list (a local run, 2026-12-04).
+    await sql`
+      insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
+      values (${personId}, ${phone}, 'in', '1', 'inbound', 'SMearly', 'received')`;
+    const id = crypto.randomUUID();
+    await db.insertPass({
+      id,
+      personId,
+      planId: planIds[0] ?? "",
+      reason: "",
+      textReason: null,
+      workflowId: `pass-${id}`,
+      option: { no: 1, sentAt: new Date(Date.now() + 1_000) },
+    });
+    expect(await db.optionList(personId, ["SMearly"])).toEqual([]);
+    const signal = vi.fn(async () => true);
+    expect(
+      await runTurn(personId, ["1"], { db, signal, cancel: async () => {} }, ["SMearly"]),
+    ).toBe("for the model");
+    expect(signal).not.toHaveBeenCalled();
   });
 
   test("one open request per member", async () => {
