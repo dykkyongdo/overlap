@@ -95,7 +95,7 @@ const plans: PlanResult[] = fixture.plans.map((p) => {
     description: p.description,
     venue: p.venue,
     timezone: TZ,
-    // ponytail: every golden plan is one a person approved; F2.5 adds one that waits.
+    // ponytail: every golden plan is one a person approved, so none waits for approval.
     offerable: true,
     startsAt: fromLocal(
       { year: year ?? 0, month: month ?? 0, day: day ?? 0, hour: hour ?? 0, minute: minute ?? 0 },
