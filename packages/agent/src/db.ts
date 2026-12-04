@@ -62,6 +62,8 @@ export interface PlanResult {
   venue: string;
   startsAt: Date;
   timezone: string;
+  /** It may answer them at once (SQL offerable_at_once); otherwise it waits for a person. */
+  offerable: boolean;
 }
 
 /** A coming plan the member holds a pass to, and whether anyone may be introduced there. */
@@ -445,7 +447,8 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     ): Promise<PlanResult[]> {
       return sql<PlanResult[]>`
         select pl.id, pl.title, left(pl.description, ${DESCRIPTION_CHARS}) as description,
-               pl.tags, pl.venue, pl.starts_at as "startsAt", pl.timezone
+               pl.tags, pl.venue, pl.starts_at as "startsAt", pl.timezone,
+               offerable_at_once(pl) as offerable
         from plans_for(${personId}, ${query}, ${from}, ${to}) pl
         order by pl.starts_at
         limit ${SEARCH_LIMIT}`;

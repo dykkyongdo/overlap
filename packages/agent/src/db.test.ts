@@ -201,6 +201,66 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(mine(await db.searchPlans(personId, "run", ...window))).toEqual([]);
   });
 
+  test("offerable at once: approved by a person or through its source; off and over-limit hidden", async () => {
+    const { personId, planIds } = await seed();
+    const [typed = "", proposed = "", approved = "", offPlan = "", priced = ""] = planIds;
+    const FEED = "https://feeds.test/agent-offerable.ics";
+    await sql`delete from sources where url like ${`${FEED}%`}`;
+    const source = async (suffix: string, status: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into sources (name, url, city, timezone, status, approved_at)
+        values ('t', ${FEED + suffix}, ${CITY}, 'UTC', ${status},
+                case when ${status} = 'approved' then now() end)
+        returning id`;
+      return row?.id ?? "";
+    };
+    const [p, a, o] = [
+      await source("#p", "proposed"),
+      await source("#a", "approved"),
+      await source("#o", "off"),
+    ];
+    const from = async (planId: string, sourceId: string) => {
+      await sql`update plans set source_id = ${sourceId}, source_event_id = ${planId} where id = ${planId}`;
+    };
+    await sql`update plans set approved_at = now() where id = ${typed}`; // a person typed it in
+    await from(proposed, p);
+    await from(approved, a);
+    await sql`update plans set approved_at = now(), off_at = now() where id = ${offPlan}`;
+    await from(priced, o); // its source is off
+
+    try {
+      const window = [new Date(), new Date(Date.now() + 14 * 86_400_000)] as const;
+      const found = async () =>
+        Object.fromEntries(
+          (await db.searchPlans(personId, "", ...window))
+            .filter((pl) => planIds.includes(pl.id))
+            .map((pl) => [pl.id, pl.offerable]),
+        );
+      // No limit and no prices yet. A proposed source's plan is found, and waits for a person;
+      // switched off is not found.
+      expect(await found()).toEqual({ [typed]: true, [proposed]: false, [approved]: true });
+
+      // Approving the plan itself makes it offerable whatever its source.
+      await sql`update plans set approved_at = now() where id = ${proposed}`;
+      expect((await found())[proposed]).toBe(true);
+
+      // "Free only": a plan whose price isn't known to be 0 is hidden.
+      await sql`update people set max_cost_cents = 0 where id = ${personId}`;
+      await sql`update plans set price_cents = 0 where id = ${typed}`;
+      await sql`update plans set price_cents = 1500 where id = ${proposed}`;
+      expect(await found()).toEqual({ [typed]: true });
+      // A higher limit hides a known price over it, and not an unknown price; equal is within.
+      await sql`update people set max_cost_cents = 1500 where id = ${personId}`;
+      expect(await found()).toEqual({ [typed]: true, [proposed]: true, [approved]: true });
+      await sql`update people set max_cost_cents = 1499 where id = ${personId}`;
+      expect(await found()).toEqual({ [typed]: true, [approved]: true });
+    } finally {
+      // Plans first: they point at the sources. The person goes in the next seed().
+      await sql`delete from plans where venue = 'Agent Test Park'`;
+      await sql`delete from sources where url like ${`${FEED}%`}`;
+    }
+  });
+
   test("a block hides a plan the other person holds a pass to, from either side", async () => {
     const { personId, planIds } = await seed();
     const [other] = await sql<{ id: string }[]>`

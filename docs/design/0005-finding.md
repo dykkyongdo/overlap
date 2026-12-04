@@ -67,7 +67,7 @@ Three rules shape the build:
   - `approved_at`: a person looked at this plan. Existing plans get their creation time, so nothing changes for them;
   - `off_at`: a person switched it off. Not `cancelled`, which means the plan itself isn't happening.
 - **Offerable at once** (a SQL function): not switched off, and either `approved_at` is set or the plan's source is `approved`. A plan with neither can still be found; it waits for a person, as every asked pass does today.
-- **`plans_for`** also hides, from a member whose limit is "free only", any plan whose price isn't known to be 0. Luma's feed carries no price [V], so those members see only typed-in and priced plans. [I]
+- **`plans_for`** also hides, from a member whose limit is "free only", any plan whose price isn't known to be 0. Luma's feed carries no price [V], so those members see only plans known to be free: the library's, and typed-in ones whose price was given as 0. A higher limit hides a plan whose known price is over it, and not one whose price is unknown. [I]
 - **`passes`** gains `option_no` (1 to 3) and `offer_key` for options sent together, and `share_token` for the forwarded link.
 - **`standing_asks`** (new): the member, their words, `active` or `dropped`, and when it last sent.
 
