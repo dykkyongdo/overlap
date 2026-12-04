@@ -49,7 +49,7 @@ function context() {
     member: { firstName: "Sam", city: "Vancouver", timezone: TZ, about: "", status: "active" },
     now: NOW,
     turnKey: "SMturn1",
-    turn: { seenPlanIds: new Set<string>(), replies: 0, stopped: false },
+    turn: { seen: new Map(), replies: 0, stopped: false },
     db: {
       searchPlans: async () => [
         {

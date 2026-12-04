@@ -64,6 +64,29 @@ export const passOffer = (plan: Plan, reason: string) =>
     `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?\n${SIGN_OFF}`,
   );
 
+/** One line of text, cut to `max` characters. */
+const cut = (text: string, max: number) => {
+  const t = smsSafe(text).replace(/\s+/g, " ");
+  return t.length > max ? `${t.slice(0, max - 3).trimEnd()}...` : t;
+};
+
+/**
+ * Plans that answer a member's question, sent at once (design 0005, section 6). The server
+ * writes it from the plans' own facts, so nothing the model wrote about a plan goes out unread.
+ * Numbered in the order given. No reason (design 0005, section 10) and no stop line, since it
+ * answers their own text (0023). Three long plans still fit in two segments (306 characters).
+ * ponytail: a venue's first part only ("Central Library", not its room and street), so three fit.
+ */
+export const options = (plans: Pick<Plan, "title" | "venue" | "startsAt" | "timezone">[]) => {
+  const line = (p: (typeof plans)[number]) =>
+    `${cut(p.title, 40)}, ${when(p.startsAt, p.timezone)}, ${cut(p.venue.split(",")[0] ?? "", 32)}`;
+  const [only] = plans;
+  if (plans.length === 1 && only) return smsSafe(`${line(only)}. Want in?`);
+  return smsSafe(
+    `${plans.map((p, i) => `${i + 1}) ${line(p)}`).join("\n")}\nWant one? Send its number.`,
+  );
+};
+
 /** The reason on a pass found for an open request: their own words, cut to fit one text. */
 export const reasonFromRequest = (request: string) => {
   const words = smsSafe(request);

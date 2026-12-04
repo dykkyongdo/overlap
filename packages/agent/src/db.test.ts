@@ -339,6 +339,25 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect((await db.passFacts(personId, planId)).hasOpenPassForPlan).toBe(true);
     // A retried turn checks its own pass out of the way.
     expect((await db.passFacts(personId, planId, id)).hasOpenPassForPlan).toBe(false);
+
+    // An option sent at once (design 0005, section 6): already sent, and not counted weekly.
+    const option = crypto.randomUUID();
+    const otherPlan = planIds[2] ?? "";
+    expect(
+      await db.insertPass({
+        ...row,
+        id: option,
+        planId: otherPlan,
+        reason: "",
+        textReason: null,
+        workflowId: `pass-${option}`,
+        sentAtOnce: true,
+      }),
+    ).toBe(true);
+    const [sent] = await sql`
+      select status, asked, sent_at is not null as "sentAt" from passes where id = ${option}`;
+    expect(sent).toEqual({ status: "sent", asked: true, sentAt: true });
+    expect((await db.passFacts(personId, planId)).passesSentInLast7Days).toBe(1);
   });
 
   test("one open request per member", async () => {

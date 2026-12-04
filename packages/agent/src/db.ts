@@ -528,12 +528,13 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
-     * A `suggested` pass the member asked for, waiting for a person's approval. True if the row
-     * with this id exists afterwards: made now, or by this turn's first run. False if another
-     * open pass for the plan got there first (the unique index), so there is nothing to start.
-     * `asked` is always true: only the agent calls this, and only when the member asked. Fit is
-     * `good` because the model doesn't grade fit; ponytail: take it as a parameter if approval
-     * or matching ever reads it.
+     * A `suggested` pass the member asked for, waiting for a person's approval; or, with
+     * `sentAtOnce`, an option already `sent` in the turn's own text (design 0005, section 6).
+     * True if the row with this id exists afterwards: made now, or by this turn's first run.
+     * False if another open pass for the plan got there first (the unique index), so there is
+     * nothing to start. `asked` is always true: only the agent calls this, and only when the
+     * member asked. Fit is `good` because the model doesn't grade fit; ponytail: take it as a
+     * parameter if approval or matching ever reads it.
      */
     async insertPass(pass: {
       id: string;
@@ -542,11 +543,15 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       reason: string;
       textReason: string | null;
       workflowId: string;
+      sentAtOnce?: boolean;
     }): Promise<boolean> {
+      const sent = pass.sentAtOnce ?? false;
       const rows = await sql`
-        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked,
+                            status, sent_at)
         values (${pass.id}, ${pass.personId}, ${pass.planId}, ${pass.reason}, ${pass.textReason},
-                'good', ${pass.workflowId}, true)
+                'good', ${pass.workflowId}, true, ${sent ? "sent" : "suggested"},
+                ${sent ? sql`now()` : null})
         on conflict do nothing
         returning id`;
       if (rows.length === 1) return true;

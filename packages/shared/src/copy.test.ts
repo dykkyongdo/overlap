@@ -52,6 +52,25 @@ describe("the words", () => {
     );
   });
 
+  test("options: numbered from the plans' own facts, and three long ones fit two segments", () => {
+    const sat = { ...plan, title: "Board games night", venue: "The Rumpus Room, 123 Main St" };
+    expect(copy.options([plan])).toBe("5k + coffee, Thu 6pm, Kits Beach. Want in?");
+    expect(copy.options([plan, sat])).toBe(
+      "1) 5k + coffee, Thu 6pm, Kits Beach\n2) Board games night, Thu 6pm, The Rumpus Room\nWant one? Send its number.",
+    );
+    const long = {
+      ...plan,
+      title: "The Prime Minister versus the Governor General: the King–Byng Affair at 100",
+      venue: "Central Library Montalbano Family Theatre Level 8, 350 West Georgia St., Vancouver",
+    };
+    const three = copy.options([long, long, long]);
+    expect(three.length).toBeLessThanOrEqual(306);
+    expect(three).toContain(
+      "3) The Prime Minister versus the Governo..., Thu 6pm, Central Library Montalbano Fa...",
+    );
+    expect(three).not.toMatch(/\breply\b/i);
+  });
+
   test("times with minutes", () => {
     const t = fromLocal(
       { year: 2026, month: 11, day: 14, hour: 10, minute: 30 },

@@ -335,14 +335,14 @@ Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/
 
 **Which feeds first is the owner's call.** The ones read so far are in [research note 21](../research/21-the-first-feeds.md): the Roundhouse community centre (`https://www.roundhouse.ca/events/?ical=1`), Luma's Vancouver page and single Luma calendars (`https://api.lu.ma/ics/get?entity=...`, copied from "Add to calendar" on the page). Luma's terms were read by keyword only, and a lawyer's read is open (design 0005, section 11). The city and the library publish no iCal feed.
 
-**Until F2.1 ships,** an imported plan is found by the agent's search like a typed-in one, whatever its source's status, and so is a plan you switched off. Every pass still waits in the inbox, and only your phone is texted, so reject any you don't want.
+**What a source's status does.** A plan you switched off, and every plan of a source that is off, is never found. A plan from a `proposed` source is found, and its pass waits in the inbox. A plan from an `approved` source, or one you approved yourself, goes out at once when a member asks: up to three in one text, written by the server from the plans' own facts (design 0005, section 6). Only your phone is texted while `SEND_ONLY_TO` holds.
 
 ### Add a source and see its plans
 
 1. **Add it.** Under "Add a source": a name, the feed's https address, the city and the time zone (for times that carry none). It starts as `proposed`: imported, and each plan waits for a person.
 2. **Read it now,** not at 5 am. Temporal Cloud, namespace `overlap.k0v4f`, Schedules, `import-daily`, then Trigger [I: the button's name]. One `ImportWorkflow` runs, with one activity per source; it takes seconds.
 3. **Look.** Reload Sources: the source says "last read" with a time and how many plans are to come. Open it to see them, each with its listing link. A failed read shows its error there; the next day's read tries again.
-4. **Read the plans before approving.** Switch off any that is private, not welcoming, or wrong for overlap. Approving is recorded once, as `owner`; it changes nothing that is sent until F2, and after that it lets the source's plans answer a member at once.
+4. **Read the plans before approving.** Switch off any that is private, not welcoming, or wrong for overlap. Approving is recorded once, as `owner`, and from then on the source's plans answer a member at once.
 
 **Switching off** a plan or a whole source hides it and closes the offers nobody has answered: their workflows are cancelled and nobody is told. A member who already said yes is yours to text. If the button says someone said yes while it closed, text them too. A source that is off stays off: it isn't read, can't be approved, and there is no button to turn it back on.
 

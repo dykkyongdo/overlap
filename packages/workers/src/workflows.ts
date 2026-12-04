@@ -94,10 +94,18 @@ async function endIfGone(body: () => Promise<string>): Promise<string> {
   }
 }
 
-/** One pass, from the owner's approval to the member's feedback. Id: pass-<passId>. */
-export const PassWorkflow = (passId: string) => endIfGone(() => pass(passId));
+/** How long options sent at once wait for a pick, if the plan isn't sooner (design 0005). */
+const OPTION_OPEN_FOR = 2 * DAY;
 
-async function pass(passId: string): Promise<string> {
+/**
+ * One pass, from the owner's approval to the member's feedback. Id: pass-<passId>.
+ * `sentAtOnce`: an option answering their question (design 0005, section 6), offerable at once
+ * and already texted by the agent, so it starts at their answer.
+ */
+export const PassWorkflow = (passId: string, sentAtOnce = false) =>
+  endIfGone(() => pass(passId, sentAtOnce));
+
+async function pass(passId: string, sentAtOnce: boolean): Promise<string> {
   // Signals can arrive at any point; each is kept until the step that needs it, first one wins.
   let approved: boolean | undefined;
   let yes: boolean | undefined;
@@ -117,27 +125,31 @@ async function pass(passId: string): Promise<string> {
   });
 
   let plan = await act.getPassPlan(passId);
+  let answerBy = Math.min(plan.startsAt, Date.now() + OPTION_OPEN_FOR);
 
-  // 1. The owner approves it before the plan starts.
-  if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
-    await act.setPassStatus(passId, "expired");
-    return "not approved";
+  if (!sentAtOnce) {
+    // 1. The owner approves it before the plan starts.
+    if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
+      await act.setPassStatus(passId, "expired");
+      return "not approved";
+    }
+    await act.setPassStatus(passId, "approved");
+
+    // 2. Offer it within texting hours, if the plan and the rules still allow it by then.
+    await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+    plan = await act.getPassPlan(passId);
+    const can = await act.canSend(passId);
+    if (!can.ok || plan.status !== "live" || Date.now() >= plan.startsAt) {
+      await act.setPassStatus(passId, "expired");
+      return can.ok ? "too late" : can.reason;
+    }
+    await act.sendPassText(passId, "offer");
+    await act.setPassStatus(passId, "sent");
+    answerBy = plan.startsAt;
   }
-  await act.setPassStatus(passId, "approved");
 
-  // 2. Offer it within texting hours, if the plan and the rules still allow it by then.
-  await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
-  plan = await act.getPassPlan(passId);
-  const can = await act.canSend(passId);
-  if (!can.ok || plan.status !== "live" || Date.now() >= plan.startsAt) {
-    await act.setPassStatus(passId, "expired");
-    return can.ok ? "too late" : can.reason;
-  }
-  await act.sendPassText(passId, "offer");
-  await act.setPassStatus(passId, "sent");
-
-  // 3. Their answer, before the plan starts.
-  if (!(await waitUntil(() => yes !== undefined, plan.startsAt))) {
+  // 3. Their answer, before the plan starts (an option: within two days).
+  if (!(await waitUntil(() => yes !== undefined, answerBy))) {
     await act.setPassStatus(passId, "expired");
     return "no answer";
   }

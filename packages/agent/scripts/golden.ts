@@ -316,7 +316,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
           signal,
           cancel: async () => {},
           setSummary: () => {},
-          turn: { seenPlanIds: new Set<string>(), replies: 0, stopped: false },
+          turn: { seen: new Map(), replies: 0, stopped: false },
         } as unknown as ToolContext;
         const out = await runModel(
           buildUserMessage({
