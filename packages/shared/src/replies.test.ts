@@ -95,6 +95,7 @@ test("a lone digit from 1 to 3 picks an option; anything else doesn't", () => {
     ["#3", 3],
     ["2.", 2],
     ["1)", 1],
+    ["2!", 2],
   ] as const) {
     expect(optionNumber(text)).toBe(n);
   }

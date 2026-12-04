@@ -530,14 +530,24 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     /**
      * The newest list of options sent to this member (design 0005, section 6): the passes with
-     * an option number that share the latest such sent_at, whatever their status now.
+     * an option number that share the latest such sent_at, whatever their status now. Empty if
+     * they have texted since it went out, leaving out this turn's own texts (by Twilio sid): a
+     * digit is a pick only as the next thing they say after the list.
      */
-    async optionList(personId: string): Promise<OptionPass[]> {
+    async optionList(personId: string, turnSids: string[]): Promise<OptionPass[]> {
       return sql<OptionPass[]>`
-        select id, option_no as "optionNo", status from passes
-        where person_id = ${personId} and option_no is not null
-          and sent_at = (select max(sent_at) from passes
-                         where person_id = ${personId} and option_no is not null)
+        with list as (
+          select id, option_no, status, sent_at from passes
+          where person_id = ${personId} and option_no is not null
+            and sent_at = (select max(sent_at) from passes
+                           where person_id = ${personId} and option_no is not null)
+        )
+        select id, option_no as "optionNo", status from list
+        where not exists (
+          select 1 from messages m
+          where m.person_id = ${personId} and m.direction = 'in'
+            and m.created_at > list.sent_at
+            and (m.provider_sid is null or m.provider_sid <> all(${turnSids}::text[])))
         order by option_no`;
     },
 

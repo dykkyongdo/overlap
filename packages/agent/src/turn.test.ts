@@ -65,6 +65,20 @@ test("a digit picks that option: yes to it, the rest cancelled and expired, no m
   expect(d.cancel.mock.calls).toEqual([["pass-o1"], ["pass-o3"]]);
   expect(d.db.expireOptions).toHaveBeenCalledWith("p1", ["o1", "o3"]);
   expect(model).not.toHaveBeenCalled();
+  // The others end before the yes, so a turn that fails at the signal finds the pick still open.
+  expect(d.cancel.mock.invocationCallOrder[0]).toBeLessThan(
+    d.signal.mock.invocationCallOrder[0] ?? 0,
+  );
+});
+
+test("a digit for an option already picked isn't swallowed: the model reads it", async () => {
+  const d = deps("active");
+  d.db.optionList.mockResolvedValue([
+    { id: "o1", optionNo: 1, status: "expired" },
+    { id: "o2", optionNo: 2, status: "accepted" },
+  ]);
+  expect(await runTurn("p1", ["2"], d)).toBe("for the model");
+  expect(d.signal).not.toHaveBeenCalled();
 });
 
 test("a digit goes to the model with no such open option, with other texts, or too late", async () => {

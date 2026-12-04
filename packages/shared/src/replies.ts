@@ -63,7 +63,7 @@ export function readReply(text: string): QuickReply | null {
 }
 
 /**
- * The option a whole message picks: "2", "#2" or "2." (design 0005, section 6), or null. It
+ * The option a whole message picks: "2", "#2", "2.", "2)" or "2!" (design 0005, section 6), or null. It
  * means a pick only while a list of options is open; the caller checks that.
  */
 export function optionNumber(text: string): number | null {
