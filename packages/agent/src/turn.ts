@@ -9,6 +9,7 @@ import {
   copy,
   feelsUnsafe,
   introWorkflowId,
+  optionNumber,
   passWorkflowId,
   readReply,
   type SignalName,
@@ -39,6 +40,8 @@ export interface TurnDeps {
     | "moveReport"
     | "closeReports"
     | "confirmNumber"
+    | "optionList"
+    | "expireOptions"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -125,6 +128,12 @@ export async function runTurn(
   // and before a bare yes or no, which here is an answer to that question (decision 0018).
   if (await reportTurn(personId, texts, replies, sids, deps)) return "report";
 
+  // A digit picks an option from the newest list sent at once (design 0005, section 6).
+  if (texts.length === 1) {
+    const n = optionNumber(texts[0] ?? "");
+    if (n && (await pickOption(personId, n, deps))) return "answered";
+  }
+
   // A bare yes or no counts only when exactly one question is open, and it is a pass offer or
   // an introduction. The pass workflow sends "You're in" or "No worries" itself.
   if (only === "yes" || only === "no") {
@@ -143,6 +152,27 @@ export async function runTurn(
 
   // Everything else: several texts, an ambiguous yes, a follow-up answer, a question.
   return deps.model ? `model: ${await deps.model()}` : "for the model";
+}
+
+/**
+ * Option `n` of the newest list: its workflow hears yes and sends "You're in", and the others in
+ * the list end quietly (cancelled, then expired). False if that list has no option `n` still open,
+ * so the digit goes to the model as any text does. An option already picked counts as open, so a
+ * turn that runs again after its signal does the same again: the signal's first answer wins, and
+ * cancelling and expiring twice change nothing.
+ */
+async function pickOption(personId: string, n: number, deps: TurnDeps): Promise<boolean> {
+  const list = await deps.db.optionList(personId);
+  const picked = list.find(
+    (o) => o.optionNo === n && (o.status === "sent" || o.status === "accepted"),
+  );
+  if (!picked) return false;
+  // Too late (the plan started, or it ended unanswered): the model hears the digit instead.
+  if (!(await deps.signal(passWorkflowId(picked.id), "answer", [true]))) return false;
+  const others = list.filter((o) => o.id !== picked.id && o.status === "sent").map((o) => o.id);
+  for (const id of others) await deps.cancel(passWorkflowId(id));
+  await deps.db.expireOptions(personId, others);
+  return true;
 }
 
 /**

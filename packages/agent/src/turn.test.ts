@@ -6,7 +6,7 @@ import {
   type ReportStep,
 } from "@overlap/shared";
 import { expect, test, vi } from "vitest";
-import type { OpenIntro, OpenQuestion } from "./db.ts";
+import type { OpenIntro, OpenQuestion, OptionPass } from "./db.ts";
 import { runTurn } from "./turn.ts";
 
 function deps(
@@ -39,6 +39,8 @@ function deps(
     moveReport: vi.fn(async () => {}),
     closeReports: vi.fn(async () => {}),
     confirmNumber: vi.fn(async () => true),
+    optionList: vi.fn(async (): Promise<OptionPass[]> => []),
+    expireOptions: vi.fn(async () => {}),
   };
   return {
     db,
@@ -49,6 +51,37 @@ function deps(
 
 const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
 const offer: OpenQuestion = { passId: "a", kind: "offer", ...plan };
+
+test("a digit picks that option: yes to it, the rest cancelled and expired, no model", async () => {
+  const d = deps("active");
+  d.db.optionList.mockResolvedValue([
+    { id: "o1", optionNo: 1, status: "sent" },
+    { id: "o2", optionNo: 2, status: "sent" },
+    { id: "o3", optionNo: 3, status: "sent" },
+  ]);
+  const model = vi.fn(async () => "done");
+  expect(await runTurn("p1", ["2"], { ...d, model })).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("pass-o2", "answer", [true]);
+  expect(d.cancel.mock.calls).toEqual([["pass-o1"], ["pass-o3"]]);
+  expect(d.db.expireOptions).toHaveBeenCalledWith("p1", ["o1", "o3"]);
+  expect(model).not.toHaveBeenCalled();
+});
+
+test("a digit goes to the model with no such open option, with other texts, or too late", async () => {
+  const d = deps("active");
+  d.db.optionList.mockResolvedValue([
+    { id: "o1", optionNo: 1, status: "expired" },
+    { id: "o2", optionNo: 2, status: "sent" },
+  ]);
+  for (const texts of [["1"], ["3"], ["2", "actually wait"], ["2pm?"]]) {
+    expect(await runTurn("p1", texts, d)).toBe("for the model");
+  }
+  expect(d.signal).not.toHaveBeenCalled();
+  const late = deps("active", [], undefined, false);
+  late.db.optionList.mockResolvedValue([{ id: "o2", optionNo: 2, status: "sent" }]);
+  expect(await runTurn("p1", ["2"], late)).toBe("for the model");
+  expect(late.cancel).not.toHaveBeenCalled();
+});
 
 test("yes or no to the one open offer answers its workflow", async () => {
   const d = deps("active", [offer]);

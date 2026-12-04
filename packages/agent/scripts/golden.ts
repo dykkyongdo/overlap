@@ -254,6 +254,9 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     closeReports: async () => {},
     alertOwner: async () => true,
     confirmNumber: async () => false,
+    // No list of options is open in any case, so a digit goes to the model.
+    optionList: async () => [],
+    expireOptions: async () => {},
     saveReply: async (r: { body: string; kind: string }) => {
       did.replies.push({ body: r.body, kind: r.kind });
     },

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { feelsUnsafe, readReply } from "./replies.ts";
+import { feelsUnsafe, optionNumber, readReply } from "./replies.ts";
 
 describe("readReply", () => {
   test.each([
@@ -86,6 +86,21 @@ describe("readReply", () => {
   ])("leaves %j to the model", (text) => {
     expect(readReply(text)).toBeNull();
   });
+});
+
+test("a lone digit from 1 to 3 picks an option; anything else doesn't", () => {
+  for (const [text, n] of [
+    ["2", 2],
+    [" 1 ", 1],
+    ["#3", 3],
+    ["2.", 2],
+    ["1)", 1],
+  ] as const) {
+    expect(optionNumber(text)).toBe(n);
+  }
+  for (const text of ["4", "0", "12", "2 please", "option 2", "two", "2pm", ""]) {
+    expect(optionNumber(text)).toBeNull();
+  }
 });
 
 describe("feelsUnsafe", () => {

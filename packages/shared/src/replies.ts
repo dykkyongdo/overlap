@@ -63,6 +63,15 @@ export function readReply(text: string): QuickReply | null {
 }
 
 /**
+ * The option a whole message picks: "2", "#2" or "2." (design 0005, section 6), or null. It
+ * means a pick only while a list of options is open; the caller checks that.
+ */
+export function optionNumber(text: string): number | null {
+  const m = /^\s*#?([1-3])\s*[.)!]?\s*$/.exec(text);
+  return m ? Number(m[1]) : null;
+}
+
+/**
  * A new member confirming their number (design 0004, section 7): a quick yes, or a longer text
  * that opens with one ("yes it's me", "yep, that's my number"). Wider than readReply because the
  * only question open is the one the confirmation text asked.
