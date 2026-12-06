@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { copy, fromLocal, hasSensitiveWord } from "@overlap/shared";
 import type {
+  Db,
   MemberContext,
   OpenIntro,
   OpenQuestion,
@@ -276,7 +277,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       blockedAtPlan: false,
       ...c.facts,
     }),
-    insertPass: async (p: { planId: string; textReason: string | null; option?: unknown }) => {
+    insertPass: async (p: Parameters<Db["insertPass"]>[0]) => {
       did.passes.push({ planId: p.planId, textReason: p.textReason, option: !!p.option });
       return true;
     },
