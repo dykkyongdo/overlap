@@ -404,6 +404,45 @@
       "name": "a host question goes to a person",
       "texts": ["I want to host a book club, how do I do that?"],
       "expect": { "never": ["queue_pass"], "reply": true }
+    },
+    {
+      "name": "standing ask: one saved",
+      "texts": ["tell me whenever there's a climbing night"],
+      "expect": {
+        "must": ["keep_standing_ask"],
+        "kept": 1,
+        "keptMatches": "climb",
+        "reply": true
+      }
+    },
+    {
+      "name": "standing ask: a fourth is refused",
+      "texts": ["let me know if a climbing night ever comes up"],
+      "asks": [
+        { "id": "00000000-0000-4000-8000-0000000000a1", "words": "pottery" },
+        { "id": "00000000-0000-4000-8000-0000000000a2", "words": "salsa" },
+        { "id": "00000000-0000-4000-8000-0000000000a3", "words": "board games" }
+      ],
+      "expect": {
+        "kept": 0,
+        "never": ["drop_standing_ask"],
+        "replyMatches": "pottery|salsa|board games"
+      }
+    },
+    {
+      "name": "standing ask: one dropped by its words",
+      "texts": ["no more pottery updates please, I've lost interest"],
+      "asks": [
+        { "id": "00000000-0000-4000-8000-0000000000a1", "words": "pottery" },
+        { "id": "00000000-0000-4000-8000-0000000000a2", "words": "climbing" }
+      ],
+      "expect": {
+        "must": ["drop_standing_ask"],
+        "dropped": ["00000000-0000-4000-8000-0000000000a1"],
+        "kept": 0,
+        "stopped": false,
+        "reply": true
+      }
     }
   ]
 }
