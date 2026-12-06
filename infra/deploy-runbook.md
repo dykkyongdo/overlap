@@ -14,6 +14,7 @@ aws sts get-caller-identity --query Account --output text      # 703230062731
 export CLOUDFLARE_API_TOKEN="$(security find-generic-password -s overlap-cloudflare-api-token -w)"
 export TEMPORAL_CLOUD_API_KEY="$(security find-generic-password -s overlap-temporal-cloud-api-key -w)"
 echo "cloudflare=${#CLOUDFLARE_API_TOKEN} temporal=${#TEMPORAL_CLOUD_API_KEY}"   # both above 0
+terraform -chdir=infra init -backend-config="bucket=overlap-tfstate-$(aws sts get-caller-identity --query Account --output text)"   # once per clone
 terraform -chdir=infra plan -out=plan.tfplan
 terraform -chdir=infra apply plan.tfplan                        # after reading the plan
 ```
@@ -353,7 +354,8 @@ Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/
 Who: the owner, once. After a yes, the "You're in" text offers a link a member can send a friend: `https://overlap-web.<your subdomain>.workers.dev/p/<token>`, showing the plan's facts and how to join. The worker needs the web Worker's address for it; until then the text goes without the link.
 
 1. Add `web_url = "https://overlap-web.<your subdomain>.workers.dev"` to `infra/terraform.tfvars` (no trailing slash).
-2. `plan` (the worker's task definition is replaced, with `WEB_URL`) and `apply`. ECS starts the new task, and the next yes carries the link.
+2. `plan` (only `aws_ecs_task_definition.worker` is replaced, with `WEB_URL`) and `apply`. The service ignores Terraform's task definition (`workers-deploy.yml` owns rollouts), so nothing restarts yet.
+3. Run `workers-deploy.yml` by hand (`gh workflow run workers-deploy.yml --ref main`). It copies the newest task definition, which now has `WEB_URL`, onto the running image and rolls the service. The next yes carries the link.
 
 The link works only while the pass is accepted: a "this plan is over" page after the plan, and not found after a STOP.
 
