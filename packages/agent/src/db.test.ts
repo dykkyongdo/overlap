@@ -134,6 +134,8 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       insert into requests (person_id, text, expires_at)
       values (${personId}, 'a walk', now() + interval '7 days') returning id`;
 
+    await db.keepStandingAsk({ id: crypto.randomUUID(), personId, words: "climbing" });
+
     const work = await db.openWork(personId);
     expect(work.passIds.sort()).toEqual([suggested, approved, sent, accepted].sort());
     expect(work.requestIds).toEqual([request?.id]);
@@ -152,12 +154,32 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     });
     const [req] = await sql`select status from requests where id = ${request?.id ?? ""}`;
     expect(req?.status).toBe("cancelled");
+    expect(await db.standingAsks(personId)).toEqual([]); // STOP ends them all
 
     await db.restart(personId);
     expect(await db.personStatus(personId)).toBe("active");
     await sql`update people set status = 'paused' where id = ${personId}`;
     await db.restart(personId);
     expect(await db.personStatus(personId)).toBe("paused");
+  });
+
+  test("standing asks: kept once per id, listed oldest first, dropped only if theirs", async () => {
+    const { personId } = await seed();
+    const [a, b] = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.keepStandingAsk({ id: a, personId, words: "climbing" });
+    await db.keepStandingAsk({ id: a, personId, words: "climbing" }); // a retried turn
+    await db.keepStandingAsk({ id: b, personId, words: "pottery" });
+    expect(await db.standingAsks(personId)).toEqual([
+      { id: a, words: "climbing" },
+      { id: b, words: "pottery" },
+    ]);
+    expect(await db.dropStandingAsk(crypto.randomUUID(), a)).toBe(false); // someone else's
+    expect(await db.dropStandingAsk(personId, a)).toBe(true);
+    expect(await db.dropStandingAsk(personId, a)).toBe(false); // already dropped
+    expect(await db.standingAsks(personId)).toEqual([{ id: b, words: "pottery" }]);
+    // Keep, drop, keep in one turn: the same id, active again.
+    await db.keepStandingAsk({ id: a, personId, words: "climbing" });
+    expect((await db.standingAsks(personId)).map((x) => x.id)).toEqual([a, b]);
   });
 
   test("member context, and the short summary for matching", async () => {

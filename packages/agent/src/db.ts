@@ -60,6 +60,12 @@ export interface MemberContext {
   status: PersonStatus;
 }
 
+/** A standing ask as the model sees it: "tell me when there's a climbing night". */
+export interface StandingAsk {
+  id: string;
+  words: string;
+}
+
 /** A plan as the model sees it: structured fields only, never raw host text (research 11, 4). */
 export interface PlanResult {
   id: string;
@@ -438,8 +444,9 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
-     * After their workflows are cancelled: an unanswered pass expires and an open request is
-     * cancelled. An accepted pass stays accepted: they said yes, and it still counts.
+     * After their workflows are cancelled: an unanswered pass expires, an open request is
+     * cancelled and their standing asks are dropped. An accepted pass stays accepted: they said
+     * yes, and it still counts.
      */
     async closeOpenWork(personId: string): Promise<void> {
       await sql`
@@ -448,6 +455,10 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       await sql`
         update requests set status = 'cancelled'
         where person_id = ${personId} and status = 'open'`;
+      // STOP ends every standing ask (decision 0035); START doesn't bring them back.
+      await sql`
+        update standing_asks set status = 'dropped'
+        where person_id = ${personId} and status = 'active'`;
     },
 
     async memberContext(personId: string): Promise<MemberContext | undefined> {
@@ -683,6 +694,35 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       // Only if the other open request closed between the two statements; the turn retries.
       if (!row) throw new Error(`no request for ${request.personId}`);
       return row;
+    },
+
+    /** Their active standing asks (design 0005, section 7), oldest first. */
+    async standingAsks(personId: string): Promise<StandingAsk[]> {
+      return sql<StandingAsk[]>`
+        select id, words from standing_asks
+        where person_id = ${personId} and status = 'active'
+        order by created_at, id`;
+    },
+
+    /**
+     * Keeps a standing ask, once per id: a retried turn writes nothing new, and one dropped earlier
+     * in the same turn is active again. The caller checks the limit of 3 first; the table's
+     * trigger refuses a fourth however it gets here.
+     */
+    async keepStandingAsk(ask: { id: string; personId: string; words: string }): Promise<void> {
+      await sql`
+        insert into standing_asks (id, person_id, words)
+        values (${ask.id}, ${ask.personId}, ${ask.words})
+        on conflict (id) do update set status = 'active'`;
+    },
+
+    /** Drops one of their active standing asks. False if it isn't one. */
+    async dropStandingAsk(personId: string, id: string): Promise<boolean> {
+      const rows = await sql`
+        update standing_asks set status = 'dropped'
+        where id = ${id} and person_id = ${personId} and status = 'active'
+        returning id`;
+      return rows.length === 1;
     },
 
     /**

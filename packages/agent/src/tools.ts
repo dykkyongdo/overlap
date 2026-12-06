@@ -12,6 +12,7 @@ import {
   fromLocal,
   hasSensitiveWord,
   introWorkflowId,
+  MAX_STANDING_ASKS,
   passWorkflowId,
   requestWorkflowId,
   type SignalName,
@@ -35,6 +36,8 @@ const PAGE_REASON_CHARS = 500;
 const REQUEST_CHARS = 300;
 /** Options answering a question, in one text (design 0005, section 6). */
 const MAX_OPTIONS = 3;
+/** A standing ask's words: what plans_for searches for, so a few words, not a sentence. */
+const ASK_WORDS_CHARS = 60;
 /**
  * Two segments at most (decision 0026): a long text is sent in parts of 153 characters, since
  * each part gives 7 to the header that joins them, so two parts hold 306, not 320.
@@ -76,6 +79,9 @@ export interface ToolContext {
     | "closeOpenWork"
     | "saveReport"
     | "alertOwner"
+    | "standingAsks"
+    | "keepStandingAsk"
+    | "dropStandingAsk"
   >;
   startWorkflow: (start: {
     workflowId: string;
@@ -404,6 +410,41 @@ export async function proposeIntro(input: { plan_id: string }, ctx: ToolContext)
   };
 }
 
+/**
+ * "Tell me when there's a climbing night" (design 0005, section 7): kept until they drop it, at
+ * most 3. The same words as an active ask keep that one, in any turn. Otherwise keyed by the turn
+ * and the words, so a retried turn keeps it once, and keep, drop, keep in one turn keeps it.
+ * ponytail: the trigger's standing_ask_limit would fail the turn rather than refuse; only a second
+ * writer racing this one could reach it, and a member's turns never overlap (index.ts).
+ */
+export async function keepStandingAsk(input: { words: string }, ctx: ToolContext) {
+  // One line: a newline in the words could forge a line of the list the model reads (prompt.ts).
+  const words = required(input.words, "words", ASK_WORDS_CHARS).replace(/\s+/g, " ");
+  const id = await idFrom(ctx.turnKey, "standing", words.toLowerCase());
+  const asks = await ctx.db.standingAsks(ctx.personId);
+  if (!asks.some((a) => a.id === id || a.words.toLowerCase() === words.toLowerCase())) {
+    if (asks.length >= MAX_STANDING_ASKS) {
+      const theirs = asks.map((a) => `"${a.words}" (ask_id ${a.id})`).join(", ");
+      throw new ToolRefusal(
+        `They already keep ${MAX_STANDING_ASKS}: ${theirs}. Ask which one to drop first.`,
+      );
+    }
+    await ctx.db.keepStandingAsk({ id, personId: ctx.personId, words });
+  }
+  return {
+    kept: true,
+    note: "overlap texts them itself when a plan for it comes up, at most once a week.",
+  };
+}
+
+export async function dropStandingAsk(input: { ask_id: string }, ctx: ToolContext) {
+  // A made-up id never reaches the uuid column, where it would fail the turn.
+  if (!UUID.test(input.ask_id) || !(await ctx.db.dropStandingAsk(ctx.personId, input.ask_id))) {
+    throw new ToolRefusal("ask_id must be one of their standing asks.");
+  }
+  return { dropped: true };
+}
+
 export async function updatePreferences(input: { summary: string }, ctx: ToolContext) {
   const summary = input.summary.trim();
   if (!summary) throw new ToolRefusal("summary is empty.");
@@ -604,6 +645,24 @@ export const TOOLS = [
     }),
   },
   {
+    name: "keep_standing_ask",
+    description: `They want to hear whenever something of a kind comes up, with no day in mind ("tell me when there's a climbing night"). Kept until they drop it, at most ${MAX_STANDING_ASKS}; overlap texts them itself when a plan fits, at most once a week each.`,
+    strict: true,
+    input_schema: schema({
+      words: {
+        type: "string",
+        description:
+          'One or two words naming the kind of plan, e.g. "climbing". Any word may match on its own, so leave out words like "night" or "event".',
+      },
+    }),
+  },
+  {
+    name: "drop_standing_ask",
+    description: "Drop one of their standing asks. Use only an ask_id from their standing asks.",
+    strict: true,
+    input_schema: schema({ ask_id: { type: "string" } }),
+  },
+  {
     name: "update_preferences",
     description:
       "Rewrite the member's profile summary when they say something lasting about themselves (what they like, what to avoid, when they're free). Only what they said about themselves.",
@@ -696,6 +755,8 @@ export const HANDLERS: Record<string, Handler> = {
   offer_options: unlessStopped(offerOptions),
   queue_pass: unlessStopped(queuePass),
   keep_looking: unlessStopped(keepLooking),
+  keep_standing_ask: unlessStopped(keepStandingAsk),
+  drop_standing_ask: unlessStopped(dropStandingAsk),
   update_preferences: unlessStopped(updatePreferences),
   reply: unlessStopped(reply),
   record_feedback: unlessStopped(recordFeedback),

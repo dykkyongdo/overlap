@@ -269,6 +269,10 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     offerableNow: async (_p: string, ids: string[]) =>
       ids.filter((id) => planById.get(id)?.offerable),
     deleteOptions: async () => {},
+    // No case keeps a standing ask yet (F3.4 adds them).
+    standingAsks: async () => [],
+    keepStandingAsk: async () => {},
+    dropStandingAsk: async () => false,
     timeOptions: async () => {},
     passFacts: async () => ({
       personStatus: "active" as const,

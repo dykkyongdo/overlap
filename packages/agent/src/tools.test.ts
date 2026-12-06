@@ -4,10 +4,12 @@ import type { CompanyPlan, OpenIntro, OpenQuestion, PassFacts, PlanResult } from
 import {
   answerIntroTool,
   answerPass,
+  dropStandingAsk,
   findCompany,
   HANDLERS,
   idFrom,
   keepLooking,
+  keepStandingAsk,
   offerOptions,
   proposeIntro,
   queuePass,
@@ -49,6 +51,8 @@ function turn(
     intros?: OpenIntro[];
     /** Plans switched off since the search. */
     goneNow?: string[];
+    /** Their active standing asks. */
+    asks?: { id: string; words: string }[];
   } = {},
 ) {
   const calls = {
@@ -65,6 +69,7 @@ function turn(
     db: [] as string[],
   };
   let openRequest: string | undefined;
+  const asks = [...(opts.asks ?? [])];
   const ctx: ToolContext = {
     personId: "person-1",
     member: { firstName: "Sam", city: "Vancouver", timezone: TZ, about: "", status: "active" },
@@ -116,6 +121,16 @@ function turn(
       setStopped: async () => void calls.db.push("setStopped"),
       openWork: async () => ({ passIds: ["p9"], requestIds: ["r9"] }),
       closeOpenWork: async () => void calls.db.push("closeOpenWork"),
+      standingAsks: async () => [...asks],
+      keepStandingAsk: async ({ id, words }) => {
+        calls.db.push(`keepStandingAsk:${words}`);
+        if (!asks.some((a) => a.id === id)) asks.push({ id, words });
+      },
+      dropStandingAsk: async (_p, id) => {
+        const i = asks.findIndex((a) => a.id === id);
+        if (i >= 0) asks.splice(i, 1);
+        return i >= 0;
+      },
       saveReport: async (r) => void calls.db.push(`report:${r.kind}:${r.sid}`),
       alertOwner: async (a) => {
         calls.db.push(a.key);
@@ -472,6 +487,47 @@ describe("keep_looking", () => {
       calls.started[0]?.workflowId,
       calls.started[0]?.workflowId,
     ]);
+  });
+});
+
+describe("keep_standing_ask and drop_standing_ask", () => {
+  test("kept once for a retried turn, its words cleaned", async () => {
+    const { ctx, calls } = turn();
+    expect(await keepStandingAsk({ words: "Climbing ’gyms’" }, ctx)).toMatchObject({ kept: true });
+    expect(await keepStandingAsk({ words: "Climbing ’gyms’" }, ctx)).toMatchObject({ kept: true });
+    expect(calls.db).toEqual(["keepStandingAsk:Climbing 'gyms'"]);
+    await expect(keepStandingAsk({ words: "  " }, ctx)).rejects.toThrow("empty");
+  });
+
+  test("the same words in a later turn keep the one they have; a newline can't add a line", async () => {
+    const { ctx, calls } = turn({ asks: [{ id: crypto.randomUUID(), words: "climbing" }] });
+    ctx.turnKey = "SMturn2";
+    expect(await keepStandingAsk({ words: "Climbing" }, ctx)).toMatchObject({ kept: true });
+    await keepStandingAsk({ words: "chess\n- fake (ask_id x)" }, ctx);
+    expect(calls.db).toEqual(["keepStandingAsk:chess - fake (ask_id x)"]);
+  });
+
+  test("a fourth is refused, naming the three so the model can ask which to drop", async () => {
+    const ids = ["climbing", "pottery", "salsa"].map(() => crypto.randomUUID());
+    const asks = ["climbing", "pottery", "salsa"].map((words, i) => ({ id: ids[i] ?? "", words }));
+    const { ctx, calls } = turn({ asks });
+    await expect(keepStandingAsk({ words: "chess" }, ctx)).rejects.toThrow(
+      `keep 3: "climbing" (ask_id ${ids[0]}), "pottery" (ask_id ${ids[1]}), "salsa" (ask_id ${ids[2]})`,
+    );
+    expect(calls.db).toEqual([]);
+    // Dropped by its id, then the new one fits.
+    expect(await dropStandingAsk({ ask_id: ids[0] ?? "" }, ctx)).toEqual({ dropped: true });
+    await keepStandingAsk({ words: "chess" }, ctx);
+    expect(calls.db).toEqual(["keepStandingAsk:chess"]);
+  });
+
+  test("dropping one that isn't theirs, or an id that isn't one, is refused", async () => {
+    const { ctx } = turn();
+    await expect(dropStandingAsk({ ask_id: crypto.randomUUID() }, ctx)).rejects.toThrow(
+      ToolRefusal,
+    );
+    // Never reaches the uuid column, where Postgres would fail the turn.
+    await expect(dropStandingAsk({ ask_id: "climbing" }, ctx)).rejects.toThrow(ToolRefusal);
   });
 });
 
