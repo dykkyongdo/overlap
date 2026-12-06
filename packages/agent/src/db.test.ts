@@ -209,6 +209,68 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(await db.lastPlan(crypto.randomUUID())).toBeUndefined();
   });
 
+  test("a forwarded link: an accepted pass's plan, its facts only, over after it", async () => {
+    const { personId, planIds } = await seed();
+    const accepted = await pass(personId, planIds[0], "accepted");
+    const sent = await pass(personId, planIds[1], "sent");
+    const tokens = await sql<{ id: string; share_token: string }[]>`
+      select id, share_token from passes where id in (${accepted}, ${sent})`;
+    const token = (id: string) => tokens.find((t) => t.id === id)?.share_token ?? "";
+    expect(token(accepted)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(token(accepted)).not.toBe(token(sent));
+
+    // Exactly these keys: no reason, no name, no count.
+    expect(await db.sharedPlan(token(accepted))).toEqual({
+      title: "Plan 1",
+      startsAt: expect.any(Date),
+      timezone: "America/Vancouver",
+      venue: "Agent Test Park",
+      url: null,
+    });
+    expect(await db.sharedPlan(token(sent))).toBeUndefined(); // not a yes
+    expect(await db.sharedPlan("AAAAAAAAAAAAAAAAAAAAAA")).toBeUndefined();
+
+    // Each way a plan ends, one at a time from a live plan tomorrow.
+    const plan = planIds[0] ?? "";
+    const live = () =>
+      sql`update plans set starts_at = now() + interval '1 day', ends_at = null,
+                           status = 'live', off_at = null where id = ${plan}`;
+    const over = async (change: () => Promise<unknown>) => {
+      await live();
+      expect(await db.sharedPlan(token(accepted))).not.toBe("over");
+      await change();
+      return db.sharedPlan(token(accepted));
+    };
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '2 hours' where id = ${plan}`,
+      ),
+    ).not.toBe("over"); // still on: 3 hours after the start
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '4 hours' where id = ${plan}`,
+      ),
+    ).toBe("over");
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '5 hours',
+                                   ends_at = now() + interval '1 hour' where id = ${plan}`,
+      ),
+    ).not.toBe("over"); // a set end wins over the 3 hours
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '2 hours',
+                                   ends_at = now() - interval '1 minute' where id = ${plan}`,
+      ),
+    ).toBe("over");
+    for (const status of ["done", "cancelled"]) {
+      expect(await over(() => sql`update plans set status = ${status} where id = ${plan}`)).toBe(
+        "over",
+      );
+    }
+    expect(await over(() => sql`update plans set off_at = now() where id = ${plan}`)).toBe("over");
+  });
+
   test("member context, and the short summary for matching", async () => {
     const { personId } = await seed();
     await db.setAbout(personId, "new to Vancouver, likes evening runs");

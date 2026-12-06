@@ -576,6 +576,9 @@ const A_PLAN = {
   startsAt: "2999-01-01T19:00:00-08:00",
 };
 
+const SHARED = "AAAAAAAAAAAAAAAAAAAAAA";
+const OVER = "BBBBBBBBBBBBBBBBBBBBBB";
+
 /** A database with only the catalogue's queries, each a spy. */
 function catalogue() {
   let approved = false;
@@ -593,6 +596,9 @@ function catalogue() {
     switchOffPlan: vi.fn(async () => true),
     unansweredOffers: vi.fn(async () => ["pass-a", "pass-b"]),
     expireOffers: vi.fn(async () => 0),
+    sharedPlan: vi.fn(async (token: string) =>
+      token === SHARED ? { title: "Intro to bouldering" } : token === OVER ? "over" : undefined,
+    ),
   };
   const opened = vi.fn(() => db as unknown as Db);
   const base = deps();
@@ -609,6 +615,7 @@ test("every catalogue route is 403 without the token, and the database isn't ope
     admin("plans", {}, null),
     admin("plans", { method: "POST", body: JSON.stringify(A_PLAN) }, null),
     admin(`plans/${PLAN}/off`, { method: "POST" }, null),
+    admin(`share/${SHARED}`, {}, null),
   ];
   for (const request of requests) {
     const { d, opened } = catalogue();
@@ -755,4 +762,19 @@ test("a plan typed in needs a title, a place, a meeting point and a time still t
     expect(res.status, JSON.stringify(wrong).slice(0, 60)).toBe(400);
   }
   expect(db.addPlan).toHaveBeenCalledTimes(1);
+});
+
+test("a forwarded link: the plan's facts, 410 once it's over, 404 for anything else", async () => {
+  const { d, db } = catalogue();
+  const ok = await handle(admin(`share/${SHARED}`), d);
+  expect([ok.status, await ok.json()]).toEqual([200, { title: "Intro to bouldering" }]);
+  expect((await handle(admin(`share/${OVER}`), d)).status).toBe(410);
+  expect((await handle(admin("share/CCCCCCCCCCCCCCCCCCCCCC"), d)).status).toBe(404);
+  // Not a token's shape: never reaches the database.
+  db.sharedPlan.mockClear();
+  for (const bad of ["short", `${SHARED}A`, "AAAAAAAAAAAAAAAAAAAA%2F"]) {
+    expect((await handle(admin(`share/${bad}`), d)).status).toBe(404);
+  }
+  expect((await handle(admin(`share/${SHARED}`, { method: "POST" }), d)).status).toBe(404);
+  expect(db.sharedPlan).not.toHaveBeenCalled();
 });

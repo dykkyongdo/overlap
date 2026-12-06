@@ -141,6 +141,8 @@ async function resolve(request: Request, db: Db, id: string): Promise<Response> 
 // The catalogue.
 
 const SOURCE = /^\/admin\/sources\/([^/]+)\/(approve|off|plans)$/;
+/** The forwarded link's token, as the migration makes it: 22 characters of base64url. */
+const SHARE = /^\/admin\/share\/([A-Za-z0-9_-]{22})$/;
 const PLAN_OFF = /^\/admin\/plans\/([^/]+)\/off$/;
 /** One login, so one name. */
 const OWNER = "owner";
@@ -164,6 +166,15 @@ export async function catalogueRoutes(
   // Plans a person typed in; a source's plans are under the source.
   if (get && pathname === "/admin/plans") return json(await db().cataloguePlans(null));
   if (post && pathname === "/admin/plans") return addPlan(request, db(), now);
+
+  // The forwarded link (decision 0035, item 4): the web Worker's /p/<token> page asks here.
+  const share = get ? SHARE.exec(pathname) : null;
+  if (share) {
+    const plan = await db().sharedPlan(share[1] ?? "");
+    if (!plan) return refuse("No such plan", 404);
+    if (plan === "over") return refuse("This plan is over", 410);
+    return json(plan);
+  }
 
   const source = SOURCE.exec(pathname);
   if (source) {
