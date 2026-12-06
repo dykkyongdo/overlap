@@ -11,7 +11,7 @@
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { copy, fromLocal, hasSensitiveWord } from "@overlap/shared";
+import { copy, type Feedback, fromLocal, hasSensitiveWord } from "@overlap/shared";
 import type {
   Db,
   MemberContext,
@@ -54,6 +54,8 @@ interface Expect {
   kept?: number;
   /** The ask_ids dropped. */
   dropped?: string[];
+  /** Every queued pass's page reason matches this pattern. */
+  reasonMatches?: string;
 }
 interface Case {
   name: string;
@@ -68,6 +70,8 @@ interface Case {
   company?: { plan: string; someone: boolean }[];
   /** Their standing asks before the turn; ids are uuids, as drop_standing_ask requires. */
   asks?: StandingAsk[];
+  /** Their answer about the last plan they went to; `local` as in the plans. */
+  last?: { title: string; local: string; feedback: Feedback; note: string | null };
   expect: Expect;
 }
 interface Fixture {
@@ -98,24 +102,26 @@ const { values } = parseArgs({
 const fixture: Fixture = JSON.parse(
   readFileSync(new URL("../golden/cases.json", import.meta.url), "utf8"),
 );
-const plans: PlanResult[] = fixture.plans.map((p) => {
-  const [date = "", time = ""] = p.local.split("T");
+/** "2026-11-18T19:00" in Vancouver. */
+function localAt(local: string): Date {
+  const [date = "", time = ""] = local.split("T");
   const [year, month, day] = date.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
-  return {
-    id: p.id,
-    title: p.title,
-    tags: p.tags,
-    description: p.description,
-    venue: p.venue,
-    timezone: TZ,
-    offerable: p.offerable ?? true,
-    startsAt: fromLocal(
-      { year: year ?? 0, month: month ?? 0, day: day ?? 0, hour: hour ?? 0, minute: minute ?? 0 },
-      TZ,
-    ),
-  };
-});
+  return fromLocal(
+    { year: year ?? 0, month: month ?? 0, day: day ?? 0, hour: hour ?? 0, minute: minute ?? 0 },
+    TZ,
+  );
+}
+const plans: PlanResult[] = fixture.plans.map((p) => ({
+  id: p.id,
+  title: p.title,
+  tags: p.tags,
+  description: p.description,
+  venue: p.venue,
+  timezone: TZ,
+  offerable: p.offerable ?? true,
+  startsAt: localAt(p.local),
+}));
 const cases = fixture.cases.filter((c) => !values.only || c.name.includes(values.only));
 if (cases.length === 0) {
   // A typo in --only must not pass as "0/0 passed".
@@ -167,7 +173,7 @@ const planUuid = (id: string) => {
 /** What a turn did, as the fakes saw it. */
 interface Did {
   calls: string[];
-  passes: { planId: string; textReason: string | null; option: boolean }[];
+  passes: { planId: string; reason: string; textReason: string | null; option: boolean }[];
   requests: number;
   replies: { body: string; kind: string }[];
   signals: { workflowId: string; signal: string; args: unknown[] }[];
@@ -305,7 +311,12 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       ...c.facts,
     }),
     insertPass: async (p: Parameters<Db["insertPass"]>[0]) => {
-      did.passes.push({ planId: p.planId, textReason: p.textReason, option: !!p.option });
+      did.passes.push({
+        planId: p.planId,
+        reason: p.reason,
+        textReason: p.textReason,
+        option: !!p.option,
+      });
       return true;
     },
     insertRequest: async (r: { id: string; text: string }) => {
@@ -363,6 +374,11 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
             open,
             intros,
             asks: c.asks ?? [],
+            last: c.last && {
+              ...c.last,
+              startsAt: localAt(c.last.local),
+              timezone: TZ,
+            },
             recent,
             texts: c.texts,
             now: NOW,
@@ -462,6 +478,15 @@ function check(c: Case, result: string, did: Did): string[] {
   if (e.stopped !== undefined && did.stopped !== e.stopped) fail(`stopped: ${did.stopped}`);
   if (e.intros && JSON.stringify(did.intros) !== JSON.stringify(e.intros)) {
     fail(`introductions for [${did.intros}], expected [${e.intros}]`);
+  }
+  if (e.reasonMatches) {
+    // No pass at all must fail too, not pass for want of a reason to check.
+    if (did.passes.length === 0) fail("no pass, so no reason to check");
+    for (const p of did.passes) {
+      if (!new RegExp(e.reasonMatches, "i").test(p.reason)) {
+        fail(`a page reason doesn't match /${e.reasonMatches}/: ${p.reason}`);
+      }
+    }
   }
   if (e.kept !== undefined && did.kept.length !== e.kept) {
     fail(`kept [${did.kept}], expected ${e.kept} standing ask(s)`);

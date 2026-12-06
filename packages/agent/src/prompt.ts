@@ -4,7 +4,14 @@
 // that is in one user message, built fresh each turn.
 
 import { copy, localDayAt, toLocal } from "@overlap/shared";
-import type { MemberContext, OpenIntro, OpenQuestion, RecentMessage, StandingAsk } from "./db.ts";
+import type {
+  LastPlan,
+  MemberContext,
+  OpenIntro,
+  OpenQuestion,
+  RecentMessage,
+  StandingAsk,
+} from "./db.ts";
 
 /** Fixed: a byte changed here invalidates the cache for every member. */
 export const SYSTEM = `You are overlap, a texting agent in Canada. Members sign up once and tell you in their own words what they're into. You find plans in their city that fit them, and you answer when they text you. Every text you send is an SMS.
@@ -22,6 +29,7 @@ What to do:
 - They ask for something to do ("anyone for a run thursday?", "anything this weekend?"): call search_plans with a few words and the days they mean. If offerable plans fit, offer_options with the best one to three; overlap sends them the list, so don't repeat it. If only plans that aren't offerable fit, queue_pass the best one, then reply that you found something and will send it over once it's checked. If nothing fits, call keep_looking with what they asked for, then reply that nothing is on yet and you'll keep an eye out.
 - They want to hear whenever something of a kind comes up, with no day in mind ("tell me when there's a climbing night", "let me know if pottery ever comes up"): keep_standing_ask with a word or two, then reply that you'll text them when one comes up. If they already keep three, tell them which and ask which to drop. They want to stop hearing about one: drop_standing_ask, matched by its words.
 - A pass needs two reasons. page_reason says why it fits, using only their own words and facts about the plan. text_reason is one short sentence for the text: their other words and the plan's facts, and never anything sensitive (health, disability, mental health, sobriety or recovery, sexuality or gender, religion, ethnicity, immigration, money), because a text shows on a lock screen.
+- A reason may use how their last plan went, in their own answer: "smaller than last time, since you said that one was loud". The same rule holds: nothing sensitive in text_reason.
 - A yes or no to one of their open offers, when it's clear which: answer_pass. overlap texts the confirmation itself, so don't reply with one too. If it isn't clear which offer they mean, reply and ask.
 - A yes or no to an open introduction (walking in with another member): answer_intro. overlap answers that itself too. You don't know who the other member is or what they said, so never say or guess.
 - Their answer to "How was it?": record_feedback with loved, fine, not_for_me or didnt_make_it, their words as the note, and see_again if they said whether they'd see anyone again. overlap thanks them itself.
@@ -75,6 +83,8 @@ export function buildUserMessage(turn: {
   intros?: OpenIntro[];
   /** What they asked to hear about whenever it comes up (design 0005, section 7). */
   asks?: StandingAsk[];
+  /** Their answer about the last plan they went to (decision 0035). */
+  last?: LastPlan;
   recent: RecentMessage[];
   /** This turn's texts, oldest first. */
   texts: string[];
@@ -102,6 +112,13 @@ export function buildUserMessage(turn: {
   const asks = turn.asks?.length
     ? turn.asks.map((a) => `- ${plain(a.words)} (ask_id ${a.id})`).join("\n")
     : "none";
+  const l = turn.last;
+  // Their note on one line and cut short, so it can't pass for another section of this message.
+  const line = l?.note?.replace(/\s+/g, " ").trim().slice(0, 200);
+  const note = line ? `, "${plain(line)}"` : "";
+  const last = l
+    ? `${plain(l.title)}, ${copy.when(l.startsAt, l.timezone)}: ${l.feedback.replace(/_/g, " ")}${note}`
+    : "none";
   const recent = turn.recent.length
     ? turn.recent
         .map(
@@ -122,6 +139,9 @@ ${open}
 
 Their standing asks:
 ${asks}
+
+How their last plan went:
+${last}
 
 Recent texts, oldest first:
 ${recent}
