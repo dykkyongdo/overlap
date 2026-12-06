@@ -209,6 +209,34 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(await db.lastPlan(crypto.randomUUID())).toBeUndefined();
   });
 
+  test("a forwarded link: an accepted pass's plan, its facts only, over after it", async () => {
+    const { personId, planIds } = await seed();
+    const accepted = await pass(personId, planIds[0], "accepted");
+    const sent = await pass(personId, planIds[1], "sent");
+    const tokens = await sql<{ id: string; share_token: string }[]>`
+      select id, share_token from passes where id in (${accepted}, ${sent})`;
+    const token = (id: string) => tokens.find((t) => t.id === id)?.share_token ?? "";
+    expect(token(accepted)).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(token(accepted)).not.toBe(token(sent));
+
+    // Exactly these keys: no reason, no name, no count.
+    expect(await db.sharedPlan(token(accepted))).toEqual({
+      title: "Plan 1",
+      startsAt: expect.any(Date),
+      timezone: "America/Vancouver",
+      venue: "Agent Test Park",
+      url: null,
+    });
+    expect(await db.sharedPlan(token(sent))).toBeUndefined(); // not a yes
+    expect(await db.sharedPlan("AAAAAAAAAAAAAAAAAAAAAA")).toBeUndefined();
+
+    await sql`update plans set starts_at = now() - interval '4 hours' where id = ${planIds[0] ?? ""}`;
+    expect(await db.sharedPlan(token(accepted))).toBe("over");
+    await sql`update plans set starts_at = now() + interval '1 day', status = 'cancelled'
+              where id = ${planIds[0] ?? ""}`;
+    expect(await db.sharedPlan(token(accepted))).toBe("over");
+  });
+
   test("member context, and the short summary for matching", async () => {
     const { personId } = await seed();
     await db.setAbout(personId, "new to Vancouver, likes evening runs");

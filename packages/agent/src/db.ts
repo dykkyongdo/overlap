@@ -77,6 +77,19 @@ export interface LastPlan {
   note: string | null;
 }
 
+/**
+ * A plan as the forwarded link shows it (decision 0035, item 4): its facts only. No reason, no
+ * name and no count, so nothing in it says anything about the member who sent it.
+ */
+export interface SharedPlan {
+  title: string;
+  startsAt: Date;
+  timezone: string;
+  venue: string;
+  /** The listing, for a plan from a source; null for one a person typed in. */
+  url: string | null;
+}
+
 /** A plan as the model sees it: structured fields only, never raw host text (research 11, 4). */
 export interface PlanResult {
   id: string;
@@ -720,6 +733,23 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
           and pa.feedback <> 'didnt_make_it'
         order by pl.starts_at desc, pa.id limit 1`;
       return row;
+    },
+
+    /**
+     * The plan behind a forwarded link: undefined unless the pass is accepted, "over" once the
+     * plan is done, cancelled, switched off or past (the same 3 hours as finishPassedPlans).
+     */
+    async sharedPlan(token: string): Promise<SharedPlan | "over" | undefined> {
+      const [row] = await sql<(SharedPlan & { over: boolean })[]>`
+        select pl.title, pl.starts_at as "startsAt", pl.timezone, pl.venue,
+               pl.source_url as url,
+               (pl.status <> 'live' or pl.off_at is not null
+                or coalesce(pl.ends_at, pl.starts_at + interval '3 hours') < now()) as over
+        from passes pa join plans pl on pl.id = pa.plan_id
+        where pa.share_token = ${token} and pa.status = 'accepted'`;
+      if (!row) return undefined;
+      const { over, ...plan } = row;
+      return over ? "over" : plan;
     },
 
     /** Their active standing asks (design 0005, section 7), oldest first. */
