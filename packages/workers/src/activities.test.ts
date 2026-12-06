@@ -68,6 +68,24 @@ describe.skipIf(!url)("activities against Postgres", () => {
     );
 
     await act.setPassStatus(id, "accepted");
+    // The yes offers the forwarded link once the web's address is set (decision 0035, item 4).
+    const yes = async () => {
+      const [m] = await sql<{ body: string }[]>`
+        delete from messages where pass_id = ${id} and kind = 'youre_in' returning body`;
+      return m?.body;
+    };
+    await act.sendPassText(id, "youre_in");
+    expect(await yes()).toMatch(/at the pool steps\.$/);
+    await createActivities(sql, undefined, undefined, "https://web.example/").sendPassText(
+      id,
+      "youre_in",
+    );
+    const [pass2] = await sql<{ shareToken: string }[]>`
+      select share_token from passes where id = ${id}`;
+    expect(await yes()).toMatch(
+      `at the pool steps. Going with a friend? Send them this: https://web.example/p/${pass2?.shareToken}`,
+    );
+
     await act.recordFeedback(id, "loved", "a bit fast though", true);
     const [row] =
       await sql`select status, sent_at, answered_at, feedback, feedback_note, see_again from passes where id = ${id}`;

@@ -18,6 +18,16 @@ variable "send_mode" {
   }
 }
 
+variable "web_url" {
+  description = "The web Worker's address (https://overlap-web.<subdomain>.workers.dev), for the link a member forwards after a yes. Empty: the text goes without it."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.web_url == "" || can(regex("^https://[^/]+$", var.web_url))
+    error_message = "web_url is https://<host>, with no path or trailing slash."
+  }
+}
+
 variable "worker_count" {
   description = "Worker tasks. 0 until the first image is in ECR (runbook), then 1 (decision 0009)."
   type        = number

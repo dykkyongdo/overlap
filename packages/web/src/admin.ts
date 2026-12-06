@@ -35,3 +35,17 @@ export async function signUpCall(body: unknown): Promise<Response> {
     body,
   });
 }
+
+/** A forwarded link's token, as the agent makes it (22 characters of base64url). */
+const SHARE_TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * The forwarded link's call (decision 0035, item 4), which a visitor who isn't logged in can
+ * cause. Null for anything that isn't a token's shape, so nothing like "../inbox" ever reaches
+ * the agent with the token this carries; the one route it reaches returns a plan's facts only.
+ */
+export async function sharedPlanCall(token: string): Promise<Response | null> {
+  if (!SHARE_TOKEN.test(token)) return null;
+  const { env } = await getCloudflareContext({ async: true });
+  return callAgent(env.AGENT, `/admin/share/${token}`, { token: env.ADMIN_TOKEN?.trim() });
+}

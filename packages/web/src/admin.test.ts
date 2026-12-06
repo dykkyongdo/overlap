@@ -30,7 +30,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const { adminCall } = await import("./admin.ts");
+const { adminCall, sharedPlanCall } = await import("./admin.ts");
 const {
   addPlan,
   addSource,
@@ -246,4 +246,27 @@ test("a plan form the agent would misread is stopped here, and its refusals are 
 
   agent.fetch.mockResolvedValueOnce(new Response("venue is needed", { status: 400 }));
   expect(await addPlan("", fields(PLAN_FORM))).toBe("venue is needed");
+});
+
+test("a forwarded link reaches the share route only, and only with a token's shape", async () => {
+  for (const bad of [
+    "../inbox",
+    "..%2Finbox",
+    "short",
+    `${"A".repeat(22)}/x`,
+    `${"A".repeat(23)}`,
+  ]) {
+    expect(await sharedPlanCall(bad)).toBeNull();
+  }
+  expect(agent.fetch).not.toHaveBeenCalled();
+
+  // No login needed: a friend who was sent the link has none.
+  const token = "Ab-_0123456789xyzXYZab";
+  await sharedPlanCall(token);
+  const sent = agent.fetch.mock.calls[0]?.[0];
+  expect([sent?.method, new URL(sent?.url ?? "").pathname]).toEqual([
+    "GET",
+    `/admin/share/${token}`,
+  ]);
+  expect(sent?.headers.get("authorization")).toBe("Bearer secret");
 });
