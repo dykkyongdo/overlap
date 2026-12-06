@@ -177,6 +177,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(await db.dropStandingAsk(personId, a)).toBe(true);
     expect(await db.dropStandingAsk(personId, a)).toBe(false); // already dropped
     expect(await db.standingAsks(personId)).toEqual([{ id: b, words: "pottery" }]);
+    // Keep, drop, keep in one turn: the same id, active again.
+    await db.keepStandingAsk({ id: a, personId, words: "climbing" });
+    expect((await db.standingAsks(personId)).map((x) => x.id)).toEqual([a, b]);
   });
 
   test("member context, and the short summary for matching", async () => {

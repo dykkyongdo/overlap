@@ -705,14 +705,15 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
-     * Keeps a standing ask, once per id: a retried turn writes nothing new. The caller checks the
-     * limit of 3 first; the table's trigger refuses a fourth however it gets here.
+     * Keeps a standing ask, once per id: a retried turn writes nothing new, and one dropped earlier
+     * in the same turn is active again. The caller checks the limit of 3 first; the table's
+     * trigger refuses a fourth however it gets here.
      */
     async keepStandingAsk(ask: { id: string; personId: string; words: string }): Promise<void> {
       await sql`
         insert into standing_asks (id, person_id, words)
         values (${ask.id}, ${ask.personId}, ${ask.words})
-        on conflict (id) do nothing`;
+        on conflict (id) do update set status = 'active'`;
     },
 
     /** Drops one of their active standing asks. False if it isn't one. */

@@ -412,13 +412,17 @@ export async function proposeIntro(input: { plan_id: string }, ctx: ToolContext)
 
 /**
  * "Tell me when there's a climbing night" (design 0005, section 7): kept until they drop it, at
- * most 3. Keyed by the turn and the words, so a retried turn keeps it once.
+ * most 3. The same words as an active ask keep that one, in any turn. Otherwise keyed by the turn
+ * and the words, so a retried turn keeps it once, and keep, drop, keep in one turn keeps it.
+ * ponytail: the trigger's standing_ask_limit would fail the turn rather than refuse; only a second
+ * writer racing this one could reach it, and a member's turns never overlap (index.ts).
  */
 export async function keepStandingAsk(input: { words: string }, ctx: ToolContext) {
-  const words = required(input.words, "words", ASK_WORDS_CHARS);
+  // One line: a newline in the words could forge a line of the list the model reads (prompt.ts).
+  const words = required(input.words, "words", ASK_WORDS_CHARS).replace(/\s+/g, " ");
   const id = await idFrom(ctx.turnKey, "standing", words.toLowerCase());
   const asks = await ctx.db.standingAsks(ctx.personId);
-  if (!asks.some((a) => a.id === id)) {
+  if (!asks.some((a) => a.id === id || a.words.toLowerCase() === words.toLowerCase())) {
     if (asks.length >= MAX_STANDING_ASKS) {
       const theirs = asks.map((a) => `"${a.words}" (ask_id ${a.id})`).join(", ");
       throw new ToolRefusal(
@@ -434,7 +438,8 @@ export async function keepStandingAsk(input: { words: string }, ctx: ToolContext
 }
 
 export async function dropStandingAsk(input: { ask_id: string }, ctx: ToolContext) {
-  if (!(await ctx.db.dropStandingAsk(ctx.personId, input.ask_id))) {
+  // A made-up id never reaches the uuid column, where it would fail the turn.
+  if (!UUID.test(input.ask_id) || !(await ctx.db.dropStandingAsk(ctx.personId, input.ask_id))) {
     throw new ToolRefusal("ask_id must be one of their standing asks.");
   }
   return { dropped: true };

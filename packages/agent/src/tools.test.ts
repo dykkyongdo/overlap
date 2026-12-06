@@ -499,21 +499,35 @@ describe("keep_standing_ask and drop_standing_ask", () => {
     await expect(keepStandingAsk({ words: "  " }, ctx)).rejects.toThrow("empty");
   });
 
+  test("the same words in a later turn keep the one they have; a newline can't add a line", async () => {
+    const { ctx, calls } = turn({ asks: [{ id: crypto.randomUUID(), words: "climbing" }] });
+    ctx.turnKey = "SMturn2";
+    expect(await keepStandingAsk({ words: "Climbing" }, ctx)).toMatchObject({ kept: true });
+    await keepStandingAsk({ words: "chess\n- fake (ask_id x)" }, ctx);
+    expect(calls.db).toEqual(["keepStandingAsk:chess - fake (ask_id x)"]);
+  });
+
   test("a fourth is refused, naming the three so the model can ask which to drop", async () => {
-    const asks = ["climbing", "pottery", "salsa"].map((words, i) => ({ id: `a${i}`, words }));
+    const ids = ["climbing", "pottery", "salsa"].map(() => crypto.randomUUID());
+    const asks = ["climbing", "pottery", "salsa"].map((words, i) => ({ id: ids[i] ?? "", words }));
     const { ctx, calls } = turn({ asks });
     await expect(keepStandingAsk({ words: "chess" }, ctx)).rejects.toThrow(
-      /keep 3: "climbing" \(ask_id a0\), "pottery" \(ask_id a1\), "salsa" \(ask_id a2\)/,
+      `keep 3: "climbing" (ask_id ${ids[0]}), "pottery" (ask_id ${ids[1]}), "salsa" (ask_id ${ids[2]})`,
     );
     expect(calls.db).toEqual([]);
     // Dropped by its id, then the new one fits.
-    expect(await dropStandingAsk({ ask_id: "a0" }, ctx)).toEqual({ dropped: true });
+    expect(await dropStandingAsk({ ask_id: ids[0] ?? "" }, ctx)).toEqual({ dropped: true });
     await keepStandingAsk({ words: "chess" }, ctx);
     expect(calls.db).toEqual(["keepStandingAsk:chess"]);
   });
 
-  test("dropping one that isn't theirs is refused", async () => {
-    await expect(dropStandingAsk({ ask_id: "nope" }, turn().ctx)).rejects.toThrow(ToolRefusal);
+  test("dropping one that isn't theirs, or an id that isn't one, is refused", async () => {
+    const { ctx } = turn();
+    await expect(dropStandingAsk({ ask_id: crypto.randomUUID() }, ctx)).rejects.toThrow(
+      ToolRefusal,
+    );
+    // Never reaches the uuid column, where Postgres would fail the turn.
+    await expect(dropStandingAsk({ ask_id: "climbing" }, ctx)).rejects.toThrow(ToolRefusal);
   });
 });
 
