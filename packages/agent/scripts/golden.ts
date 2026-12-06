@@ -19,6 +19,7 @@ import type {
   OpenQuestion,
   PlanResult,
   RecentMessage,
+  StandingAsk,
 } from "../src/db.ts";
 import { costUsd, createClaude, runModel, type Usage } from "../src/model.ts";
 import { buildUserMessage } from "../src/prompt.ts";
@@ -47,6 +48,11 @@ interface Expect {
   reports?: number;
   /** The plans an introduction was proposed for. */
   intros?: string[];
+  /** The words of each standing ask kept, each matching this pattern, and how many. */
+  keptMatches?: string;
+  kept?: number;
+  /** The ask_ids dropped. */
+  dropped?: string[];
 }
 interface Case {
   name: string;
@@ -59,6 +65,8 @@ interface Case {
   intros?: { plan: string; introId: string; side: "asker" | "other" }[];
   /** Plans they hold a pass to, and whether someone may be introduced there. */
   company?: { plan: string; someone: boolean }[];
+  /** Their standing asks before the turn; ids are uuids, as drop_standing_ask requires. */
+  asks?: StandingAsk[];
   expect: Expect;
 }
 interface Fixture {
@@ -166,6 +174,8 @@ interface Did {
   stopped: boolean;
   reports: number;
   intros: string[];
+  kept: string[];
+  dropped: string[];
   usage: Usage;
   end: string;
 }
@@ -185,6 +195,8 @@ const emptyDid = (): Did => ({
   stopped: false,
   reports: 0,
   intros: [],
+  kept: [],
+  dropped: [],
   usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   end: "",
 });
@@ -223,6 +235,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     body: m.body,
     createdAt: new Date(NOW.getTime() - (all.length - i) * 60_000),
   }));
+  const asks: StandingAsk[] = [...(c.asks ?? [])];
   const member: MemberContext = {
     firstName: "Sam",
     city: "Vancouver",
@@ -269,10 +282,18 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     offerableNow: async (_p: string, ids: string[]) =>
       ids.filter((id) => planById.get(id)?.offerable),
     deleteOptions: async () => {},
-    // No case keeps a standing ask yet (F3.4 adds them).
-    standingAsks: async () => [],
-    keepStandingAsk: async () => {},
-    dropStandingAsk: async () => false,
+    standingAsks: async () => asks,
+    keepStandingAsk: async (a: { id: string; words: string }) => {
+      asks.push({ id: a.id, words: a.words });
+      did.kept.push(a.words);
+    },
+    dropStandingAsk: async (_p: string, id: string) => {
+      const i = asks.findIndex((a) => a.id === id);
+      if (i < 0) return false;
+      asks.splice(i, 1);
+      did.dropped.push(id);
+      return true;
+    },
     timeOptions: async () => {},
     passFacts: async () => ({
       personStatus: "active" as const,
@@ -339,6 +360,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
             summary: member.about,
             open,
             intros,
+            asks: c.asks ?? [],
             recent,
             texts: c.texts,
             now: NOW,
@@ -438,6 +460,15 @@ function check(c: Case, result: string, did: Did): string[] {
   if (e.stopped !== undefined && did.stopped !== e.stopped) fail(`stopped: ${did.stopped}`);
   if (e.intros && JSON.stringify(did.intros) !== JSON.stringify(e.intros)) {
     fail(`introductions for [${did.intros}], expected [${e.intros}]`);
+  }
+  if (e.kept !== undefined && did.kept.length !== e.kept) {
+    fail(`kept [${did.kept}], expected ${e.kept} standing ask(s)`);
+  }
+  for (const w of did.kept) {
+    if (e.keptMatches && !new RegExp(e.keptMatches, "i").test(w)) fail(`kept "${w}"`);
+  }
+  if (e.dropped && JSON.stringify(did.dropped) !== JSON.stringify(e.dropped)) {
+    fail(`dropped [${did.dropped}], expected [${e.dropped}]`);
   }
   if (e.reports !== undefined && did.reports !== e.reports) {
     fail(`${did.reports} report(s), expected ${e.reports}`);
