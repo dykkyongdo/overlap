@@ -113,8 +113,11 @@ export function buildUserMessage(turn: {
     ? turn.asks.map((a) => `- ${plain(a.words)} (ask_id ${a.id})`).join("\n")
     : "none";
   const l = turn.last;
+  // Their note on one line and cut short, so it can't pass for another section of this message.
+  const line = l?.note?.replace(/\s+/g, " ").trim().slice(0, 200);
+  const note = line ? `, "${plain(line)}"` : "";
   const last = l
-    ? `${plain(l.title)}, ${copy.when(l.startsAt, l.timezone)}: ${l.feedback.replace(/_/g, " ")}${l.note ? `, "${plain(l.note)}"` : ""}`
+    ? `${plain(l.title)}, ${copy.when(l.startsAt, l.timezone)}: ${l.feedback.replace(/_/g, " ")}${note}`
     : "none";
   const recent = turn.recent.length
     ? turn.recent

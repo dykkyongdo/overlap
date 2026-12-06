@@ -707,13 +707,17 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return row;
     },
 
-    /** Their answer about their latest plan that has one (design 0005, section 8). */
+    /**
+     * Their answer about their latest plan that has one (design 0005, section 8). "Didn't make it"
+     * says nothing about how a plan went, so it doesn't hide an older answer that does.
+     */
     async lastPlan(personId: string): Promise<LastPlan | undefined> {
       const [row] = await sql<LastPlan[]>`
         select pl.title, pl.starts_at as "startsAt", pl.timezone, pa.feedback,
                pa.feedback_note as note
         from passes pa join plans pl on pl.id = pa.plan_id
         where pa.person_id = ${personId} and pa.feedback is not null
+          and pa.feedback <> 'didnt_make_it'
         order by pl.starts_at desc, pa.id limit 1`;
       return row;
     },

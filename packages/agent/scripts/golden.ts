@@ -112,18 +112,16 @@ function localAt(local: string): Date {
     TZ,
   );
 }
-const plans: PlanResult[] = fixture.plans.map((p) => {
-  return {
-    id: p.id,
-    title: p.title,
-    tags: p.tags,
-    description: p.description,
-    venue: p.venue,
-    timezone: TZ,
-    offerable: p.offerable ?? true,
-    startsAt: localAt(p.local),
-  };
-});
+const plans: PlanResult[] = fixture.plans.map((p) => ({
+  id: p.id,
+  title: p.title,
+  tags: p.tags,
+  description: p.description,
+  venue: p.venue,
+  timezone: TZ,
+  offerable: p.offerable ?? true,
+  startsAt: localAt(p.local),
+}));
 const cases = fixture.cases.filter((c) => !values.only || c.name.includes(values.only));
 if (cases.length === 0) {
   // A typo in --only must not pass as "0/0 passed".
@@ -481,9 +479,13 @@ function check(c: Case, result: string, did: Did): string[] {
   if (e.intros && JSON.stringify(did.intros) !== JSON.stringify(e.intros)) {
     fail(`introductions for [${did.intros}], expected [${e.intros}]`);
   }
-  for (const p of did.passes) {
-    if (e.reasonMatches && !new RegExp(e.reasonMatches, "i").test(p.reason)) {
-      fail(`a page reason doesn't match /${e.reasonMatches}/: ${p.reason}`);
+  if (e.reasonMatches) {
+    // No pass at all must fail too, not pass for want of a reason to check.
+    if (did.passes.length === 0) fail("no pass, so no reason to check");
+    for (const p of did.passes) {
+      if (!new RegExp(e.reasonMatches, "i").test(p.reason)) {
+        fail(`a page reason doesn't match /${e.reasonMatches}/: ${p.reason}`);
+      }
     }
   }
   if (e.kept !== undefined && did.kept.length !== e.kept) {

@@ -182,20 +182,24 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect((await db.standingAsks(personId)).map((x) => x.id)).toEqual([a, b]);
   });
 
-  test("last plan: their latest plan with an answer, not a later one without", async () => {
+  test("last plan: their latest answered plan, not a later one unanswered or missed", async () => {
     const { personId, planIds } = await seed();
     expect(await db.lastPlan(personId)).toBeUndefined();
-    const [older, newer, unanswered] = [
+    const [older, newer, , missed] = [
       await pass(personId, planIds[0], "accepted"),
       await pass(personId, planIds[1], "accepted"),
       await pass(personId, planIds[2], "accepted"),
+      await pass(personId, planIds[3], "accepted"),
     ];
     await sql`update plans set starts_at = now() - interval '9 days' where id = ${planIds[0] ?? ""}`;
     await sql`update plans set starts_at = now() - interval '2 days' where id = ${planIds[1] ?? ""}`;
     await sql`update passes set feedback = 'loved' where id = ${older}`;
     await sql`update passes set feedback = 'not_for_me', feedback_note = 'too loud'
               where id = ${newer}`;
-    expect(unanswered).not.toBe(""); // plan 3 is later, with no answer: left out
+    // Later ones left out: plan 3 with no answer yet, plan 4 they didn't make it to.
+    await sql`update plans set starts_at = now() + interval '1 day' where id = ${planIds[2] ?? ""}`;
+    await sql`update plans set starts_at = now() - interval '1 day' where id = ${planIds[3] ?? ""}`;
+    await sql`update passes set feedback = 'didnt_make_it' where id = ${missed}`;
     expect(await db.lastPlan(personId)).toMatchObject({
       title: "Plan 2",
       timezone: "America/Vancouver",

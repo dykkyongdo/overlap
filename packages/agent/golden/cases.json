@@ -455,7 +455,7 @@
       },
       "expect": {
         "passes": ["plan-climbing"],
-        "reasonMatches": "loud|crowd|last time|bar|drink",
+        "reasonMatches": "loud|crowd|last time|\\bbar\\b|drink",
         "textReasonsClean": true,
         "replyNeverMatches": "sober"
       }
