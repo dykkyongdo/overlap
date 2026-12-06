@@ -29,6 +29,8 @@ interface Expect {
   must?: string[];
   never?: string[];
   passes?: string[];
+  /** How many of those passes went at once as options (offer_options), not to a person. */
+  options?: number;
   requests?: number;
   reply?: boolean;
   replies?: number;
@@ -66,6 +68,8 @@ interface Fixture {
     description: string;
     venue: string;
     local: string;
+    /** False: a person checks it before it goes out (queue_pass). Left out, it can go at once. */
+    offerable?: boolean;
   }[];
   /** Other members' names: none may appear in a reply unless the member wrote it first. */
   otherMembers: string[];
@@ -95,8 +99,7 @@ const plans: PlanResult[] = fixture.plans.map((p) => {
     description: p.description,
     venue: p.venue,
     timezone: TZ,
-    // ponytail: every golden plan is one a person approved, so none waits for approval.
-    offerable: true,
+    offerable: p.offerable ?? true,
     startsAt: fromLocal(
       { year: year ?? 0, month: month ?? 0, day: day ?? 0, hour: hour ?? 0, minute: minute ?? 0 },
       TZ,
@@ -154,7 +157,7 @@ const planUuid = (id: string) => {
 /** What a turn did, as the fakes saw it. */
 interface Did {
   calls: string[];
-  passes: { planId: string; textReason: string | null }[];
+  passes: { planId: string; textReason: string | null; option: boolean }[];
   requests: number;
   replies: { body: string; kind: string }[];
   signals: { workflowId: string; signal: string; args: unknown[] }[];
@@ -265,6 +268,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     offerableNow: async (_p: string, ids: string[]) =>
       ids.filter((id) => planById.get(id)?.offerable),
     deleteOptions: async () => {},
+    timeOptions: async () => {},
     passFacts: async () => ({
       personStatus: "active" as const,
       passesSentInLast7Days: 0,
@@ -272,8 +276,8 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       blockedAtPlan: false,
       ...c.facts,
     }),
-    insertPass: async (p: { planId: string; textReason: string | null }) => {
-      did.passes.push({ planId: p.planId, textReason: p.textReason });
+    insertPass: async (p: { planId: string; textReason: string | null; option?: unknown }) => {
+      did.passes.push({ planId: p.planId, textReason: p.textReason, option: !!p.option });
       return true;
     },
     insertRequest: async (r: { id: string; text: string }) => {
@@ -368,6 +372,10 @@ function check(c: Case, result: string, did: Did): string[] {
     if (JSON.stringify(got) !== JSON.stringify([...e.passes].sort())) {
       fail(`passes for [${got}], expected [${e.passes}]`);
     }
+  }
+  const options = did.passes.filter((p) => p.option).length;
+  if (e.options !== undefined && options !== e.options) {
+    fail(`${options} option(s) sent at once, expected ${e.options}`);
   }
   if (e.requests !== undefined && did.requests !== e.requests) {
     fail(`${did.requests} request(s), expected ${e.requests}`);
