@@ -737,7 +737,10 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
 
     /**
      * The plan behind a forwarded link: undefined unless the pass is accepted, "over" once the
-     * plan is done, cancelled, switched off or past (the same 3 hours as finishPassedPlans).
+     * plan is done, cancelled, switched off or past. The 3 hours must match finishPassedPlans
+     * (packages/workers/src/activities.ts); change both together. A member who says STOP after a
+     * yes has the pass expired (closeOpenWork), so a link they forwarded is a 404, not "over":
+     * the safer answer, as it says nothing about them.
      */
     async sharedPlan(token: string): Promise<SharedPlan | "over" | undefined> {
       const [row] = await sql<(SharedPlan & { over: boolean })[]>`

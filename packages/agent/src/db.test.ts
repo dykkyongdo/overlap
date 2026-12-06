@@ -230,11 +230,45 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(await db.sharedPlan(token(sent))).toBeUndefined(); // not a yes
     expect(await db.sharedPlan("AAAAAAAAAAAAAAAAAAAAAA")).toBeUndefined();
 
-    await sql`update plans set starts_at = now() - interval '4 hours' where id = ${planIds[0] ?? ""}`;
-    expect(await db.sharedPlan(token(accepted))).toBe("over");
-    await sql`update plans set starts_at = now() + interval '1 day', status = 'cancelled'
-              where id = ${planIds[0] ?? ""}`;
-    expect(await db.sharedPlan(token(accepted))).toBe("over");
+    // Each way a plan ends, one at a time from a live plan tomorrow.
+    const plan = planIds[0] ?? "";
+    const live = () =>
+      sql`update plans set starts_at = now() + interval '1 day', ends_at = null,
+                           status = 'live', off_at = null where id = ${plan}`;
+    const over = async (change: () => Promise<unknown>) => {
+      await live();
+      expect(await db.sharedPlan(token(accepted))).not.toBe("over");
+      await change();
+      return db.sharedPlan(token(accepted));
+    };
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '2 hours' where id = ${plan}`,
+      ),
+    ).not.toBe("over"); // still on: 3 hours after the start
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '4 hours' where id = ${plan}`,
+      ),
+    ).toBe("over");
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '5 hours',
+                                   ends_at = now() + interval '1 hour' where id = ${plan}`,
+      ),
+    ).not.toBe("over"); // a set end wins over the 3 hours
+    expect(
+      await over(
+        () => sql`update plans set starts_at = now() - interval '2 hours',
+                                   ends_at = now() - interval '1 minute' where id = ${plan}`,
+      ),
+    ).toBe("over");
+    for (const status of ["done", "cancelled"]) {
+      expect(await over(() => sql`update plans set status = ${status} where id = ${plan}`)).toBe(
+        "over",
+      );
+    }
+    expect(await over(() => sql`update plans set off_at = now() where id = ${plan}`)).toBe("over");
   });
 
   test("member context, and the short summary for matching", async () => {
