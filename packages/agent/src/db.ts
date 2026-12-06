@@ -953,14 +953,16 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from passes p join people pe on pe.id = p.person_id join plans pl on pl.id = p.plan_id
         where p.status = 'suggested'
         order by p.created_at desc`;
-      // A plan a person approved was read before it went; this is the rest (0036).
+      // A plan a person approved was read before it went; this is the rest (0036): options, and
+      // asked passes (a standing ask's match goes at once with no option number). ponytail: also
+      // lists an asked pass a person approved on its own; a pass doesn't record who approved it.
       const offered = await sql<Inbox["offered"]>`
         select pl.id, pl.title, pl.venue, pl.starts_at as "startsAt", pl.timezone,
                pl.source_url as "sourceUrl", pl.off_at as "offAt", s.id as "sourceId",
                s.name as "sourceName", s.status as "sourceStatus", count(*)::int as offers,
                (count(*) filter (where p.status = 'accepted'))::int as yes
         from passes p join plans pl on pl.id = p.plan_id join sources s on s.id = pl.source_id
-        where p.option_no is not null and p.sent_at > now() - interval '1 day'
+        where (p.option_no is not null or p.asked) and p.sent_at > now() - interval '1 day'
           and pl.approved_at is null
         group by pl.id, s.id
         order by max(p.sent_at) desc`;

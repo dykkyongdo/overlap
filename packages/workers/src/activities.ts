@@ -15,6 +15,7 @@ import {
   hasSensitiveWord,
   type IntroSide,
   type IntroStatus,
+  nextTextingTime,
   type ParsedFeed,
   type PassStatus,
   type PersonStatus,
@@ -48,6 +49,13 @@ export interface ImportResult {
   plans: number;
   skipped: number;
   error: string | null;
+}
+
+/** A standing ask and the plan found for it; the pass id is made from the two. */
+export interface StandingAskMatch {
+  askId: string;
+  planId: string;
+  passId: string;
 }
 
 const FEED_MAX_BYTES = 2_000_000;
@@ -407,6 +415,76 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
         copy.requestExpired("that"),
         `request:${requestId}:expired`,
       );
+    },
+
+    /**
+     * Standing asks that may text now (one text a week each, decision 0035), each with the
+     * soonest plan plans_for finds for its words in the next 14 days (so blocks, the member's
+     * cost limit and plans they've had are left out) that starts after the next texting time,
+     * so the pass can still go out. The pass id is made from the ask and the plan, so a retry
+     * writes the same pass. ponytail: any findable plan, not only ones this import added; and
+     * only an ask's 5 soonest plans are tried, enough to get past those starting before 9 am.
+     */
+    async matchStandingAsks(): Promise<StandingAskMatch[]> {
+      const rows = await sql<(StandingAskMatch & { startsAt: Date; timezone: string })[]>`
+        select a.id as ask_id, pl.id as plan_id, md5(a.id::text || pl.id::text)::uuid as pass_id,
+               pl.starts_at, pl.timezone
+        from standing_asks a
+        join people pe on pe.id = a.person_id and pe.status = 'active'
+        cross join lateral (
+          select p.id, p.starts_at, p.timezone
+          from plans_for(a.person_id, a.words, now(), now() + interval '14 days') p
+          order by p.starts_at, p.id limit 5) pl
+        where standing_ask_due(a, now())
+        order by a.created_at, a.id, pl.starts_at, pl.id`;
+      const now = new Date();
+      const matches: StandingAskMatch[] = [];
+      for (const { askId, planId, passId, startsAt, timezone } of rows) {
+        if (startsAt > nextTextingTime(now, timezone) && !matches.some((m) => m.askId === askId))
+          matches.push({ askId, planId, passId });
+      }
+      return matches;
+    },
+
+    /**
+     * The pass for a standing ask's match, and the ask marked sent, together: the week starts
+     * now, whether the plan goes out at once or waits for a person (so an ask waiting for one
+     * never queues a second). A plan offerable at once (its plan or source approved, 0036) is
+     * `approved` already, with no option number, so it never takes over a list of options the
+     * member is answering; any other waits for a person as `suggested`. Returns whether it is offerable, or null
+     * if there is no pass: the ask was dropped or isn't due, or the plan is taken meanwhile. Safe
+     * to retry: the second run finds the pass it wrote.
+     */
+    async queueStandingAskPass(
+      askId: string,
+      planId: string,
+      passId: string,
+    ): Promise<boolean | null> {
+      const [ask] = await sql<{ words: string }[]>`
+        select words from standing_asks where id = ${askId}`;
+      if (!ask) return null;
+      // Their words go on the pass page; the text says nothing sensitive (decision 0030).
+      const reason = copy.reasonFromAsk(ask.words);
+      const textReason = hasSensitiveWord(reason) ? copy.reasonKeptLooking() : null;
+      await sql`
+        with a as (
+          select a.id, a.person_id from standing_asks a
+          where a.id = ${askId} and standing_ask_due(a, now())
+        ), ins as (
+          insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id,
+                              asked, status)
+          select ${passId}, a.person_id, pl.id, ${reason}, ${textReason}, 'maybe',
+                 ${passWorkflowId(passId)}, true,
+                 case when offerable_at_once(pl) then 'approved' else 'suggested' end
+          from a join plans pl on pl.id = ${planId}
+          on conflict do nothing
+          returning id
+        )
+        update standing_asks set last_sent_at = now()
+        where id in (select id from a) and exists (select 1 from ins)`;
+      const [row] = await sql<{ offerable: boolean }[]>`
+        select status <> 'suggested' as offerable from passes where id = ${passId}`;
+      return row ? row.offerable : null;
     },
 
     /** The sources the daily import reads: every one that isn't switched off. */

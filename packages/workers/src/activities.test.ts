@@ -1,7 +1,7 @@
 // The activities' SQL against a real Postgres, migrated by `pnpm db:up`. Runs when
 // DATABASE_URL is set (CI sets it); skipped otherwise.
 
-import { copy, fromLocal, standingAskDue } from "@overlap/shared";
+import { copy, fromLocal, nextTextingTime, standingAskDue } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createActivities } from "./activities.ts";
@@ -490,5 +490,104 @@ describe.skipIf(!url)("activities against Postgres", () => {
     });
     expect(standingAskDue(sent, later)).toBe(true);
     expect(dst?.due).toBe(true);
+  });
+
+  test("a standing ask's match: soonest plan, a pass once, then nothing for a week; a blocked plan is skipped", async () => {
+    const { personId } = await seed();
+    const plan = async (
+      title: string,
+      tags: string,
+      days: number,
+      approved: boolean,
+      tz = "America/Vancouver",
+    ) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into plans (title, tags, city, timezone, venue, meet_point, starts_at, approved_at)
+        values (${title}, ${tags}::text[], ${CITY}, ${tz}, 'Test Beach', 'the gate',
+                ${new Date(Date.now() + days * 86_400_000)}, ${approved ? new Date() : null})
+        returning id`;
+      return row?.id ?? "";
+    };
+    // Starts in half an hour where it's night now, so before the pass could be texted: skipped.
+    const night = Array.from(
+      { length: 25 },
+      (_, i) => `Etc/GMT${i < 12 ? "-" : "+"}${Math.abs(i - 12)}`,
+    ).find((tz) => nextTextingTime(new Date(), tz).getTime() > Date.now() + 3_600_000);
+    if (!night) throw new Error("no time zone at night");
+    await plan("Dawn bouldering", "{climbing}", 1 / 48, true, night);
+    const later = await plan("Bouldering night", "{climbing}", 5, true);
+    const sooner = await plan("Intro to bouldering", "{climbing}", 2, true);
+    const pottery = await plan("Pottery wheel", "{pottery}", 4, false);
+    const ask = async (words: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into standing_asks (person_id, words) values (${personId}, ${words}) returning id`;
+      return row?.id ?? "";
+    };
+    const [climbing, clay, salsa] = [
+      await ask("climbing"),
+      await ask("pottery"),
+      await ask("salsa"),
+    ];
+    const mine = async () =>
+      (await act.matchStandingAsks()).filter((m) => [climbing, clay, salsa].includes(m.askId));
+
+    // Each ask's soonest plan; salsa finds nothing.
+    const matches = await mine();
+    expect(matches.map((m) => [m.askId, m.planId])).toEqual([
+      [climbing, sooner],
+      [clay, pottery],
+    ]);
+    const [c, p] = matches;
+    if (!c || !p) throw new Error("no match");
+
+    // Approved: goes at once, with no option number. A retry finds the same pass and writes nothing new.
+    expect(await act.queueStandingAskPass(c.askId, c.planId, c.passId)).toBe(true);
+    expect(await act.queueStandingAskPass(c.askId, c.planId, c.passId)).toBe(true);
+    const [pass] = await sql`
+      select status, option_no, asked, reason, text_reason, workflow_id from passes
+      where person_id = ${personId} and plan_id = ${sooner}`;
+    expect(pass).toEqual({
+      status: "approved",
+      optionNo: null,
+      asked: true,
+      reason: "You asked me to tell you about climbing.",
+      textReason: null,
+      workflowId: `pass-${c.passId}`,
+    });
+    // Not approved by anyone: waits for a person.
+    expect(await act.queueStandingAskPass(p.askId, p.planId, p.passId)).toBe(false);
+    const [waiting] = await sql`select status, option_no from passes where id = ${p.passId}`;
+    expect(waiting).toEqual({ status: "suggested", optionNo: null });
+
+    // Both sent this week: nothing more for either, though a later climbing plan is there.
+    expect(await mine()).toEqual([]);
+    expect(await act.queueStandingAskPass(c.askId, later, crypto.randomUUID())).toBeNull();
+
+    // A week on, the next climbing plan; unless someone they're kept apart from is going.
+    await sql`update standing_asks set last_sent_at = now() - interval '8 days' where id = ${climbing}`;
+    expect((await mine()).map((m) => m.planId)).toEqual([later]);
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone)
+      values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+    const otherId = other?.id ?? "";
+    await sql`
+      insert into passes (person_id, plan_id, reason, fit, status)
+      values (${otherId}, ${later}, 'You said climbing.', 'good', 'accepted')`;
+    await sql`
+      insert into blocks (person_a, person_b)
+      values (least(${personId}::uuid, ${otherId}::uuid), greatest(${personId}::uuid, ${otherId}::uuid))`;
+    expect(await mine()).toEqual([]);
+
+    // A sensitive word stays off the text, and a stopped member is never matched.
+    await sql`delete from blocks where ${personId} in (person_a, person_b)`;
+    await sql`update standing_asks set words = 'climbing sober', last_sent_at = null where id = ${climbing}`;
+    const [m] = await mine();
+    expect(m?.planId).toBe(later);
+    expect(await act.queueStandingAskPass(m?.askId ?? "", later, m?.passId ?? "")).toBe(true);
+    const [kept] = await sql`select text_reason from passes where id = ${m?.passId ?? ""}`;
+    expect(kept?.textReason).toBe(copy.reasonKeptLooking());
+    await sql`update standing_asks set last_sent_at = null where id = ${clay}`;
+    await sql`update people set status = 'stopped' where id = ${personId}`;
+    expect(await mine()).toEqual([]);
   });
 });

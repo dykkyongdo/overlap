@@ -1231,7 +1231,9 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
           update passes set status = ${status}, sent_at = now() - ${ago}::interval where id = ${id}`;
       };
       await option(personId, fromSource, "2 hours", "accepted");
-      await option(otherId, fromSource, "1 hour");
+      // A standing ask's match: asked, and sent with no option number.
+      const match = await pass(otherId, fromSource, "sent");
+      await sql`update passes set asked = true, sent_at = now() - interval '1 hour' where id = ${match}`;
       await option(personId, readByPerson, "1 hour"); // a person approved the plan: read already
       await option(personId, old, "25 hours"); // yesterday's read
       await pass(personId, asked, "sent"); // a pass a person approved, not an option

@@ -18,6 +18,7 @@ import {
   condition,
   defineSignal,
   ParentClosePolicy,
+  patched,
   proxyActivities,
   setHandler,
   sleep,
@@ -98,14 +99,18 @@ async function endIfGone(body: () => Promise<string>): Promise<string> {
 const OPTION_OPEN_FOR = 2 * DAY;
 
 /**
- * One pass, from the owner's approval to the member's feedback. Id: pass-<passId>.
- * `sentAtOnce`: an option answering their question (design 0005, section 6), offerable at once
- * and already texted by the agent, so it starts at their answer.
+ * Where a pass starts. false: a person approves it first. "approved": offerable at once, a
+ * standing ask's match (design 0005, section 7), so the workflow texts it within texting hours
+ * with no approval. true: an option answering their question (section 6), already texted by the
+ * agent, so it starts at their answer. The booleans stay as they were, so running passes replay.
  */
-export const PassWorkflow = (passId: string, sentAtOnce = false) =>
-  endIfGone(() => pass(passId, sentAtOnce));
+export type PassStart = boolean | "approved";
 
-async function pass(passId: string, sentAtOnce: boolean): Promise<string> {
+/** One pass, from the owner's approval to the member's feedback. Id: pass-<passId>. */
+export const PassWorkflow = (passId: string, start: PassStart = false) =>
+  endIfGone(() => pass(passId, start));
+
+async function pass(passId: string, start: PassStart): Promise<string> {
   // Signals can arrive at any point; each is kept until the step that needs it, first one wins.
   let approved: boolean | undefined;
   let yes: boolean | undefined;
@@ -127,13 +132,15 @@ async function pass(passId: string, sentAtOnce: boolean): Promise<string> {
   let plan = await act.getPassPlan(passId);
   let answerBy = Math.min(plan.startsAt, Date.now() + OPTION_OPEN_FOR);
 
-  if (!sentAtOnce) {
-    // 1. The owner approves it before the plan starts.
-    if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
-      await act.setPassStatus(passId, "expired");
-      return "not approved";
+  if (start !== true) {
+    // 1. The owner approves it before the plan starts, unless its plan or source is approved.
+    if (start === false) {
+      if (!(await waitUntil(() => approved !== undefined, plan.startsAt)) || !approved) {
+        await act.setPassStatus(passId, "expired");
+        return "not approved";
+      }
+      await act.setPassStatus(passId, "approved");
     }
-    await act.setPassStatus(passId, "approved");
 
     // 2. Offer it within texting hours, if the plan and the rules still allow it by then.
     await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
@@ -300,7 +307,7 @@ async function request(requestId: string): Promise<string> {
 /**
  * The daily import (design 0005, section 5), started by the Schedule worker.ts creates. One
  * activity per source, so a feed that fails doesn't stop the others. Then plans that are over
- * are marked done.
+ * are marked done, and standing asks are matched.
  */
 export async function ImportWorkflow(): Promise<string> {
   const sources = await act.listImportSources();
@@ -316,5 +323,26 @@ export async function ImportWorkflow(): Promise<string> {
     }
   }
   const done = await act.finishPassedPlans();
-  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done`;
+
+  // Then standing asks (design 0005, section 7), so today's plans are found. Each match is a pass
+  // with its own workflow, which outlives this one. patched: an import running when this deploys
+  // replays without it (decision 0009).
+  let asks = 0;
+  if (patched("standing-asks")) {
+    for (const m of await act.matchStandingAsks()) {
+      try {
+        const offerable = await act.queueStandingAskPass(m.askId, m.planId, m.passId);
+        if (offerable === null) continue;
+        await startChild(PassWorkflow, {
+          args: [m.passId, offerable ? "approved" : false],
+          workflowId: passWorkflowId(m.passId),
+          parentClosePolicy: ParentClosePolicy.ABANDON,
+        });
+        asks++;
+      } catch {
+        // One ask that keeps failing waits for tomorrow; the asks after it still go.
+      }
+    }
+  }
+  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${asks} standing asks`;
 }
