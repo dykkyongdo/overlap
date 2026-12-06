@@ -550,8 +550,9 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     /**
      * The newest list of options sent to this member (design 0005, section 6): the passes with
      * an option number that share the latest such sent_at, whatever their status now. Empty if
-     * they have texted since it went out, leaving out this turn's own texts (by Twilio sid): a
-     * digit is a pick only as the next thing they say after the list.
+     * they have texted since it went out, leaving out this turn's own texts (by Twilio sid), or if
+     * one of this turn's texts came before it: a digit is a pick only as the next thing they say
+     * after the list, never one sent while the agent was still writing it.
      */
     async optionList(personId: string, turnSids: string[]): Promise<OptionPass[]> {
       return sql<OptionPass[]>`
@@ -565,8 +566,10 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         where not exists (
           select 1 from messages m
           where m.person_id = ${personId} and m.direction = 'in'
-            and m.created_at > list.sent_at
-            and (m.provider_sid is null or m.provider_sid <> all(${turnSids}::text[])))
+            and case when m.provider_sid = any(${turnSids}::text[])
+                     then m.created_at <= list.sent_at -- this turn's text, sent before the list
+                     else m.created_at > list.sent_at  -- another text, sent since the list
+                end)
         order by option_no`;
     },
 
