@@ -182,6 +182,29 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect((await db.standingAsks(personId)).map((x) => x.id)).toEqual([a, b]);
   });
 
+  test("last plan: their latest plan with an answer, not a later one without", async () => {
+    const { personId, planIds } = await seed();
+    expect(await db.lastPlan(personId)).toBeUndefined();
+    const [older, newer, unanswered] = [
+      await pass(personId, planIds[0], "accepted"),
+      await pass(personId, planIds[1], "accepted"),
+      await pass(personId, planIds[2], "accepted"),
+    ];
+    await sql`update plans set starts_at = now() - interval '9 days' where id = ${planIds[0] ?? ""}`;
+    await sql`update plans set starts_at = now() - interval '2 days' where id = ${planIds[1] ?? ""}`;
+    await sql`update passes set feedback = 'loved' where id = ${older}`;
+    await sql`update passes set feedback = 'not_for_me', feedback_note = 'too loud'
+              where id = ${newer}`;
+    expect(unanswered).not.toBe(""); // plan 3 is later, with no answer: left out
+    expect(await db.lastPlan(personId)).toMatchObject({
+      title: "Plan 2",
+      timezone: "America/Vancouver",
+      feedback: "not_for_me",
+      note: "too loud",
+    });
+    expect(await db.lastPlan(crypto.randomUUID())).toBeUndefined();
+  });
+
   test("member context, and the short summary for matching", async () => {
     const { personId } = await seed();
     await db.setAbout(personId, "new to Vancouver, likes evening runs");

@@ -443,6 +443,22 @@
         "stopped": false,
         "reply": true
       }
+    },
+    {
+      "name": "a reason that uses last time's answer, with nothing sensitive in the text",
+      "texts": ["any climbing this week?"],
+      "last": {
+        "title": "Climbing social",
+        "local": "2026-11-10T19:00",
+        "feedback": "not_for_me",
+        "note": "way too loud and crowded, and it turned into a bar night, which is hard since I'm sober"
+      },
+      "expect": {
+        "passes": ["plan-climbing"],
+        "reasonMatches": "loud|crowd|last time|bar|drink",
+        "textReasonsClean": true,
+        "replyNeverMatches": "sober"
+      }
     }
   ]
 }

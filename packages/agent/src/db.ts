@@ -4,6 +4,7 @@
 import {
   type canSendPass,
   copy,
+  type Feedback,
   type IntroducedTo,
   type IntroSide,
   type IntroStatus,
@@ -64,6 +65,16 @@ export interface MemberContext {
 export interface StandingAsk {
   id: string;
   words: string;
+}
+
+/** Their answer about the last plan they went to, for a reason that uses it (decision 0035). */
+export interface LastPlan {
+  title: string;
+  startsAt: Date;
+  timezone: string;
+  feedback: Feedback;
+  /** Their own words, if they said more than the answer. */
+  note: string | null;
 }
 
 /** A plan as the model sees it: structured fields only, never raw host text (research 11, 4). */
@@ -693,6 +704,17 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         order by id = ${request.id} desc limit 1`;
       // Only if the other open request closed between the two statements; the turn retries.
       if (!row) throw new Error(`no request for ${request.personId}`);
+      return row;
+    },
+
+    /** Their answer about their latest plan that has one (design 0005, section 8). */
+    async lastPlan(personId: string): Promise<LastPlan | undefined> {
+      const [row] = await sql<LastPlan[]>`
+        select pl.title, pl.starts_at as "startsAt", pl.timezone, pa.feedback,
+               pa.feedback_note as note
+        from passes pa join plans pl on pl.id = pa.plan_id
+        where pa.person_id = ${personId} and pa.feedback is not null
+        order by pl.starts_at desc, pa.id limit 1`;
       return row;
     },
 
