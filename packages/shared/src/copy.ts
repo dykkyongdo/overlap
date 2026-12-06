@@ -114,8 +114,14 @@ export const reasonKeptLooking = () => smsSafe("You asked me to keep an eye out 
 /** Where people find each other: an imported plan has no meeting point, so its venue (design 0005). */
 const meetAt = (plan: Plan) => plan.meetPoint.trim() || plan.venue;
 
-export const youreIn = (plan: Plan) =>
-  smsSafe(`You're in. See you ${when(plan.startsAt, plan.timezone)} at ${meetAt(plan)}.`);
+/**
+ * After a yes. `share` is the forwarded link (decision 0035, item 4), left out while the web's
+ * address isn't set; it shows the plan's facts only, never who sent it.
+ */
+export const youreIn = (plan: Plan, share?: string) =>
+  smsSafe(
+    `You're in. See you ${when(plan.startsAt, plan.timezone)} at ${meetAt(plan)}.${share ? ` Going with a friend? Send them this: ${share}` : ""}`,
+  );
 
 export const noWorries = () => smsSafe("No worries. I'll keep looking.");
 

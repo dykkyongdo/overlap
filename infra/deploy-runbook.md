@@ -348,6 +348,15 @@ Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/
 
 **What to watch.** A feed's address can change without notice (Luma's aren't a documented API): the last error says so. The same event on two feeds becomes two plans; switch one off.
 
+## The forwarded link (design 0005, section 8)
+
+Who: the owner, once. After a yes, the "You're in" text offers a link a member can send a friend: `https://overlap-web.<your subdomain>.workers.dev/p/<token>`, showing the plan's facts and how to join. The worker needs the web Worker's address for it; until then the text goes without the link.
+
+1. Add `web_url = "https://overlap-web.<your subdomain>.workers.dev"` to `infra/terraform.tfvars` (no trailing slash).
+2. `plan` (the worker's task definition is replaced, with `WEB_URL`) and `apply`. ECS starts the new task, and the next yes carries the link.
+
+The link works only while the pass is accepted: a "this plan is over" page after the plan, and not found after a STOP.
+
 ## When it fails
 
 What went wrong while setting up M6, and the fix for each.

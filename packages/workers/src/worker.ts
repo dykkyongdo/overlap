@@ -74,7 +74,7 @@ const worker = await Worker.create({
     : {}),
   workflowsPath: fileURLToPath(new URL("./workflows.ts", import.meta.url)),
   // Dry runs unless SEND_MODE=live; then only SEND_ONLY_TO's numbers are texted.
-  activities: createActivities(sql, smsConfig(process.env)),
+  activities: createActivities(sql, smsConfig(process.env), undefined, process.env.WEB_URL),
 });
 
 // Ctrl-C or a Fargate stop: finish running activities, then exit. Waits resume on another worker.

@@ -114,6 +114,7 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "TEMPORAL_ADDRESS", value = temporalcloud_namespace.main.endpoints.grpc_address },
       { name = "TEMPORAL_NAMESPACE", value = temporalcloud_namespace.main.id },
       { name = "SEND_MODE", value = var.send_mode },
+      { name = "WEB_URL", value = var.web_url },
     ]
     secrets          = concat(local.db_secret, local.worker_secrets)
     logConfiguration = { logDriver = "awslogs", options = merge(local.log_options, { "awslogs-group" = aws_cloudwatch_log_group.worker.name }) }

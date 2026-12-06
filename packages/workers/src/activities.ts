@@ -167,9 +167,9 @@ async function readPages(url: string, feed: (url: string) => Promise<string>): P
  */
 const gone = (what: string) => ApplicationFailure.nonRetryable(`no ${what}`, "Gone");
 
-const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string) => string> = {
+const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string, share?: string) => string> = {
   offer: (plan, reason) => copy.passOffer(plan, reason),
-  youre_in: (plan) => copy.youreIn(plan),
+  youre_in: (plan, _, share) => copy.youreIn(plan, share),
   no_worries: () => copy.noWorries(),
   reminder: (plan) => copy.reminder(plan),
   follow_up: (plan) => copy.followUp(plan),
@@ -181,7 +181,13 @@ const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string) => string> = {
  * dry runs unless `sms` says live (worker.ts reads it from the environment).
  * `feed` fetches a feed's text; tests pass their own, so they never fetch.
  */
-export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetchFeed) {
+/** `webUrl`: the web Worker's address, for the forwarded link; empty, the link is left out. */
+export function createActivities(
+  sql: Sql,
+  sms: SmsConfig = DRY_RUN,
+  feed = fetchFeed,
+  webUrl = "",
+) {
   /** Saves an outgoing text and sends it if live. Skips anyone who isn't active: STOP wins. */
   async function text(personId: string, kind: string, body: string, key: string, passId?: string) {
     await sendText(sql, sms, { personId, kind, body, key, passId, activeOnly: true });
@@ -228,14 +234,15 @@ export function createActivities(sql: Sql, sms: SmsConfig = DRY_RUN, feed = fetc
     },
 
     async sendPassText(passId: string, kind: PassText): Promise<void> {
-      const [row] = await sql<(Plan & { personId: string; reason: string })[]>`
-        select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason
+      const [row] = await sql<(Plan & { personId: string; reason: string; shareToken: string })[]>`
+        select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason, p.share_token
         from passes p join plans pl on pl.id = p.plan_id where p.id = ${passId}`;
       if (!row) throw gone(`pass ${passId}`);
+      const share = webUrl && `${webUrl.replace(/\/+$/, "")}/p/${row.shareToken}`;
       await text(
         row.personId,
         kind,
-        PASS_TEXTS[kind](row, row.reason),
+        PASS_TEXTS[kind](row, row.reason, share || undefined),
         `pass:${passId}:${kind}`,
         passId,
       );
