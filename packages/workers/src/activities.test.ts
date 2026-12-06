@@ -1,7 +1,7 @@
 // The activities' SQL against a real Postgres, migrated by `pnpm db:up`. Runs when
 // DATABASE_URL is set (CI sets it); skipped otherwise.
 
-import { copy, fromLocal } from "@overlap/shared";
+import { copy, fromLocal, standingAskDue } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createActivities } from "./activities.ts";
@@ -438,5 +438,35 @@ describe.skipIf(!url)("activities against Postgres", () => {
 
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
+  });
+
+  test("standing asks: a fourth is refused, a dropped one frees a place, and the weekly rule agrees", async () => {
+    const { personId } = await seed();
+    const keep = (words: string) =>
+      sql<{ id: string }[]>`
+        insert into standing_asks (person_id, words) values (${personId}, ${words}) returning id`;
+    const [climbing] = await keep("climbing night");
+    await keep("pottery");
+    await keep("board games");
+    await expect(keep("salsa")).rejects.toThrow("standing_ask_limit");
+    await expect(keep("   ")).rejects.toThrow(); // no words, nothing to match
+
+    await sql`update standing_asks set status = 'dropped' where id = ${climbing?.id ?? ""}`;
+    await keep("salsa");
+    // Taking a dropped one back counts too.
+    await expect(
+      sql`update standing_asks set status = 'active' where id = ${climbing?.id ?? ""}`,
+    ).rejects.toThrow("standing_ask_limit");
+
+    const now = new Date();
+    for (const days of [null, 6.9, 7, 8]) {
+      const last = days === null ? null : new Date(now.getTime() - days * 86_400_000);
+      await sql`update standing_asks set last_sent_at = ${last}
+                where person_id = ${personId} and words = 'pottery'`;
+      const [row] = await sql<{ due: boolean }[]>`
+        select standing_ask_due(a, ${now}) as due from standing_asks a
+        where person_id = ${personId} and words = 'pottery'`;
+      expect(row?.due).toBe(standingAskDue(last, now));
+    }
   });
 });
