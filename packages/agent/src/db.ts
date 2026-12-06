@@ -593,6 +593,20 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
     },
 
     /**
+     * Times a list of options by its text: the moment that text's row was saved, just before
+     * Twilio sends it, on Postgres's clock like the replies it is compared with (optionList).
+     * Taken from the row, so a turn that runs again keeps the first time.
+     */
+    async timeOptions(personId: string, passIds: string[], textKey: string): Promise<void> {
+      if (passIds.length === 0) return;
+      await sql`
+        update passes p set sent_at = m.created_at, updated_at = now()
+        from messages m
+        where m.idempotency_key = ${textKey}
+          and p.person_id = ${personId} and p.id in ${sql(passIds)}`;
+    },
+
+    /**
      * The facts canSendPass needs for a new pass to this plan. `exceptPassId` is left out of
      * "already has an open pass", so a retried turn can finish the pass it made the first time.
      */

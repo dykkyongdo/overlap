@@ -85,6 +85,8 @@ function turn(
       }),
       offerableNow: async (_p, ids) => ids.filter((id) => !opts.goneNow?.includes(id)),
       deleteOptions: async (_p, ids) => void calls.db.push(`deleteOptions:${ids.join(",")}`),
+      timeOptions: async (_p, ids, key) =>
+        void calls.db.push(`timeOptions:${ids.join(",")}:${key}`),
       insertPass: async (p) => {
         calls.passes.push(p);
         return opts.passSaved ?? true;
@@ -308,14 +310,10 @@ describe("offer_options", () => {
         reason: "",
         textReason: null,
         workflowId: `pass-${ids[i]}`,
-        option: { no: i + 1, sentAt: expect.any(Date) },
+        option: { no: i + 1, sentAt: NOW },
       })),
     );
     expect(calls.started.map((s) => s.args)).toEqual(ids.map((id) => [id, true]));
-    // One time for the whole list, taken when it is written, not the turn's start.
-    const [a, b] = (calls.passes as { option: { sentAt: Date } }[]).map((p) => p.option.sentAt);
-    expect(a).toBe(b);
-    expect(a?.getTime()).toBeGreaterThan(NOW.getTime());
     expect(calls.replies).toEqual([
       {
         personId: "person-1",
@@ -324,7 +322,11 @@ describe("offer_options", () => {
         key: "turn:SMturn1:reply:0",
       },
     ]);
-    expect(calls.db.at(-1)).toBe("saveReply:turn:SMturn1:reply:0"); // the text after the passes
+    // The text after the passes, then the list timed by that text.
+    expect(calls.db.slice(-2)).toEqual([
+      "saveReply:turn:SMturn1:reply:0",
+      `timeOptions:${ids.join(",")}:turn:SMturn1:reply:0`,
+    ]);
     expect(ctx.turn.replies).toBe(1);
   });
 

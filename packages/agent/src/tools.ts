@@ -62,6 +62,7 @@ export interface ToolContext {
     | "offerableNow"
     | "insertPass"
     | "deleteOptions"
+    | "timeOptions"
     | "insertRequest"
     | "companyPlans"
     | "insertIntro"
@@ -248,11 +249,8 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
     });
     if (!can.ok) throw new ToolRefusal(`Can't offer ${plan.id}: ${can.reason}. Leave it out.`);
   }
-  // The list's time: when it is written, not when the turn began, since a digit sent before it
-  // (while the model was still working) isn't a pick (db.ts, optionList). Shared by the list.
-  // ponytail: the Worker's clock, compared with Postgres's created_at, so a skew of a few ms
-  // moves that line by as much. Take the time from Postgres if a digit is ever misread.
-  const sentAt = new Date();
+  // Its text's key, which times the list once the text is out.
+  const textKey = `turn:${ctx.turnKey}:reply:${ctx.turn.replies}`;
   const written: string[] = [];
   try {
     for (const [i, { plan, id }] of options.entries()) {
@@ -264,8 +262,9 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
         reason: "", // options carry no reason (design 0005, section 10)
         textReason: null,
         workflowId,
-        // Its number in the text, which a reply of that digit picks (turn.ts).
-        option: { no: i + 1, sentAt },
+        // Its number in the text, which a reply of that digit picks (turn.ts). Timed for now;
+        // timeOptions below moves it to when the text went out.
+        option: { no: i + 1, sentAt: ctx.now },
       });
       // Another open pass for this plan got in between the check and the insert.
       if (!saved) throw new ToolRefusal(`Can't offer ${plan.id}: already_offered. Leave it out.`);
@@ -282,7 +281,7 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
       personId: ctx.personId,
       body: copy.options(plans),
       kind: "reply",
-      key: `turn:${ctx.turnKey}:reply:${ctx.turn.replies}`,
+      key: textKey,
     });
     ctx.turn.replies++;
   } catch (e) {
@@ -291,6 +290,11 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
     await ctx.db.deleteOptions(ctx.personId, written);
     throw e;
   }
+  // The list's time is its text's, so a digit sent before the member had the list, even while
+  // these passes were being written, isn't a pick (db.ts, optionList). Outside the undo above:
+  // the text is out, so the options stay. ponytail: if this fails, the turn runs again and
+  // times them then; until it does, the list keeps the turn's start.
+  await ctx.db.timeOptions(ctx.personId, written, textKey);
   return {
     sent: true,
     note: "overlap texted them these, numbered soonest first. Don't list them again.",
