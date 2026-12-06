@@ -355,7 +355,8 @@ Who: the owner, once. After a yes, the "You're in" text offers a link a member c
 
 1. Add `web_url = "https://overlap-web.<your subdomain>.workers.dev"` to `infra/terraform.tfvars` (no trailing slash).
 2. `plan` (only `aws_ecs_task_definition.worker` is replaced, with `WEB_URL`) and `apply`. The service ignores Terraform's task definition (`workers-deploy.yml` owns rollouts), so nothing restarts yet.
-3. Run `workers-deploy.yml` by hand (`gh workflow run workers-deploy.yml --ref main`). It copies the newest task definition, which now has `WEB_URL`, onto the running image and rolls the service. The next yes carries the link.
+3. Check that Deploy is green on main's head (`gh run list --workflow deploy.yml --branch main --limit 1`). If main's head changed only docs, Deploy skipped it and ECR has no image for it: run `gh workflow run deploy.yml --ref main` and wait for it to go green. The Workers deploy it triggers will say the worker's code is unchanged and stop, which is expected.
+4. Run `gh workflow run workers-deploy.yml --ref main`. It registers the newest task definition (Terraform's, with `WEB_URL`) with the image of main's head, not the image running now, and rolls the service. The next yes carries the link.
 
 The link works only while the pass is accepted: a "this plan is over" page after the plan, and not found after a STOP.
 
