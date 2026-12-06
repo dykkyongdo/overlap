@@ -445,11 +445,12 @@ describe.skipIf(!url)("activities against Postgres", () => {
     const keep = (words: string) =>
       sql<{ id: string }[]>`
         insert into standing_asks (person_id, words) values (${personId}, ${words}) returning id`;
+    // Before the limit is reached, so the words check is what refuses it (the trigger runs first).
+    await expect(keep("   ")).rejects.toThrow("standing_asks_words_check"); // nothing to match
     const [climbing] = await keep("climbing night");
     await keep("pottery");
     await keep("board games");
     await expect(keep("salsa")).rejects.toThrow("standing_ask_limit");
-    await expect(keep("   ")).rejects.toThrow(); // no words, nothing to match
 
     await sql`update standing_asks set status = 'dropped' where id = ${climbing?.id ?? ""}`;
     await keep("salsa");
@@ -468,5 +469,26 @@ describe.skipIf(!url)("activities against Postgres", () => {
         where person_id = ${personId} and words = 'pottery'`;
       expect(row?.due).toBe(standingAskDue(last, now));
     }
+
+    // Across the end of DST (Nov 2, 2025; BC has kept daylight time since) in Vancouver's zone:
+    // 168.5 hours apart, so due, though the wall clock reads half an hour short of a week.
+    const sent = fromLocal(
+      { year: 2025, month: 10, day: 29, hour: 12, minute: 0 },
+      "America/Vancouver",
+    );
+    const later = fromLocal(
+      { year: 2025, month: 11, day: 5, hour: 11, minute: 30 },
+      "America/Vancouver",
+    );
+    const [dst] = await sql.begin(async (tx) => {
+      await tx`set local time zone 'America/Vancouver'`;
+      await tx`update standing_asks set last_sent_at = ${sent}
+               where person_id = ${personId} and words = 'pottery'`;
+      return tx<{ due: boolean }[]>`
+        select standing_ask_due(a, ${later}) as due from standing_asks a
+        where person_id = ${personId} and words = 'pottery'`;
+    });
+    expect(standingAskDue(sent, later)).toBe(true);
+    expect(dst?.due).toBe(true);
   });
 });
