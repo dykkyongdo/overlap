@@ -104,6 +104,10 @@ export const reasonFromRequest = (request: string) => {
   );
 };
 
+/** The reason on a plan found for a standing ask (design 0005, section 7): what they asked about. */
+export const reasonFromAsk = (words: string) =>
+  smsSafe(`You asked me to tell you about ${cut(words, 40)}.`);
+
 /** The text's reason when their request names something sensitive (decision 0030). */
 export const reasonKeptLooking = () => smsSafe("You asked me to keep an eye out for this.");
 

@@ -1,7 +1,14 @@
 // The workflows against Temporal's time-skipping test server: days of waiting run in
 // milliseconds. Activities are in-memory fakes; activities.test.ts covers the SQL.
 
-import { type CanIntroduce, followUpTime, localDayAt, WORKFLOW_TYPES } from "@overlap/shared";
+import {
+  type CanIntroduce,
+  followUpTime,
+  localDayAt,
+  nextTextingTime,
+  toLocal,
+  WORKFLOW_TYPES,
+} from "@overlap/shared";
 import { ApplicationFailure } from "@temporalio/activity";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import {
@@ -103,6 +110,8 @@ function fakes(plan: PassPlan) {
         : { plans: 2, skipped: 1, error: null };
     },
     finishPassedPlans: async () => 3,
+    matchStandingAsks: async () => [],
+    queueStandingAskPass: async () => null,
   };
   return { log, activities };
 }
@@ -502,8 +511,57 @@ test("the import reads every source, and one that fails doesn't stop the others"
   const result = await (await worker(activities, taskQueue)).runUntil(
     env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
   );
-  expect(result).toBe("4 sources (2 failed), 4 plans, 3 done");
+  expect(result).toBe("4 sources (2 failed), 4 plans, 3 done, 0 standing asks");
   // A feed that can't be read is asked once; a failing database is tried three times.
   expect(log.imports).toEqual(["ok", "unreadable", "db-down", "db-down", "db-down", "ok-too"]);
   expect(ImportWorkflow.name).toBe(WORKFLOW_TYPES.import);
+});
+
+test("standing asks after the import: a pass for each match, none for a plan taken meanwhile", async () => {
+  // Its own test server, as for the request above: the import starts abandoned children.
+  const shared = env;
+  env = await TestWorkflowEnvironment.createTimeSkipping();
+  try {
+    const { activities } = fakes(await planIn(3));
+    const queued: string[] = [];
+    activities.matchStandingAsks = async () => [
+      { askId: "a1", planId: "approved", passId: "sa1" },
+      { askId: "a2", planId: "unapproved", passId: "sa2" },
+      { askId: "a3", planId: "taken meanwhile", passId: "sa3" },
+    ];
+    activities.queueStandingAskPass = async (_ask, planId, passId) => {
+      queued.push(passId);
+      return planId === "taken meanwhile" ? null : planId === "approved";
+    };
+    const taskQueue = `q${n++}`;
+    const result = await (await worker(activities, taskQueue)).runUntil(
+      env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
+    );
+    expect(result).toBe("4 sources (2 failed), 4 plans, 3 done, 2 standing asks");
+    expect(queued).toEqual(["sa1", "sa2", "sa3"]);
+  } finally {
+    await env.teardown();
+    env = shared;
+  }
+}, 30_000);
+
+test("a standing ask's approved plan: texted within texting hours with no approval", async () => {
+  const { log, activities } = fakes(await planIn(3));
+  const taskQueue = `q${n++}`;
+  const startedAt = await env.currentTimeMs();
+  const result = await (await worker(activities, taskQueue)).runUntil(
+    env.client.workflow.execute(PassWorkflow, {
+      args: ["p1", "approved"],
+      workflowId: `pass-${taskQueue}`,
+      taskQueue,
+    }),
+  );
+  // Nobody approved it and nobody answered: sent, then expired at the plan's start.
+  expect(result).toBe("no answer");
+  expect(kinds(log)).toEqual(["offer"]);
+  expect(log.statuses).toEqual(["sent", "expired"]);
+  const offerAt = sentAt(log, "offer");
+  expect(offerAt).toBeGreaterThanOrEqual(nextTextingTime(new Date(startedAt), TZ).getTime());
+  const hour = toLocal(new Date(offerAt), TZ).hour;
+  expect(hour >= 9 && hour < 21).toBe(true);
 });
