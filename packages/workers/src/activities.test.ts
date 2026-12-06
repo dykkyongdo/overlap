@@ -1,7 +1,7 @@
 // The activities' SQL against a real Postgres, migrated by `pnpm db:up`. Runs when
 // DATABASE_URL is set (CI sets it); skipped otherwise.
 
-import { copy, fromLocal } from "@overlap/shared";
+import { copy, fromLocal, standingAskDue } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createActivities } from "./activities.ts";
@@ -438,5 +438,57 @@ describe.skipIf(!url)("activities against Postgres", () => {
 
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
+  });
+
+  test("standing asks: a fourth is refused, a dropped one frees a place, and the weekly rule agrees", async () => {
+    const { personId } = await seed();
+    const keep = (words: string) =>
+      sql<{ id: string }[]>`
+        insert into standing_asks (person_id, words) values (${personId}, ${words}) returning id`;
+    // Before the limit is reached, so the words check is what refuses it (the trigger runs first).
+    await expect(keep("   ")).rejects.toThrow("standing_asks_words_check"); // nothing to match
+    const [climbing] = await keep("climbing night");
+    await keep("pottery");
+    await keep("board games");
+    await expect(keep("salsa")).rejects.toThrow("standing_ask_limit");
+
+    await sql`update standing_asks set status = 'dropped' where id = ${climbing?.id ?? ""}`;
+    await keep("salsa");
+    // Taking a dropped one back counts too.
+    await expect(
+      sql`update standing_asks set status = 'active' where id = ${climbing?.id ?? ""}`,
+    ).rejects.toThrow("standing_ask_limit");
+
+    const now = new Date();
+    for (const days of [null, 6.9, 7, 8]) {
+      const last = days === null ? null : new Date(now.getTime() - days * 86_400_000);
+      await sql`update standing_asks set last_sent_at = ${last}
+                where person_id = ${personId} and words = 'pottery'`;
+      const [row] = await sql<{ due: boolean }[]>`
+        select standing_ask_due(a, ${now}) as due from standing_asks a
+        where person_id = ${personId} and words = 'pottery'`;
+      expect(row?.due).toBe(standingAskDue(last, now));
+    }
+
+    // Across the end of DST (Nov 2, 2025; BC has kept daylight time since) in Vancouver's zone:
+    // 168.5 hours apart, so due, though the wall clock reads half an hour short of a week.
+    const sent = fromLocal(
+      { year: 2025, month: 10, day: 29, hour: 12, minute: 0 },
+      "America/Vancouver",
+    );
+    const later = fromLocal(
+      { year: 2025, month: 11, day: 5, hour: 11, minute: 30 },
+      "America/Vancouver",
+    );
+    const [dst] = await sql.begin(async (tx) => {
+      await tx`set local time zone 'America/Vancouver'`;
+      await tx`update standing_asks set last_sent_at = ${sent}
+               where person_id = ${personId} and words = 'pottery'`;
+      return tx<{ due: boolean }[]>`
+        select standing_ask_due(a, ${later}) as due from standing_asks a
+        where person_id = ${personId} and words = 'pottery'`;
+    });
+    expect(standingAskDue(sent, later)).toBe(true);
+    expect(dst?.due).toBe(true);
   });
 });

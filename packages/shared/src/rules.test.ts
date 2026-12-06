@@ -8,6 +8,7 @@ import {
   nextTextingTime,
   pairsWith,
   reminderTime,
+  standingAskDue,
 } from "./rules.ts";
 import { fromLocal, toLocal } from "./time.ts";
 
@@ -236,4 +237,11 @@ describe("canIntroduce", () => {
       no("no_pass"),
     );
   });
+});
+
+test("a standing ask texts at most once a week", () => {
+  const sent = at(11, 10, 18);
+  expect(standingAskDue(null, sent)).toBe(true);
+  expect(standingAskDue(sent, at(11, 17, 17, 59))).toBe(false);
+  expect(standingAskDue(sent, at(11, 17, 18))).toBe(true);
 });

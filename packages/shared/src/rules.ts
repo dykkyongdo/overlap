@@ -111,6 +111,20 @@ export function canIntroduce(facts: {
   return { ok: true };
 }
 
+/**
+ * Standing asks a member may keep at once (decision 0035). The migration's trigger holds the same
+ * limit in SQL, so a fourth is refused however it is written.
+ */
+export const MAX_STANDING_ASKS = 3;
+
+/**
+ * Whether a standing ask may text again: at most once a week each (0035), outside the Tuesday
+ * rhythm. The SQL function standing_ask_due is the same rule; the workers' tests check they agree.
+ */
+export function standingAskDue(lastSentAt: Date | null, now: Date): boolean {
+  return lastSentAt === null || now.getTime() - lastSentAt.getTime() >= 7 * 24 * HOUR;
+}
+
 /** The earliest moment at or after `instant` that falls within texting hours. */
 export function nextTextingTime(instant: Date, timeZone: string): Date {
   const { hour } = toLocal(instant, timeZone);
