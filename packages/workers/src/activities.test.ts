@@ -1,7 +1,7 @@
 // The activities' SQL against a real Postgres, migrated by `pnpm db:up`. Runs when
 // DATABASE_URL is set (CI sets it); skipped otherwise.
 
-import { copy, fromLocal, standingAskDue } from "@overlap/shared";
+import { copy, fromLocal, nextTextingTime, standingAskDue } from "@overlap/shared";
 import postgres from "postgres";
 import { afterAll, describe, expect, test } from "vitest";
 import { createActivities } from "./activities.ts";
@@ -494,14 +494,27 @@ describe.skipIf(!url)("activities against Postgres", () => {
 
   test("a standing ask's match: soonest plan, a pass once, then nothing for a week; a blocked plan is skipped", async () => {
     const { personId } = await seed();
-    const plan = async (title: string, tags: string, days: number, approved: boolean) => {
+    const plan = async (
+      title: string,
+      tags: string,
+      days: number,
+      approved: boolean,
+      tz = "America/Vancouver",
+    ) => {
       const [row] = await sql<{ id: string }[]>`
         insert into plans (title, tags, city, timezone, venue, meet_point, starts_at, approved_at)
-        values (${title}, ${tags}::text[], ${CITY}, 'America/Vancouver', 'Test Beach', 'the gate',
+        values (${title}, ${tags}::text[], ${CITY}, ${tz}, 'Test Beach', 'the gate',
                 ${new Date(Date.now() + days * 86_400_000)}, ${approved ? new Date() : null})
         returning id`;
       return row?.id ?? "";
     };
+    // Starts in half an hour where it's night now, so before the pass could be texted: skipped.
+    const night = Array.from(
+      { length: 25 },
+      (_, i) => `Etc/GMT${i < 12 ? "-" : "+"}${Math.abs(i - 12)}`,
+    ).find((tz) => nextTextingTime(new Date(), tz).getTime() > Date.now() + 3_600_000);
+    if (!night) throw new Error("no time zone at night");
+    await plan("Dawn bouldering", "{climbing}", 1 / 48, true, night);
     const later = await plan("Bouldering night", "{climbing}", 5, true);
     const sooner = await plan("Intro to bouldering", "{climbing}", 2, true);
     const pottery = await plan("Pottery wheel", "{pottery}", 4, false);
@@ -527,7 +540,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
     const [c, p] = matches;
     if (!c || !p) throw new Error("no match");
 
-    // Approved: goes at once as one option. A retry finds the same pass and writes nothing new.
+    // Approved: goes at once, with no option number. A retry finds the same pass and writes nothing new.
     expect(await act.queueStandingAskPass(c.askId, c.planId, c.passId)).toBe(true);
     expect(await act.queueStandingAskPass(c.askId, c.planId, c.passId)).toBe(true);
     const [pass] = await sql`
@@ -535,7 +548,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
       where person_id = ${personId} and plan_id = ${sooner}`;
     expect(pass).toEqual({
       status: "approved",
-      optionNo: 1,
+      optionNo: null,
       asked: true,
       reason: "You asked me to tell you about climbing.",
       textReason: null,

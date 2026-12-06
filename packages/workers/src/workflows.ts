@@ -330,14 +330,18 @@ export async function ImportWorkflow(): Promise<string> {
   let asks = 0;
   if (patched("standing-asks")) {
     for (const m of await act.matchStandingAsks()) {
-      const offerable = await act.queueStandingAskPass(m.askId, m.planId, m.passId);
-      if (offerable === null) continue;
-      await startChild(PassWorkflow, {
-        args: [m.passId, offerable ? "approved" : false],
-        workflowId: passWorkflowId(m.passId),
-        parentClosePolicy: ParentClosePolicy.ABANDON,
-      });
-      asks++;
+      try {
+        const offerable = await act.queueStandingAskPass(m.askId, m.planId, m.passId);
+        if (offerable === null) continue;
+        await startChild(PassWorkflow, {
+          args: [m.passId, offerable ? "approved" : false],
+          workflowId: passWorkflowId(m.passId),
+          parentClosePolicy: ParentClosePolicy.ABANDON,
+        });
+        asks++;
+      } catch {
+        // One ask that keeps failing waits for tomorrow; the asks after it still go.
+      }
     }
   }
   return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${asks} standing asks`;
