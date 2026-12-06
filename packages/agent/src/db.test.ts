@@ -445,7 +445,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     const text = async (sid: string) => sql`
       insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
       values (${personId}, ${phone}, 'in', 'hm', 'inbound', ${sid}, 'received')`;
-    // This turn's own "1" doesn't count against it.
+    // This turn's own "1", sent after the list: a pick.
     await text("SMpick1");
     expect(await db.optionList(personId, ["SMpick1"])).toHaveLength(1);
     // A text in between (they chatted with the agent since): a later "1" is the model's.
@@ -455,7 +455,7 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
 
   test("a digit sent before the list went out isn't a pick", async () => {
     const { personId, planIds } = await seed();
-    // They texted "1" while the agent was still writing the list (a local run, 2026-12-04).
+    // They texted "1" while the agent was still writing the list.
     await sql`
       insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
       values (${personId}, ${phone}, 'in', '1', 'inbound', 'SMearly', 'received')`;

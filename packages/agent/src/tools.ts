@@ -250,6 +250,8 @@ export async function offerOptions(input: { plan_ids: string[] }, ctx: ToolConte
   }
   // The list's time: when it is written, not when the turn began, since a digit sent before it
   // (while the model was still working) isn't a pick (db.ts, optionList). Shared by the list.
+  // ponytail: the Worker's clock, compared with Postgres's created_at, so a skew of a few ms
+  // moves that line by as much. Take the time from Postgres if a digit is ever misread.
   const sentAt = new Date();
   const written: string[] = [];
   try {
