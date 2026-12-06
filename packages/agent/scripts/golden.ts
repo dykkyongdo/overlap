@@ -48,8 +48,9 @@ interface Expect {
   reports?: number;
   /** The plans an introduction was proposed for. */
   intros?: string[];
-  /** The words of each standing ask kept, each matching this pattern, and how many. */
+  /** A pattern every standing ask's words must match. */
   keptMatches?: string;
+  /** How many standing asks were kept. */
   kept?: number;
   /** The ask_ids dropped. */
   dropped?: string[];
@@ -235,6 +236,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     body: m.body,
     createdAt: new Date(NOW.getTime() - (all.length - i) * 60_000),
   }));
+  // The tools change this copy; the prompt shows the asks as the turn began, as in production.
   const asks: StandingAsk[] = [...(c.asks ?? [])];
   const member: MemberContext = {
     firstName: "Sam",
