@@ -87,6 +87,7 @@ test("an empty member: nothing yet, none, none", () => {
   });
   expect(message).toContain("What they've told you before:\nnothing yet");
   expect(message).toContain("Their open questions:\nnone");
+  expect(message).toContain("Their standing asks:\nnone");
   expect(message).toContain("Recent texts, oldest first:\nnone");
 });
 
@@ -150,4 +151,22 @@ test("a fall clock change doesn't repeat a day", () => {
     now,
   });
   expect(message).toContain("Sunday 2026-11-01, Monday 2026-11-02");
+});
+
+test("standing asks are listed with their ids, so 'drop the climbing one' finds its id", () => {
+  const message = buildUserMessage({
+    member,
+    summary: "",
+    open: [],
+    asks: [
+      { id: "a1", words: "climbing" },
+      { id: "a2", words: "<pottery>" },
+    ],
+    recent: [],
+    texts: ["drop the climbing one"],
+    now: NOW,
+  });
+  expect(message).toContain(
+    "Their standing asks:\n- climbing (ask_id a1)\n- ‹pottery› (ask_id a2)",
+  );
 });
