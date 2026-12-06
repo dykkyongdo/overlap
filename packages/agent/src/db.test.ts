@@ -25,6 +25,11 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
   // request search would find this file's plans in Vancouver.
   const CITY = "Agent Test City";
 
+  /** A text from the member, as the webhook saves it. */
+  const text = (personId: string, sid: string, body = "hm") => sql`
+    insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
+    values (${personId}, ${phone}, 'in', ${body}, 'inbound', ${sid}, 'received')`;
+
   async function clear() {
     await sql`delete from messages where phone = ${phone}`;
     // Reports outlive their member (decision 0021), so they go first, by hand.
@@ -442,23 +447,18 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       workflowId: `pass-${id}`,
       option: { no: 1, sentAt: new Date(Date.now() - 60_000) },
     });
-    const text = async (sid: string) => sql`
-      insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
-      values (${personId}, ${phone}, 'in', 'hm', 'inbound', ${sid}, 'received')`;
     // This turn's own "1", sent after the list: a pick.
-    await text("SMpick1");
+    await text(personId, "SMpick1");
     expect(await db.optionList(personId, ["SMpick1"])).toHaveLength(1);
     // A text in between (they chatted with the agent since): a later "1" is the model's.
-    await text("SMbetween");
+    await text(personId, "SMbetween");
     expect(await db.optionList(personId, ["SMpick1"])).toEqual([]);
   });
 
   test("a digit sent before the list went out isn't a pick", async () => {
     const { personId, planIds } = await seed();
     // They texted "1" while the agent was still writing the list.
-    await sql`
-      insert into messages (person_id, phone, direction, body, kind, provider_sid, status)
-      values (${personId}, ${phone}, 'in', '1', 'inbound', 'SMearly', 'received')`;
+    await text(personId, "SMearly", "1");
     const id = crypto.randomUUID();
     await db.insertPass({
       id,
@@ -475,6 +475,28 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       await runTurn(personId, ["1"], { db, signal, cancel: async () => {} }, ["SMearly"]),
     ).toBe("for the model");
     expect(signal).not.toHaveBeenCalled();
+  });
+
+  test("a list is timed by its text, so a digit that came in while it was written isn't a pick", async () => {
+    const { personId, planIds } = await seed();
+    const id = crypto.randomUUID();
+    await db.insertPass({
+      id,
+      personId,
+      planId: planIds[0] ?? "",
+      reason: "",
+      textReason: null,
+      workflowId: `pass-${id}`,
+      option: { no: 1, sentAt: new Date(Date.now() - 60_000) }, // the turn's start
+    });
+    await text(personId, "SMmid", "1"); // after the pass, before the text
+    await db.saveReply({ personId, body: "1) ...", kind: "reply", key: `turn:${id}:reply:0` });
+    await db.timeOptions(personId, [id], `turn:${id}:reply:0`);
+    const [row] = await sql`
+      select p.sent_at = m.created_at as "same" from passes p, messages m
+      where p.id = ${id} and m.idempotency_key = ${`turn:${id}:reply:0`}`;
+    expect(row?.same).toBe(true);
+    expect(await db.optionList(personId, ["SMmid"])).toEqual([]);
   });
 
   test("one open request per member", async () => {

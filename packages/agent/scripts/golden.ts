@@ -265,6 +265,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     offerableNow: async (_p: string, ids: string[]) =>
       ids.filter((id) => planById.get(id)?.offerable),
     deleteOptions: async () => {},
+    timeOptions: async () => {},
     passFacts: async () => ({
       personStatus: "active" as const,
       passesSentInLast7Days: 0,

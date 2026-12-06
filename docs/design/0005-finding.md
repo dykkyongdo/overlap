@@ -90,7 +90,7 @@ An imported plan has no meeting point; `meet_point` stays required for typed-in 
 1. `search_plans` returns up to 3 plans, each marked offerable or not.
 2. A new tool, `offer_options`, takes 1 to 3 plan ids. The server checks each is offerable at once to this member (the rule in section 4, inside `plans_for`, so blocks and limits apply), writes one text from `copy.ts` with the plans' own facts, and saves one pass per option: asked for, already sent.
 3. A plan that isn't offerable goes through `queue_pass`, as today: a person approves it.
-4. **The pick is a fast-path word.** "1", "2" or "3" while options are open accepts that pass with no model call, and the others end. With no open options, a digit goes to the agent as any text does.
+4. **The pick is a fast-path word.** "1", "2" or "3" while options are open accepts that pass with no model call, and the others end. With no open options, a digit goes to the agent as any text does. Open means the digit came after the list's text went out and is the next thing they sent; a digit sent before they had the list, or after another text, goes to the agent.
 5. `PassWorkflow` starts from "sent" for an option: it waits for the answer, then reminds the day before and asks the day after, as now. Unanswered options end after 48 hours or when the plan starts.
 
 Answers to a question don't count against the weekly limit (0022); only the plan they say yes to is counted.

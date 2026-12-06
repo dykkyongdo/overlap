@@ -129,8 +129,8 @@ export async function runTurn(
   if (await reportTurn(personId, texts, replies, sids, deps)) return "report";
 
   // A digit picks an option from the newest list sent at once (design 0005, section 6).
-  // Which digit counts is decided in three places: optionList (db.ts), the list's sentAt
-  // (offer_options in tools.ts) and pickOption below.
+  // Which digit counts is decided in three places: optionList (db.ts), the list's time
+  // (timeOptions, called by offer_options in tools.ts) and pickOption below.
   if (texts.length === 1) {
     const n = optionNumber(texts[0] ?? "");
     if (n && (await pickOption(personId, n, sids, deps))) return "answered";
