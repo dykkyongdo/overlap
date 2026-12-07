@@ -44,12 +44,20 @@ export function Site({ children }: { children: ReactNode }) {
 }
 
 /** A words page: a title, the date it last changed, and plain paragraphs. */
-export function Words({ title, children }: { title: string; children: ReactNode }) {
+export function Words({
+  title,
+  changed = "1 December 2026",
+  children,
+}: {
+  title: string;
+  changed?: string;
+  children: ReactNode;
+}) {
   return (
     <Site>
       <article className="prose">
         <h1>{title}</h1>
-        <p className="small">Last changed 1 December 2026</p>
+        <p className="small">Last changed {changed}</p>
         {children}
       </article>
     </Site>

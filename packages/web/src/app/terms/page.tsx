@@ -8,10 +8,12 @@ export const dynamic = "force-dynamic";
 // (docs/decisions/README.md, open questions).
 export default function Terms() {
   return (
-    <Words title="Terms">
+    <Words title="Terms" changed="6 December 2026">
       <p>
-        overlap is a texting agent that finds you plans and people in Vancouver that fit what you
-        told it. It is a pilot, run by one person. By signing up you agree to what's on this page.
+        overlap is an AI agent you text. Text it what you feel like doing, and it finds a plan in
+        Vancouver that fits. Now and then it also sends a plan that fits what you told it, and after
+        you say yes to one it can offer someone to walk in with. It is a pilot, run by one person.
+        By signing up you agree to what's on this page.
       </p>
 
       <h2>Who can sign up</h2>
@@ -22,9 +24,11 @@ export default function Terms() {
 
       <h2>The texts</h2>
       <ul>
+        <li>Answers when you text it, with plans that fit what you asked for.</li>
         <li>
-          Passes to plans that fit you: two a week at most, on Tuesdays at about 6 pm. Answers when
-          you text it.
+          Plans it sends you itself: two a week at most, on Tuesdays at about 6 pm. If you ask it to
+          tell you whenever something comes up, at most one text a week for each, and three such
+          asks at a time.
         </li>
         <li>
           The texts overlap starts itself come only between 9 am and 9 pm, apart from the one that
