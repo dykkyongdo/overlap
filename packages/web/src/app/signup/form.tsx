@@ -70,10 +70,11 @@ export function SignUpForm({ siteKey }: { siteKey: string }) {
       <div className="qs">
         <div className="top">
           <p className="label">Sign up · about two minutes</p>
-          <h1>Meet your agent.</h1>
+          <h1>Text me what you feel like doing.</h1>
           <p className="lede">
-            Four questions. Say it the way you'd say it to a friend. You can change any of it later
-            by text.
+            I'll find the thing: a plan in Vancouver that fits you. Four questions first, so I know
+            what fits. Say it the way you'd say it to a friend. You can change any of it later by
+            text.
           </p>
         </div>
 
@@ -268,8 +269,8 @@ function Done({ name, text }: { name: string; text?: string }) {
           <li>
             <h3>After that</h3>
             <p>
-              Passes on Tuesdays around 6 pm, two a week at most. Or text me any time and I'll
-              answer.
+              Text me any time you feel like doing something, and I'll find it. Now and then I'll
+              send a plan that fits you too: Tuesdays around 6 pm, two a week at most.
             </p>
           </li>
         </ol>

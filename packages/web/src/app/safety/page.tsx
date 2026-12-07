@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 // questions are the texts in packages/shared/src/copy.ts; change them together.
 export default function Safety() {
   return (
-    <Words title="REPORT and BLOCK">
+    <Words title="REPORT and BLOCK" changed="1 December 2026">
       <p>
         Two words you can text overlap at any time. Both are read by a person, and neither goes
         through the AI.

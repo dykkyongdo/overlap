@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 // to their texts" open: re-read the deletion paragraph when it closes.
 export default function Privacy() {
   return (
-    <Words title="Privacy">
+    <Words title="Privacy" changed="1 December 2026">
       <p>What overlap keeps about you, who can see it, and how to have it deleted.</p>
 
       <h2>What overlap keeps</h2>
