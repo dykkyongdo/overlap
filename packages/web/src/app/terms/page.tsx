@@ -25,10 +25,11 @@ export default function Terms() {
       <h2>The texts</h2>
       <ul>
         <li>Answers when you text it, with plans that fit what you asked for.</li>
+        <li>Plans it sends you itself: two a week at most, on Tuesdays at about 6 pm.</li>
         <li>
-          Plans it sends you itself: two a week at most, on Tuesdays at about 6 pm. If you ask it to
-          tell you whenever something comes up, at most one text a week for each, and three such
-          asks at a time.
+          If you ask it to tell you whenever something comes up: a text when it finds one, on any
+          day, at most one a week for each thing you asked about. You can keep three such asks at a
+          time.
         </li>
         <li>
           The texts overlap starts itself come only between 9 am and 9 pm, apart from the one that

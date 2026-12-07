@@ -43,14 +43,14 @@ export function Site({ children }: { children: ReactNode }) {
   );
 }
 
-/** A words page: a title, the date it last changed, and plain paragraphs. */
+/** A words page: a title, the date it last changed (bump it with every edit), and paragraphs. */
 export function Words({
   title,
-  changed = "1 December 2026",
+  changed,
   children,
 }: {
   title: string;
-  changed?: string;
+  changed: string;
   children: ReactNode;
 }) {
   return (
