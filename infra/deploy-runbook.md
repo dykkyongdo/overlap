@@ -293,6 +293,32 @@ git push origin v0.2.0
 gh release create v0.2.0 --title "v0.2.0: safe before the first member" --generate-notes
 ```
 
+## The done-when run (design 0005, F5)
+
+Who: the owner, from your own phone and the inbox, between 9 am and 9 pm Vancouver time. It takes about an hour, and the standing ask's text may wait for the next texting hour. First: at least one source added (Sources, above), and "The forwarded link" done.
+
+1. **Approve a source.** In Sources, read its plans, switch off any that's wrong, then Approve.
+2. **Ask for Saturday and pick an option.** Text "anything to do saturday?". Up to three options arrive in one text, each from an approved source or a plan you approved. Reply with a number: "You're in" arrives, with the link to forward.
+3. **Keep a standing ask and get its text after an import.** Text "tell me whenever there's a <kind> night", with a word your sources' coming plans carry (or add a plan by hand with that word in its title, in the next 14 days). The reply says it will text you. Trigger `import-daily` (Sources, above, step 2). Within texting hours one text arrives: the plan, "You asked me to tell you about <words>.", and the stop line. Trigger it again: nothing more for that ask this week.
+4. **Read the day's offers and switch one off.** In the inbox, the daily read lists what went out from sources in the last day without a person reading it first: step 2's option, and step 3's match if its plan came from a source (a plan you added by hand was read by you, so it isn't listed). Switch one plan off; its unanswered offers close and nobody is told.
+5. **Forward a link and open it.** Open step 2's link in a private window: the plan's title, time and place, a listing link if it has one, and how to join. Nothing about you.
+
+**Checks** (no text's words and no number in any of them):
+
+- `infra/prod-sql.sh "select status, option_no, asked from passes where created_at > now() - interval '2 hours' order by created_at"`: step 2's pick `accepted` with its number, the others `expired` or `sent`; step 3's match `sent`, asked, with no number.
+- `infra/prod-sql.sh "select status, last_sent_at is not null as sent from standing_asks order by created_at desc limit 1"`: `active`, sent.
+- `infra/prod-sql.sh "select kind, status, provider_sid is not null as has_sid from messages where direction = 'out' and created_at > now() - interval '2 hours' order by created_at"`: every row is `sent` with a sid.
+- Temporal Cloud: the `ImportWorkflow` runs say `1 standing asks`, then `0 standing asks`.
+
+**The tag,** once the run passes and the last pull request of the slice is merged:
+
+```
+git switch main && git pull
+git tag -a v0.3.0 -m "v0.3.0: ask, and it finds the thing (design 0005)"
+git push origin v0.3.0
+gh release create v0.3.0 --title "v0.3.0: ask, and it finds the thing" --generate-notes
+```
+
 ## Is the worker up?
 
 There are no alarms yet (left out of M6). Two looks:
@@ -332,9 +358,9 @@ A member who asks what overlap holds about them, or for a correction, is answere
 
 ## Sources (design 0005, sections 4 and 5)
 
-Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/sources`). A source is one named iCal feed, approved once by a person (decision 0036). The worker reads every source that isn't off each day at 5 am Vancouver time, and adds or updates its coming plans.
+Who: the owner, in the inbox (`https://overlap-web.<your subdomain>.workers.dev/sources`). A source is one named feed, iCal or the library's own (BiblioCommons), approved once by a person (decision 0036). The worker reads every source that isn't off each day at 5 am Vancouver time, and adds or updates its coming plans.
 
-**Which feeds first is the owner's call.** The ones read so far are in [research note 21](../research/21-the-first-feeds.md): the Roundhouse community centre (`https://www.roundhouse.ca/events/?ical=1`), Luma's Vancouver page and single Luma calendars (`https://api.lu.ma/ics/get?entity=...`, copied from "Add to calendar" on the page). Luma's terms were read by keyword only, and a lawyer's read is open (design 0005, section 11). The city and the library publish no iCal feed.
+**Which feeds first is the owner's call.** The ones read so far are in [research note 21](../research/21-the-first-feeds.md): the Roundhouse community centre (`https://www.roundhouse.ca/events/?ical=1`), Luma's Vancouver page and single Luma calendars (`https://api.lu.ma/ics/get?entity=...`, copied from "Add to calendar" on the page). The library's events feed (`https://gateway.bibliocommons.com/v2/libraries/vpl/rss/events`) is read page by page with its own reader; the form knows it by its address. Luma's terms were read by keyword only, and a lawyer's read is open (design 0005, section 11). The city publishes no feed a script can read.
 
 **What a source's status does.** A plan you switched off, and every plan of a source that is off, is never found. A plan from a `proposed` source is found, and its pass waits in the inbox. A plan from an `approved` source, or one you approved yourself, goes out at once when a member asks: up to three in one text, written by the server from the plans' own facts (design 0005, section 6). Only your phone is texted while `SEND_ONLY_TO` holds.
 
