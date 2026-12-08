@@ -114,7 +114,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
   });
 
   test("a request queues one pass for a plan whose words match, safely retried", async () => {
-    const { personId } = await seed();
+    const { personId, planId } = await seed();
     const [request] = await sql<{ id: string }[]>`
       insert into requests (person_id, text, expires_at)
       values (${personId}, 'anyone up for a run thursday evening?', ${new Date(startsAt.getTime() + 86_400_000)})
@@ -123,17 +123,29 @@ describe.skipIf(!url)("activities against Postgres", () => {
     const passId = crypto.randomUUID();
 
     expect(await act.getRequest(requestId)).toEqual({ expiresAt: startsAt.getTime() + 86_400_000 });
-    expect(await act.queuePassForRequest(requestId, passId)).toBe(true);
-    expect(await act.queuePassForRequest(requestId, passId)).toBe(true); // a retry
-    expect(await act.queuePassForRequest(requestId, crypto.randomUUID())).toBe(false); // offered already
-    const passes = await sql<{ reason: string; workflowId: string; asked: boolean }[]>`
-      select reason, workflow_id, asked from passes where person_id = ${personId}`;
+    // false: the pass exists, and waits for a person (its plan isn't approved).
+    expect(await act.queuePassForRequest(requestId, passId)).toBe(false);
+    expect(await act.queuePassForRequest(requestId, passId)).toBe(false); // a retry
+    expect(await act.queuePassForRequest(requestId, crypto.randomUUID())).toBeNull(); // offered already
+    const passes = await sql<
+      { reason: string; workflowId: string; asked: boolean; status: string }[]
+    >`select reason, workflow_id, asked, status from passes where person_id = ${personId}`;
     expect(passes).toEqual([
       {
         reason: copy.reasonFromRequest("anyone up for a run thursday evening?"),
         workflowId: `pass-${passId}`,
         asked: true, // they asked, so it doesn't count against the weekly limit
+        status: "suggested",
       },
+    ]);
+
+    // A plan a person approved goes at once (decision 0036): approved already, no option number.
+    await sql`delete from passes where person_id = ${personId}`;
+    await sql`update plans set approved_at = now() where id = ${planId}`;
+    const atOnce = crypto.randomUUID();
+    expect(await act.queuePassForRequest(requestId, atOnce)).toBe(true);
+    expect(await sql`select status, option_no from passes where id = ${atOnce}`).toEqual([
+      { status: "approved", optionNo: null },
     ]);
 
     await act.setRequestStatus(requestId, "expired");
@@ -149,7 +161,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
     const [request] = await sql<{ id: string }[]>`
       insert into requests (person_id, text, expires_at)
       values (${personId}, ${" \n\t "}, ${new Date(startsAt.getTime() + 86_400_000)}) returning id`;
-    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBe(false);
+    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBeNull();
   });
 
   test("a block: the request finds nothing where the other is going, and a queued pass doesn't go out", async () => {
@@ -170,12 +182,12 @@ describe.skipIf(!url)("activities against Postgres", () => {
       values (least(${personId}::uuid, ${otherId}::uuid), greatest(${personId}::uuid, ${otherId}::uuid))`;
 
     await block();
-    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBe(false);
+    expect(await act.queuePassForRequest(request?.id ?? "", crypto.randomUUID())).toBeNull();
 
     // Without the block the same request finds the plan; a block made afterwards stops the send.
     await sql`delete from blocks where ${personId} in (person_a, person_b)`;
     const passId = crypto.randomUUID();
-    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(true);
+    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(false);
     expect(await act.canSend(passId)).toEqual({ ok: true });
     await block();
     expect(await act.canSend(passId)).toEqual({ ok: false, reason: "not_available" });
@@ -220,7 +232,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
       insert into requests (person_id, text, expires_at)
       values (${personId}, ${words}, ${new Date(startsAt.getTime() + 86_400_000)}) returning id`;
     const passId = crypto.randomUUID();
-    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(true);
+    expect(await act.queuePassForRequest(request?.id ?? "", passId)).toBe(false);
 
     const [pass] = await sql<{ reason: string; textReason: string | null }[]>`
       select reason, text_reason from passes where id = ${passId}`;

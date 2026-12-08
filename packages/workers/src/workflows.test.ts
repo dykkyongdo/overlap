@@ -93,7 +93,7 @@ function fakes(plan: PassPlan) {
     queuePassForRequest: async (_id, passId) => {
       log.searches++;
       if (log.published) log.queuedPass = passId;
-      return log.published;
+      return log.published ? false : null;
     },
     setRequestStatus: async (_id, status) => {
       log.statuses.push(status);

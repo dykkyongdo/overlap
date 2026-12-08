@@ -378,11 +378,13 @@ export function createActivities(
 
     /**
      * Finds the soonest live plan in the member's city, before the request expires, that they
-     * haven't been offered, and queues a pass for it with the given id. True if the pass exists.
+     * haven't been offered, and queues a pass for it with the given id. Returns whether it is
+     * offerable at once (its plan or source approved, 0036: `approved` already, no option number),
+     * or null if there is no pass. Any other waits for a person as `suggested`.
      * ponytail: matches any word of the request against the plan's text (Postgres full-text,
      * OR'd). The agent's Claude search (M4) does the real matching.
      */
-    async queuePassForRequest(requestId: string, passId: string): Promise<boolean> {
+    async queuePassForRequest(requestId: string, passId: string): Promise<boolean | null> {
       const [req] = await sql<
         { text: string }[]
       >`select text from requests where id = ${requestId}`;
@@ -397,15 +399,19 @@ export function createActivities(
           where r.id = ${requestId} and r.status = 'open' and r.text ~ '[^[:space:]]'
         ), pick as (
           -- plans_for is the agent's search too (packages/agent/src/db.ts), blocks included.
-          select pl.id from r, plans_for(r.person_id, r.text, now(), r.expires_at) pl
+          select pl.id, offerable_at_once(pl) as offerable
+          from r, plans_for(r.person_id, r.text, now(), r.expires_at) pl
           order by pl.starts_at limit 1
         )
-        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked)
-        select ${passId}, r.person_id, pick.id, ${reason}, ${textReason}, 'maybe', ${passWorkflowId(passId)}, true
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked,
+                            status)
+        select ${passId}, r.person_id, pick.id, ${reason}, ${textReason}, 'maybe', ${passWorkflowId(passId)}, true,
+               case when pick.offerable then 'approved' else 'suggested' end
         from r, pick
         on conflict do nothing`;
-      const [row] = await sql`select 1 from passes where id = ${passId}`;
-      return row !== undefined;
+      const [row] = await sql<{ offerable: boolean }[]>`
+        select status <> 'suggested' as offerable from passes where id = ${passId}`;
+      return row ? row.offerable : null;
     },
 
     async setRequestStatus(requestId: string, status: RequestStatus): Promise<void> {

@@ -272,6 +272,7 @@ async function intro(introId: string): Promise<string> {
 /**
  * Keeps looking for a plan that fits an open request until it expires. Id: request-<id>.
  * Looks every 6 hours, or at once on a newPlan signal (sent when a plan is published).
+ * A plan offerable at once (design 0005, section 3, rule 1) is texted with no approval.
  */
 export const RequestWorkflow = (requestId: string) => endIfGone(() => request(requestId));
 
@@ -287,10 +288,14 @@ async function request(requestId: string): Promise<string> {
   while (Date.now() < expiresAt) {
     // Reset before looking, so a plan published while we look still wakes the wait below.
     woken = false;
-    if (await act.queuePassForRequest(requestId, passId)) {
+    // patched: a request running when this deploys replays its earlier looks, where true meant
+    // a pass exists (decision 0009). Now null means none, and true offerable at once (0036).
+    const offerable = patched("request-offerable");
+    const found = await act.queuePassForRequest(requestId, passId);
+    if (offerable ? found !== null : found) {
       // The pass outlives this workflow, which ends now.
       await startChild(PassWorkflow, {
-        args: [passId],
+        args: [passId, offerable && found ? "approved" : false],
         workflowId: passWorkflowId(passId),
         parentClosePolicy: ParentClosePolicy.ABANDON,
       });
