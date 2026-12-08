@@ -1,6 +1,6 @@
 // Plays Sam's story (design 0001, section 1), the two-member story (design 0004, section 1) and
-// a standing ask found by the daily import (design 0005, section 7) end to end, locally: four
-// days in about a minute.
+// a standing ask found by the daily import (design 0005, section 7) end to end, locally: days
+// in about a minute.
 //
 //   Terminal 1:  pnpm --filter @overlap/agent dev:story   # wrangler dev, Temporal calls to :7244
 //   Terminal 2:  pnpm story
@@ -20,11 +20,11 @@
 // Postgres stays for a look, and the next run deletes it first.
 //
 // The second member, Priya, is seeded already holding a pass to the same plan and wanting
-// company. ponytail: her sign-up and her own ask aren't played; they'd be a browser and a fourth
+// company. ponytail: her sign-up and her own ask aren't played; they'd be a browser and another
 // Claude turn, and the sign-up page has its own tests.
 //
-// The import reads one feed, the story's own, served by this script: every other source in the
-// local database is recorded as "story: not fetched" until its next real import.
+// The import reads one feed, the story's own, supplied in place of fetch: every other source in
+// the local database is recorded as "story: not fetched" until its next real import.
 //
 // It drives the agent from outside, as Twilio and the owner would: it runs the agent's
 // fake-inbound script and reads ADMIN_TOKEN from packages/agent/.dev.vars, by path, and imports
@@ -429,7 +429,12 @@ async function standingAsk() {
       workflowId: `story-import-${Date.now()}`,
       taskQueue: TASK_QUEUE,
     });
+    // A feed that fails is recorded, not thrown, so check it here rather than time out later.
+    const [src] = await sql<{ last_error: string | null }[]>`
+      select last_error from sources where id = ${SOURCE}`;
+    if (src?.last_error) throw new Error(`the story's feed: ${src.last_error}`);
     await step(`Import: ${result}`);
+    return result;
   };
   await runImport();
   const [pass] = await until("the standing ask's pass", async () => {
@@ -446,7 +451,11 @@ async function standingAsk() {
   if (!offer.includes("You asked me to tell you about")) throw new Error(`the text: ${offer}`);
   await step(`Offer, with no person in between: ${offer}`);
 
-  await runImport();
+  const again = await runImport();
+  if (!/\b0 standing asks$/.test(again)) throw new Error(`the second import: ${again}`);
+  const [plans] = await sql<{ n: number }[]>`
+    select count(*)::int as n from plans where source_id = ${SOURCE}`;
+  if (plans?.n !== 2) throw new Error(`${plans?.n} story plans, not 2`);
   const passes = await askPasses();
   if (passes.length !== 1) throw new Error(`${passes.length} passes for one ask in one week`);
   await step("A second import the same week: nothing more for that ask");
