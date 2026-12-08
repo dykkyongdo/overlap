@@ -1,6 +1,6 @@
 # 0005 design: ask, and it finds the thing
 
-- **Status:** Proposed build plan, being built: F1.1 to F1.5 (the migration, the iCal parser, the daily import, the admin routes for sources and plans, the inbox's Sources page and add-a-plan form) are done; the rest is not.
+- **Status:** Built: F1 to F4, and F5's story and docs. The owner's done-when run in production and the v0.3.0 tag remain.
 - **Date:** 2026-12-02
 - **Builds on:** Accepted decisions [0035](../decisions/0035-an-ai-social-agent-asking-first.md) (asking first, standing asks, the forwarded link, on top of the listing platforms), [0036](../decisions/0036-approve-a-source-for-asked-answers.md) (a person approves a source once), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) (overlap finds events; answers to a question don't count against the weekly limit), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (approved plans go out at once when asked for), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits are server rules), [0018](../decisions/0018-safety-before-launch.md) and [0024](../decisions/0024-introductions-both-say-yes.md) (blocks, checked in SQL), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set), [0017](../decisions/0017-migrations-dbmate.md).
 - **Follows:** [design 0004](0004-safety.md), shipped as v0.2.0. It takes M1 to M3 of [design 0002](0002-find-coordinate-book.md); the relayed thread and booking stay there.
@@ -68,7 +68,7 @@ Three rules shape the build:
   - `off_at`: a person switched it off. Not `cancelled`, which means the plan itself isn't happening.
 - **Offerable at once** (a SQL function): not switched off, and either `approved_at` is set or the plan's source is `approved`. A plan with neither can still be found; it waits for a person, as every asked pass does today.
 - **`plans_for`** also hides, from a member whose limit is "free only", any plan whose price isn't known to be 0. Luma's feed carries no price [V], so those members see only plans known to be free: the library's, and typed-in ones whose price was given as 0. A higher limit hides a plan whose known price is over it, and not one whose price is unknown. [I]
-- **`passes`** gains `option_no` (1 to 3) and `offer_key` for options sent together, and `share_token` for the forwarded link.
+- **`passes`** gains `option_no` (1 to 3; the options of one text share their `sent_at`, which tells the newest list from an older one) and `share_token` for the forwarded link.
 - **`standing_asks`** (new): the member, their words, `active` or `dropped`, and when it last sent.
 
 An imported plan has no meeting point; `meet_point` stays required for typed-in plans and is empty for imported ones, and the texts fall back to the venue.
@@ -87,7 +87,7 @@ An imported plan has no meeting point; `meet_point` stays required for typed-in 
 
 ## 6. Answering at once
 
-1. `search_plans` returns up to 3 plans, each marked offerable or not.
+1. `search_plans` returns up to 10 plans, each marked offerable or not, so the model can choose the best one to three.
 2. A new tool, `offer_options`, takes 1 to 3 plan ids. The server checks each is offerable at once to this member (the rule in section 4, inside `plans_for`, so blocks and limits apply), writes one text from `copy.ts` with the plans' own facts, and saves one pass per option: asked for, already sent.
 3. A plan that isn't offerable goes through `queue_pass`, as today: a person approves it.
 4. **The pick is a fast-path word.** "1", "2" or "3" while options are open accepts that pass with no model call, and the others end. With no open options, a digit goes to the agent as any text does. Open means the digit came after the list's text went out and is the next thing they sent; a digit sent before they had the list, or after another text, goes to the agent.
@@ -101,7 +101,7 @@ Answers to a question don't count against the weekly limit (0022); only the plan
 
 - Kept by the tool `keep_standing_ask(words)`, dropped by `drop_standing_ask`, and listed in the member's context so the agent can match "drop the climbing one". A fourth is refused by the server. STOP ends them all.
 - **Not the open request of design 0001:** that one ends within 14 days and is found by `RequestWorkflow`. A standing ask doesn't expire.
-- **Matching** runs as the last step of each import: for each active ask that hasn't sent in 7 days, the soonest new plan `plans_for` finds for its words. An offerable plan goes out as one option; another waits for a person. Texts go between 9 am and 9 pm, and each is keyed by the ask and the plan, so a retry sends once.
+- **Matching** runs as the last step of each import: for each active ask that hasn't sent in 7 days, the soonest plan in the next 14 days that `plans_for` finds for its words. An offerable plan goes out at once, as a pass with no option number; another waits for a person. Texts go between 9 am and 9 pm, and each is keyed by the ask and the plan, so a retry sends once.
 - It rides the daily import, so no workflow waits per ask.
 
 ## 8. The rest of 0035
@@ -168,7 +168,22 @@ One iteration is one pull request. 21 iterations after this document.
 
 **The done-when run,** from the owner's phone: approve a source; ask for Saturday and pick an option; keep a standing ask and get its text after an import; read the day's offers and switch one off; forward a link and open it.
 
-**Ships as v0.3.0** once F1 to F5 work end to end.
+**Settled while building.** What changed from the plan, by iteration:
+
+- **F1.3, F1.7:** the import's limits, the Schedule's name and the library's own reader are in section 5 ("As built", "Being polite").
+- **F2.1:** a cost limit hides a plan of unknown price only for "free only" (section 4).
+- **F2.2:** `offer_options` checks each plan is offerable again as it writes it, and undoes the passes it wrote if a later write fails. Each option carries its date, since a search can span two Saturdays.
+- **F2.3:** a digit is a pick only if the list went out and the digit is the next thing they sent, timed on Postgres's clock when the list is written (section 6, item 4). The yes is written last.
+- **F2.4:** the daily read lists every plan from a source, not approved by a person, that went out in the last day as an option or as a standing ask's match. `// ponytail: an asked pass a person approved on its own shows too; a pass doesn't record who approved it.`
+- **F3.1:** a week is 168 hours, so it is the same across a clock change. The limit of 3 is a trigger that locks the member's row without blocking other inserts.
+- **F3.3:** the match takes the soonest findable plan in the next 14 days, not only plans the import just added; `plans_for` already leaves out plans the member had a pass for. The week starts when the match is written, so a match waiting for a person keeps its ask quiet too. An offerable match is written approved, with no option number, and texted between 9 am and 9 pm with no person in between (`PassWorkflow(id, "approved")`); the others wait in the inbox. A plan starting before the next texting time is skipped, and one ask that fails doesn't stop the rest. The text is the pass offer with "You asked me to tell you about <words>." and the stop line.
+- **F4.1:** "last plan" is the latest answered plan; "didn't make it" doesn't count, as it says nothing about how a plan went. One line of their note.
+- **F4.2:** every pass gets a `share_token` (22 characters, base64url) when written, and the route serves it only while the pass is accepted. After the plan it says "over" (410); after a STOP, or for any other token, it is not found.
+- **F4.3:** the link goes in the "You're in" text, once the worker knows the web's address (`WEB_URL`, from Terraform's `web_url`; runbook, "The forwarded link"). The page isn't indexed and its listing link sends no referrer.
+- **F4.4:** "How it works" lives only in the MVP, which takes no new features, so it is unchanged. The terms now list what a standing ask sends.
+- **F5.1:** `pnpm story` keeps a standing ask (a fourth Claude turn) and runs the import twice against a feed it serves: one text, then nothing more that week.
+
+**Ships as v0.3.0** once F1 to F5 work end to end: the owner's run in `infra/deploy-runbook.md`, "The done-when run (design 0005, F5)".
 
 **Needed from the owner:** which feeds to approve first (F1.6), and whether Luma's feed is fine to use before a lawyer reads its terms (section 11).
 

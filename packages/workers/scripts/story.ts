@@ -1,10 +1,11 @@
-// Plays Sam's story (design 0001, section 1) and the two-member story (design 0004, section 1)
-// end to end, locally: four days in about a minute.
+// Plays Sam's story (design 0001, section 1), the two-member story (design 0004, section 1) and
+// a standing ask found by the daily import (design 0005, section 7) end to end, locally: days
+// in about a minute.
 //
 //   Terminal 1:  pnpm --filter @overlap/agent dev:story   # wrangler dev, Temporal calls to :7244
 //   Terminal 2:  pnpm story
 //
-// Real: the agent Worker and its Durable Objects, Claude (three turns, a few cents), Postgres, the
+// Real: the agent Worker and its Durable Objects, Claude (four turns, a few cents), Postgres, the
 // workflows and their activities. Not real: Temporal. The workflows run on Temporal's
 // time-skipping test server, so the reminder and the day-after question come in seconds, and
 // this script answers the agent's three HTTP calls (start, signal, cancel) on its behalf.
@@ -19,8 +20,11 @@
 // Postgres stays for a look, and the next run deletes it first.
 //
 // The second member, Priya, is seeded already holding a pass to the same plan and wanting
-// company. ponytail: her sign-up and her own ask aren't played; they'd be a browser and a fourth
+// company. ponytail: her sign-up and her own ask aren't played; they'd be a browser and another
 // Claude turn, and the sign-up page has its own tests.
+//
+// The import reads one feed, the story's own, supplied in place of fetch: every other source in
+// the local database is recorded as "story: not fetched" until its next real import.
 //
 // It drives the agent from outside, as Twilio and the owner would: it runs the agent's
 // fake-inbound script and reads ADMIN_TOKEN from packages/agent/.dev.vars, by path, and imports
@@ -50,6 +54,8 @@ const PERSON = "00000000-0000-4000-8000-00000000500a";
 const PLAN = "00000000-0000-4000-8000-00000000500b";
 const PRIYA_PHONE = "+16045550101";
 const PRIYA = "00000000-0000-4000-8000-00000000500c";
+const SOURCE = "00000000-0000-4000-8000-00000000500d";
+const FEED = "https://story.example/climbing.ics";
 const TEMPORAL_PORT = 7244; // dev:story points the agent here
 const AGENT = "http://localhost:8787";
 const AGENT_DIR = new URL("../../agent/", import.meta.url);
@@ -176,7 +182,13 @@ async function seed() {
   await sql`delete from reports where person_id in (${PERSON}, ${PRIYA})`;
   // Passes, introductions and blocks cascade.
   await sql`delete from people where phone in (${PHONE}, ${PRIYA_PHONE}) or id in (${PERSON}, ${PRIYA})`;
-  await sql`delete from plans where id = ${PLAN}`;
+  await sql`delete from plans where id = ${PLAN} or source_id = ${SOURCE}`;
+  await sql`delete from sources where id = ${SOURCE} or url = ${FEED}`;
+  // An approved source, so a plan from it may go out at once (decision 0036).
+  await sql`
+    insert into sources (id, name, url, city, timezone, status, approved_by, approved_at)
+    values (${SOURCE}, 'Story climbing gym', ${FEED}, 'Vancouver', ${TZ}, 'approved', 'owner',
+            now())`;
   const startsAt = localDayAt(new Date(), TZ, 3, 18);
   await sql`
     insert into people (id, phone, first_name, city, timezone, about)
@@ -269,6 +281,7 @@ async function story() {
   // Checked before the report: its "who" question names Sam to Priya, as it should by then.
   await namesOnlyWhenIntroduced();
   await report();
+  await standingAsk();
 
   // The transcripts, as saved.
   for (const [name, phone] of [
@@ -283,7 +296,7 @@ async function story() {
       console.log(`  ${who} ${r.kind.padEnd(16)} ${r.body}`);
     }
   }
-  console.log("\nThe story played out. The Worker's log (terminal 1) has the three turns' cost.");
+  console.log("\nThe story played out. The Worker's log (terminal 1) has the four turns' cost.");
 }
 
 /**
@@ -377,6 +390,78 @@ async function report() {
 }
 
 /**
+ * The story's feed: two climbing nights from the approved source, 10 and 11 days out on real
+ * time, so both are still ahead of Temporal's clock, which has run days ahead by now.
+ */
+async function storyFeed(url: string): Promise<string> {
+  if (url !== FEED) throw new Error("story: not fetched");
+  const ics = (days: number) =>
+    new Date(Date.now() + days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, "");
+  const event = (uid: string, days: number) =>
+    `BEGIN:VEVENT\r\nUID:${uid}\r\nDTSTART:${ics(days)}\r\nSUMMARY:Climbing night\r\nLOCATION:The Hive\r\nDESCRIPTION:Bouldering for all levels.\r\nEND:VEVENT\r\n`;
+  return `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${event("story-1", 10)}${event("story-2", 11)}END:VCALENDAR\r\n`;
+}
+
+/** Sam's passes to the story source's plans. */
+const askPasses = () => sql<{ id: string; status: string }[]>`
+  select p.id, p.status from passes p join plans pl on pl.id = p.plan_id
+  where p.person_id = ${PERSON} and pl.source_id = ${SOURCE}`;
+
+/**
+ * Design 0005, section 7: Sam keeps a standing ask; the next import brings a climbing night from
+ * an approved source, and it goes out at once, once. A second import the same week sends nothing,
+ * though the feed has another climbing night.
+ */
+async function standingAsk() {
+  const heard = (await sentTo(PHONE)).length;
+  sam("tell me whenever there's a climbing night");
+  const ask = await until("a standing ask (did Claude call keep_standing_ask?)", async () => {
+    const [row] = await sql<{ words: string }[]>`
+      select words from standing_asks where person_id = ${PERSON} and status = 'active'`;
+    return row;
+  });
+  if (!/climb/i.test(ask.words)) throw new Error(`the standing ask is "${ask.words}"`);
+  await step(`Agent replied: ${await until("the reply about the ask", nextTo(PHONE, heard))}`);
+  await step(`Standing ask kept: "${ask.words}"`);
+
+  const runImport = async () => {
+    const result = await env.client.workflow.execute("ImportWorkflow", {
+      workflowId: `story-import-${Date.now()}`,
+      taskQueue: TASK_QUEUE,
+    });
+    // A feed that fails is recorded, not thrown, so check it here rather than time out later.
+    const [src] = await sql<{ last_error: string | null }[]>`
+      select last_error from sources where id = ${SOURCE}`;
+    if (src?.last_error) throw new Error(`the story's feed: ${src.last_error}`);
+    await step(`Import: ${result}`);
+    return result;
+  };
+  await runImport();
+  const [pass] = await until("the standing ask's pass", async () => {
+    const rows = await askPasses();
+    return rows.length ? rows : undefined;
+  });
+  if (!pass) throw new Error("no pass");
+  const offer = await until("the standing ask's text", async () => {
+    await skipTo(nextTextingTime(new Date(await env.currentTimeMs()), TZ));
+    const [m] = await sql<{ body: string }[]>`
+      select body from messages where pass_id = ${pass.id} and kind = 'offer'`;
+    return m?.body;
+  });
+  if (!offer.includes("You asked me to tell you about")) throw new Error(`the text: ${offer}`);
+  await step(`Offer, with no person in between: ${offer}`);
+
+  const again = await runImport();
+  if (!/\b0 standing asks$/.test(again)) throw new Error(`the second import: ${again}`);
+  const [plans] = await sql<{ n: number }[]>`
+    select count(*)::int as n from plans where source_id = ${SOURCE}`;
+  if (plans?.n !== 2) throw new Error(`${plans?.n} story plans, not 2`);
+  const passes = await askPasses();
+  if (passes.length !== 1) throw new Error(`${passes.length} passes for one ask in one week`);
+  await step("A second import the same week: nothing more for that ask");
+}
+
+/**
  * The agent's three calls to Temporal (packages/agent/src/temporal.ts), passed to the test
  * server's client, with the answers temporal.ts expects: 409 for a second start of an id, 404
  * for a workflow that can't be found.
@@ -438,7 +523,7 @@ try {
       workflowsPath: fileURLToPath(new URL("../src/workflows.ts", import.meta.url)),
       logger: { log() {}, trace() {}, debug() {}, info() {}, warn() {}, error() {} },
     }),
-    activities: createActivities(sql),
+    activities: createActivities(sql, undefined, storyFeed),
   });
   await worker.runUntil(story());
 } catch (error) {
