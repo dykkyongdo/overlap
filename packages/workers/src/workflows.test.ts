@@ -298,6 +298,30 @@ test("a request finds a plan published later, woken by newPlan", async () => {
   }
 }, 30_000);
 
+test("a request's offerable find is texted with no approval", async () => {
+  const shared = env; // its own test server, as above
+  env = await TestWorkflowEnvironment.createTimeSkipping();
+  try {
+    const { log, activities } = fakes(await planIn(5));
+    activities.queuePassForRequest = async () => true;
+    const taskQueue = `q${n++}`;
+    await (await worker(activities, taskQueue)).runUntil(async () => {
+      await env.client.workflow.execute(RequestWorkflow, {
+        args: ["r1"],
+        workflowId: `request-${taskQueue}`,
+        taskQueue,
+      });
+      // The abandoned pass runs on: past the next texting time, it has sent the offer unasked.
+      await env.sleep(DAY);
+    });
+    expect(kinds(log)).toEqual(["offer"]);
+    expect(log.statuses).toEqual(["found", "sent"]);
+  } finally {
+    await env.teardown();
+    env = shared;
+  }
+}, 30_000);
+
 test("a request with nothing found expires and says so", async () => {
   const { log, activities } = fakes(await planIn(2));
   const taskQueue = `q${n++}`;

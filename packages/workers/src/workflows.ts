@@ -290,12 +290,13 @@ async function request(requestId: string): Promise<string> {
     woken = false;
     // patched: a request running when this deploys replays its earlier looks, where true meant
     // a pass exists (decision 0009). Now null means none, and true offerable at once (0036).
-    const offerable = patched("request-offerable");
+    // A replayed look with no marker gets false here, a live one true (SDK 1.24 patchInternal).
+    const newSearch = patched("request-offerable");
     const found = await act.queuePassForRequest(requestId, passId);
-    if (offerable ? found !== null : found) {
+    if (newSearch ? found !== null : found) {
       // The pass outlives this workflow, which ends now.
       await startChild(PassWorkflow, {
-        args: [passId, offerable && found ? "approved" : false],
+        args: [passId, newSearch && found ? "approved" : false],
         workflowId: passWorkflowId(passId),
         parentClosePolicy: ParentClosePolicy.ABANDON,
       });

@@ -181,6 +181,7 @@ One iteration is one pull request. 21 iterations after this document.
 - **F4.2:** every pass gets a `share_token` (22 characters, base64url) when written, and the route serves it only while the pass is accepted. After the plan it says "over" (410); after a STOP, or for any other token, it is not found.
 - **F4.3:** the link goes in the "You're in" text, once the worker knows the web's address (`WEB_URL`, from Terraform's `web_url`; runbook, "The forwarded link"). The page isn't indexed and its listing link sends no referrer.
 - **F4.4:** "How it works" lives only in the MVP, which takes no new features, so it is unchanged. The terms now list what a standing ask sends.
+- **After F5.1:** an open request (design 0001) now reads the rule too: an offerable find is written approved and texted with no person in between, like a standing ask's match; any other waits as before. The comment in `20261204000000_offerable.sql` saying only the agent's search reads it is out of date; applied migrations stay as they are.
 - **F5.1:** `pnpm story` keeps a standing ask (a fourth Claude turn) and runs the import twice against a feed it serves: one text, then nothing more that week.
 
 **Ships as v0.3.0** once F1 to F5 work end to end: the owner's run in `infra/deploy-runbook.md`, "The done-when run (design 0005, F5)".
