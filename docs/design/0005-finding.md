@@ -1,6 +1,6 @@
 # 0005 design: ask, and it finds the thing
 
-- **Status:** Built: F1 to F4, and F5's story and docs. The owner's done-when run in production and the v0.3.0 tag remain.
+- **Status:** Shipped as v0.3.0 after the owner's done-when run in production.
 - **Date:** 2026-12-02
 - **Builds on:** Accepted decisions [0035](../decisions/0035-an-ai-social-agent-asking-first.md) (asking first, standing asks, the forwarded link, on top of the listing platforms), [0036](../decisions/0036-approve-a-source-for-asked-answers.md) (a person approves a source once), [0022](../decisions/0022-find-events-and-stay-in-the-chat.md) (overlap finds events; answers to a question don't count against the weekly limit), [0029](../decisions/0029-weekly-rhythm-and-plan-approval.md) (approved plans go out at once when asked for), [0030](../decisions/0030-sensitive-words-and-hard-limits.md) (hard limits are server rules), [0018](../decisions/0018-safety-before-launch.md) and [0024](../decisions/0024-introductions-both-say-yes.md) (blocks, checked in SQL), [0026](../decisions/0026-evals-and-cost-cap.md) (the golden set), [0017](../decisions/0017-migrations-dbmate.md).
 - **Follows:** [design 0004](0004-safety.md), shipped as v0.2.0. It takes M1 to M3 of [design 0002](0002-find-coordinate-book.md); the relayed thread and booking stay there.
