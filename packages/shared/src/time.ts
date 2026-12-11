@@ -82,8 +82,8 @@ export function localDayAt(instant: Date, timeZone: string, dayShift: number, ho
 /**
  * The first start after now of a weekly plan: the weekday (0 is Sunday) at the local hour and
  * minute, in its time zone (design 0006, section 5). The wall-clock time is kept across a clock
- * change. Always within the next 7 days, so the import, run daily, makes each session about a
- * week ahead, and a day it misses is made the next.
+ * change. Always within the next 7 days, so the import, run daily, makes each session up to a
+ * week ahead (6 days, the day after the last one), and a day it misses is made the next.
  */
 export function nextWeekly(
   now: Date,

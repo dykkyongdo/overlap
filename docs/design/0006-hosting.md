@@ -10,7 +10,7 @@
 
 ## 1. The slice in one story
 
-> The owner adds a series in the inbox: *Thursday run + coffee, 6:30pm, Kits Beach, meet at the pool steps, 8 people.* Each night's import makes the session a week ahead.
+> The owner adds a series in the inbox: *Thursday run + coffee, 6:30pm, Kits Beach, meet at the pool steps, 8 people.* Each night's import makes the next session, up to a week ahead.
 > Tuesday morning the inbox lists the members the session fits, with Sam and Ana first: they came last week and said it went well. The owner approves six. That evening each gets a pass: *"…People from last time are invited."* Five say yes.
 > Wednesday at 10am Sam gets: *"Would you get to the run 10 minutes early tomorrow and say hi as people arrive? I'll tell you who's coming. YES or NO"*. Sam: *"yes"*. *"Thanks, Sam. Coming so far: Ana, Bo, Cy, Di."*
 > Thursday at 9am all five get *"Still in for the run today at 6:30pm? YES or NO"*. Di: *"can't make it"*. At noon Sam gets *"4 still in: Ana, Bo, Cy. Meet at the pool steps."*
@@ -75,7 +75,7 @@ Three rules shape the build:
 ## 5. Series and sessions (H1)
 
 - **The owner adds a series** in the inbox's new Series page, and can pause or end one. A paused series makes no new sessions; the ones already made go ahead.
-- **The import makes the sessions.** As a last step before standing asks, each active series gets its session for the same weekday a week ahead, if it hasn't one: approved (it's overlap's own), hosted, and offerable at once. The local time is kept across a clock change. Made in the import, so no new Schedule.
+- **The import makes the sessions.** As a last step before standing asks, each active series gets its next session, up to a week ahead (the first after now, so a series added on a Monday has its Thursday that week), if it hasn't one to come: approved (it's overlap's own), hosted, and offerable at once. The local time is kept across a clock change. Made in the import, so no new Schedule.
 - **Each session starts a `SessionWorkflow`** (id `session-<planId>`), which sleeps until the day before.
 
 ## 6. Greeter, "still in?" and the call (H2)

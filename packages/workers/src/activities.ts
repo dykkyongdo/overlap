@@ -591,9 +591,11 @@ export function createActivities(
     /**
      * Each active series gets its next session, if it hasn't one (design 0006, section 5): a
      * hosted plan, approved, as it's overlap's own, so it may be offered at once. Safe to run
-     * twice: a session is unique by its series and start.
+     * twice: a session is unique by its series and start, and a series with a live session to
+     * come gets none, so one whose time was changed doesn't get two that week. A series that
+     * fails (a bad time zone) is counted, not thrown, so the others and standing asks still go.
      */
-    async makeSessions(): Promise<number> {
+    async makeSessions(): Promise<{ made: number; failed: number }> {
       const series = await sql<
         { id: string; timezone: string; weekday: number; hour: number; minute: number }[]
       >`
@@ -601,18 +603,26 @@ export function createActivities(
                extract(minute from starts_at)::int as minute
         from series where status = 'active'`;
       let made = 0;
+      let failed = 0;
       for (const s of series) {
-        const startsAt = nextWeekly(new Date(), s.timezone, s.weekday, s.hour, s.minute);
-        const inserted = await sql`
-          insert into plans (title, description, tags, city, timezone, venue, meet_point, starts_at,
-                             ends_at, capacity, series_id, hosted, approved_at)
-          select title, description, tags, city, timezone, venue, meet_point, ${startsAt},
-                 ${startsAt}::timestamptz + make_interval(mins => minutes), capacity, id, true, now()
-          from series where id = ${s.id}
-          on conflict (series_id, starts_at) do nothing`;
-        made += inserted.count;
+        try {
+          const startsAt = nextWeekly(new Date(), s.timezone, s.weekday, s.hour, s.minute);
+          const inserted = await sql`
+            insert into plans (title, description, tags, city, timezone, venue, meet_point,
+                               starts_at, ends_at, capacity, series_id, hosted, approved_at)
+            select title, description, tags, city, timezone, venue, meet_point, ${startsAt},
+                   ${startsAt}::timestamptz + make_interval(mins => minutes), capacity, id, true,
+                   now()
+            from series where id = ${s.id}
+              and not exists (select 1 from plans p where p.series_id = series.id
+                              and p.status = 'live' and p.starts_at > now())
+            on conflict (series_id, starts_at) do nothing`;
+          made += inserted.count;
+        } catch {
+          failed++;
+        }
       }
-      return made;
+      return { made, failed };
     },
   };
 }

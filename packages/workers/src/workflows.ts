@@ -330,7 +330,7 @@ export async function ImportWorkflow(): Promise<string> {
   }
   const done = await act.finishPassedPlans();
   // overlap's own weekly plans (design 0006, section 5), before standing asks so they find them.
-  const sessions = patched("series-sessions") ? await act.makeSessions() : 0;
+  const sessions = patched("series-sessions") ? await act.makeSessions() : { made: 0, failed: 0 };
 
   // Then standing asks (design 0005, section 7), so today's plans are found. Each match is a pass
   // with its own workflow, which outlives this one. patched: an import running when this deploys
@@ -352,5 +352,5 @@ export async function ImportWorkflow(): Promise<string> {
       }
     }
   }
-  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions} sessions, ${asks} standing asks`;
+  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions.made} sessions (${sessions.failed} failed), ${asks} standing asks`;
 }
