@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fromLocal, localDayAt, toLocal } from "./time.ts";
+import { fromLocal, localDayAt, nextWeekly, toLocal } from "./time.ts";
 
 const VAN = "America/Vancouver";
 
@@ -81,5 +81,35 @@ describe("localDayAt", () => {
       day: 11,
       hour: 10,
     });
+  });
+});
+
+describe("nextWeekly", () => {
+  const TO = "America/Toronto";
+  const THU = 4;
+
+  test("across spring forward (Toronto, Mar 14, 2027): 6:30 pm stays 6:30 pm, now UTC-4", () => {
+    const now = new Date("2027-03-12T17:00:00Z"); // Friday noon, UTC-5
+    expect(nextWeekly(now, TO, THU, 18, 30).toISOString()).toBe("2027-03-18T22:30:00.000Z");
+  });
+
+  test("across fall back (Toronto, Nov 1, 2026): 6:30 pm stays 6:30 pm, now UTC-5", () => {
+    const now = new Date("2026-10-30T16:00:00Z"); // Friday noon, UTC-4
+    expect(nextWeekly(now, TO, THU, 18, 30).toISOString()).toBe("2026-11-05T23:30:00.000Z");
+  });
+
+  test("on the day: today's session before it starts, next week's from its start", () => {
+    const start = "2026-12-11T01:30:00.000Z"; // Thursday Dec 10, 6:30 pm in Vancouver
+    expect(nextWeekly(new Date("2026-12-11T00:00:00Z"), VAN, THU, 18, 30).toISOString()).toBe(
+      start,
+    );
+    expect(nextWeekly(new Date(start), VAN, THU, 18, 30).toISOString()).toBe(
+      "2026-12-18T01:30:00.000Z",
+    );
+  });
+
+  test("Sunday is 0, and a late start is on the local day, not the UTC one", () => {
+    const now = new Date("2026-12-11T20:00:00Z"); // Friday
+    expect(nextWeekly(now, VAN, 0, 23, 0).toISOString()).toBe("2026-12-14T06:00:00.000Z");
   });
 });

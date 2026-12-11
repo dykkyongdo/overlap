@@ -16,6 +16,7 @@ import {
   type IntroSide,
   type IntroStatus,
   nextTextingTime,
+  nextWeekly,
   type ParsedFeed,
   type PassStatus,
   type PersonStatus,
@@ -585,6 +586,33 @@ export function createActivities(
         update plans set status = 'done'
         where status = 'live' and coalesce(ends_at, starts_at + interval '3 hours') < now()`;
       return done.count;
+    },
+
+    /**
+     * Each active series gets its next session, if it hasn't one (design 0006, section 5): a
+     * hosted plan, approved, as it's overlap's own, so it may be offered at once. Safe to run
+     * twice: a session is unique by its series and start.
+     */
+    async makeSessions(): Promise<number> {
+      const series = await sql<
+        { id: string; timezone: string; weekday: number; hour: number; minute: number }[]
+      >`
+        select id, timezone, weekday, extract(hour from starts_at)::int as hour,
+               extract(minute from starts_at)::int as minute
+        from series where status = 'active'`;
+      let made = 0;
+      for (const s of series) {
+        const startsAt = nextWeekly(new Date(), s.timezone, s.weekday, s.hour, s.minute);
+        const inserted = await sql`
+          insert into plans (title, description, tags, city, timezone, venue, meet_point, starts_at,
+                             ends_at, capacity, series_id, hosted, approved_at)
+          select title, description, tags, city, timezone, venue, meet_point, ${startsAt},
+                 ${startsAt}::timestamptz + make_interval(mins => minutes), capacity, id, true, now()
+          from series where id = ${s.id}
+          on conflict (series_id, starts_at) do nothing`;
+        made += inserted.count;
+      }
+      return made;
     },
   };
 }

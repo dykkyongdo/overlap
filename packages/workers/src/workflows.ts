@@ -313,7 +313,7 @@ async function request(requestId: string): Promise<string> {
 /**
  * The daily import (design 0005, section 5), started by the Schedule worker.ts creates. One
  * activity per source, so a feed that fails doesn't stop the others. Then plans that are over
- * are marked done, and standing asks are matched.
+ * are marked done, each series gets its next session, and standing asks are matched.
  */
 export async function ImportWorkflow(): Promise<string> {
   const sources = await act.listImportSources();
@@ -329,6 +329,8 @@ export async function ImportWorkflow(): Promise<string> {
     }
   }
   const done = await act.finishPassedPlans();
+  // overlap's own weekly plans (design 0006, section 5), before standing asks so they find them.
+  const sessions = patched("series-sessions") ? await act.makeSessions() : 0;
 
   // Then standing asks (design 0005, section 7), so today's plans are found. Each match is a pass
   // with its own workflow, which outlives this one. patched: an import running when this deploys
@@ -350,5 +352,5 @@ export async function ImportWorkflow(): Promise<string> {
       }
     }
   }
-  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${asks} standing asks`;
+  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions} sessions, ${asks} standing asks`;
 }

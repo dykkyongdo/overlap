@@ -422,6 +422,35 @@ describe.skipIf(!url)("activities against Postgres", () => {
     await sql`delete from sources where id = ${id}`;
   });
 
+  test("each active series gets its next session once, approved and hosted; a paused one none", async () => {
+    const [series] = await sql<{ id: string }[]>`
+      insert into series (title, city, timezone, venue, meet_point, weekday, starts_at, minutes,
+                          capacity, created_by)
+      values ('Thursday run + coffee', ${CITY}, 'America/Vancouver', 'Test Beach', 'the pool steps',
+              4, '18:30', 90, 8, 'test')
+      returning id`;
+    const id = series?.id ?? "";
+    const sessions = () => sql<
+      { startsAt: Date; endsAt: Date; capacity: number; hosted: boolean; offerable: boolean }[]
+    >`
+      select starts_at, ends_at, capacity, hosted, offerable_at_once(plans) as offerable
+      from plans where series_id = ${id}`;
+
+    expect(await act.makeSessions()).toBeGreaterThanOrEqual(1);
+    expect(await act.makeSessions()).toBe(0); // tomorrow's run, or a retry
+    const [made, ...more] = await sessions();
+    expect(more).toEqual([]);
+    expect(made).toMatchObject({ capacity: 8, hosted: true, offerable: true });
+    expect((made?.endsAt.getTime() ?? 0) - (made?.startsAt.getTime() ?? 0)).toBe(90 * 60_000);
+    expect(made?.startsAt.getTime()).toBeGreaterThan(Date.now());
+
+    await sql`delete from plans where series_id = ${id}`;
+    await sql`update series set status = 'paused' where id = ${id}`;
+    await act.makeSessions();
+    expect(await sessions()).toEqual([]);
+    await sql`delete from series where id = ${id}`;
+  });
+
   test("the library's feed is read page by page until one is empty, once per event, as free", async () => {
     const url = "https://gateway.bibliocommons.com/v2/libraries/test/rss/events";
     await sql`delete from plans where source_id in (select id from sources where url = ${url})`;
