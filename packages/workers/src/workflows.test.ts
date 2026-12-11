@@ -315,7 +315,9 @@ test("a request's offerable find is texted with no approval", async () => {
       await env.sleep(DAY);
     });
     expect(kinds(log)).toEqual(["offer"]);
-    expect(log.statuses).toEqual(["found", "sent"]);
+    // Either order: the pass runs beside its parent, and inside texting hours it may send before
+    // the request is marked found.
+    expect([...log.statuses].sort()).toEqual(["found", "sent"]);
   } finally {
     await env.teardown();
     env = shared;
