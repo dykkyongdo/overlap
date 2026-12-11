@@ -2,7 +2,7 @@
 
 overlap is an AI social agent you text (decision 0035): text it what you feel like doing, and it finds the thing. A member signs up once and says what they're into in their own words. It also reaches out when a plan genuinely fits, with a pass that says why; they reply IN or tap I'm in, and after a yes it can offer someone to walk in with. The day after, it asks how it went.
 
-Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. Slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) shipped as v0.2.0. Slice 3 (design 0005: finding, with sources, a daily import, answers at once, standing asks and the forwarded link) is built; its production run and v0.3.0 are next. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
+Status: building v1 (Canada, starting in Vancouver; Cloudflare + Temporal + AWS). Slice 1 (design 0001) runs in production and texts only the owner's phone. Slice 2 (design 0004: REPORT and BLOCK, the owner's inbox, sign-up, introductions) shipped as v0.2.0. Slice 3 (design 0005: finding, with sources, a daily import, answers at once, standing asks and the forwarded link) shipped as v0.3.0. Hosting (design 0006, decision 0037) is next, as a proposed build plan. The Vercel MVP (`overlap-ebon.vercel.app`) stays up as a reference; no new features go into it. No users yet.
 
 @packages/app/AGENTS.md
 

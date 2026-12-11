@@ -24,7 +24,7 @@ This doc designs every surface a member sees in v1, one step per round. It chang
 | 3 | The texts | [`03-texts.html`](mockups/03-texts.html) | Drawn, waiting for the owner |
 | 4 | The pass page | | Not started |
 | 5 | Going together | | Not started |
-| 6 | Hosting | | Not started |
+| 6 | Hosting | [design 0006](0006-hosting.md) | Proposed build plan |
 | 7 | The day after | | Not started |
 
 Admin screens are out of scope: only the owner sees them.
