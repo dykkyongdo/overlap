@@ -78,3 +78,27 @@ export function localDayAt(instant: Date, timeZone: string, dayShift: number, ho
     timeZone,
   );
 }
+
+/**
+ * The first start after now of a weekly plan: the weekday (0 is Sunday) at the local hour and
+ * minute, in its time zone (design 0006, section 5). The wall-clock time is kept across a clock
+ * change. Always within the next 7 days, so the import, run daily, makes each session up to a
+ * week ahead (6 days, the day after the last one), and a day it misses is made the next.
+ */
+export function nextWeekly(
+  now: Date,
+  timeZone: string,
+  weekday: number,
+  hour: number,
+  minute: number,
+): Date {
+  const l = toLocal(now, timeZone);
+  for (let d = 0; ; d++) {
+    if (new Date(Date.UTC(l.year, l.month - 1, l.day + d)).getUTCDay() !== weekday) continue;
+    const start = fromLocal(
+      { year: l.year, month: l.month, day: l.day + d, hour, minute },
+      timeZone,
+    );
+    if (start > now) return start;
+  }
+}

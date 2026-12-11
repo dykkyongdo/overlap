@@ -110,6 +110,7 @@ function fakes(plan: PassPlan) {
         : { plans: 2, skipped: 1, error: null };
     },
     finishPassedPlans: async () => 3,
+    makeSessions: async () => ({ made: 2, failed: 0 }),
     matchStandingAsks: async () => [],
     queueStandingAskPass: async () => null,
   };
@@ -537,7 +538,9 @@ test("the import reads every source, and one that fails doesn't stop the others"
   const result = await (await worker(activities, taskQueue)).runUntil(
     env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
   );
-  expect(result).toBe("4 sources (2 failed), 4 plans, 3 done, 0 standing asks");
+  expect(result).toBe(
+    "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed), 0 standing asks",
+  );
   // A feed that can't be read is asked once; a failing database is tried three times.
   expect(log.imports).toEqual(["ok", "unreadable", "db-down", "db-down", "db-down", "ok-too"]);
   expect(ImportWorkflow.name).toBe(WORKFLOW_TYPES.import);
@@ -563,7 +566,9 @@ test("standing asks after the import: a pass for each match, none for a plan tak
     const result = await (await worker(activities, taskQueue)).runUntil(
       env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
     );
-    expect(result).toBe("4 sources (2 failed), 4 plans, 3 done, 2 standing asks");
+    expect(result).toBe(
+      "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed), 2 standing asks",
+    );
     expect(queued).toEqual(["sa1", "sa2", "sa3"]);
   } finally {
     await env.teardown();

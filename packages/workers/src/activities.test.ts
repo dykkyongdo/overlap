@@ -18,6 +18,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
   async function clear() {
     await sql`delete from people where phone in (${phone}, ${otherPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
+    await sql`delete from series where venue = 'Test Beach'`; // after its sessions
   }
 
   afterAll(async () => {
@@ -420,6 +421,45 @@ describe.skipIf(!url)("activities against Postgres", () => {
 
     await sql`delete from plans where source_id = ${id}`;
     await sql`delete from sources where id = ${id}`;
+  });
+
+  test("each active series gets its next session once, approved and hosted; a paused one none", async () => {
+    const add = async (timezone: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into series (title, city, timezone, venue, meet_point, weekday, starts_at, minutes,
+                            capacity, created_by)
+        values ('Thursday run + coffee', ${CITY}, ${timezone}, 'Test Beach', 'the pool steps',
+                4, '18:30', 90, 8, 'test')
+        returning id`;
+      return row?.id ?? "";
+    };
+    const id = await add("America/Vancouver");
+    const bad = await add("Mars/Olympus_Mons"); // fails alone; the good one is still made
+    const sessions = () => sql<
+      { startsAt: Date; endsAt: Date; capacity: number; hosted: boolean; offerable: boolean }[]
+    >`
+      select starts_at, ends_at, capacity, hosted, offerable_at_once(plans) as offerable
+      from plans where series_id = ${id}`;
+
+    expect((await act.makeSessions()).failed).toBeGreaterThanOrEqual(1);
+    await act.makeSessions(); // tomorrow's run, or a retry
+    const [made, ...more] = await sessions();
+    expect(more).toEqual([]);
+    expect(made).toMatchObject({ capacity: 8, hosted: true, offerable: true });
+    expect((made?.endsAt.getTime() ?? 0) - (made?.startsAt.getTime() ?? 0)).toBe(90 * 60_000);
+    expect(made?.startsAt.getTime()).toBeGreaterThan(Date.now());
+    await sql`delete from series where id = ${bad}`;
+
+    // The time is changed: the session to come stands, and no second one is made that week.
+    await sql`update series set starts_at = '19:00' where id = ${id}`;
+    await act.makeSessions();
+    expect(await sessions()).toHaveLength(1);
+
+    await sql`delete from plans where series_id = ${id}`;
+    await sql`update series set status = 'paused' where id = ${id}`;
+    await act.makeSessions();
+    expect(await sessions()).toEqual([]);
+    await sql`delete from series where id = ${id}`;
   });
 
   test("the library's feed is read page by page until one is empty, once per event, as free", async () => {
