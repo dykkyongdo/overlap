@@ -6,9 +6,11 @@ import intros from "../db/migrations/20261201000001_intros.sql?raw";
 import sources from "../db/migrations/20261202000002_sources.sql?raw";
 import sourceKind from "../db/migrations/20261203000001_source_kind.sql?raw";
 import series from "../db/migrations/20261210000000_series.sql?raw";
+import greeter from "../db/migrations/20261218000000_greeter_still_in.sql?raw";
 import {
   FEEDBACKS,
   FITS,
+  GREETER_ANSWERS,
   INTRO_STATUSES,
   MESSAGE_STATUSES,
   OPEN_PASS_STATUSES,
@@ -27,7 +29,14 @@ import {
 // Only what `up` leaves behind: a `down` section holds the list it goes back to.
 const up = (file: string) => file.split("-- migrate:down")[0] ?? "";
 const sql =
-  up(core) + up(dayAfter) + up(signUp) + up(intros) + up(sources) + up(sourceKind) + up(series);
+  up(core) +
+  up(dayAfter) +
+  up(signUp) +
+  up(intros) +
+  up(sources) +
+  up(sourceKind) +
+  up(series) +
+  up(greeter);
 const checkList = (values: readonly string[]) => `in (${values.map((v) => `'${v}'`).join(", ")})`;
 
 test.each([
@@ -35,6 +44,7 @@ test.each([
   ["plans.status", PLAN_STATUSES],
   ["passes.status", PASS_STATUSES],
   ["passes.fit", FITS],
+  ["passes.greeter", GREETER_ANSWERS],
   ["passes.feedback", FEEDBACKS],
   ["requests.status", REQUEST_STATUSES],
   ["messages.status", MESSAGE_STATUSES],
