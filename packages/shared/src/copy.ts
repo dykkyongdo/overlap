@@ -167,6 +167,20 @@ export const reminder = (plan: Plan) =>
     `Still on for tomorrow? ${timeOnly(plan.startsAt, plan.timezone)}, ${plan.title}, meet at ${meetAt(plan)}.`,
   );
 
+/** Asked the day before a hosted session, one member at a time (design 0006, section 6). */
+export const greeterAsk = (plan: Plan) =>
+  smsSafe(
+    `Would you get to ${plan.title} 10 minutes early tomorrow and say hi as people arrive? I'll tell you who's coming.`,
+  );
+
+/** The greeter's yes: the first names of everyone else with a yes, and nothing more (0037). */
+export const greeterNames = (firstName: string, names: string[]) =>
+  smsSafe(
+    names.length
+      ? `Thanks, ${firstName}. Coming so far: ${names.join(", ")}.`
+      : `Thanks, ${firstName}. Nobody else has said yes yet; I'll tell you who's coming on the day.`,
+  );
+
 /** One text, two questions: how it went, and whether they'd see anyone again (decision 0025). */
 export const followUp = (plan: Plan) =>
   smsSafe(`How was yesterday's ${plan.title}? Want to see any of them again?`);

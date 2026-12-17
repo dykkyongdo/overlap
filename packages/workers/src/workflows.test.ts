@@ -11,6 +11,7 @@ import {
   WORKFLOW_TYPES,
 } from "@overlap/shared";
 import { ApplicationFailure } from "@temporalio/activity";
+import type { WorkflowHandle } from "@temporalio/client";
 import { TestWorkflowEnvironment } from "@temporalio/testing";
 import {
   bundleWorkflowCode,
@@ -26,6 +27,7 @@ import {
   approve,
   cantMakeIt,
   feedback,
+  greeterAnswer,
   ImportWorkflow,
   IntroWorkflow,
   introAnswer,
@@ -33,6 +35,8 @@ import {
   PassWorkflow,
   RequestWorkflow,
   reject,
+  SessionWorkflow,
+  sessionCantMakeIt,
 } from "./workflows.ts";
 
 const TZ = "America/Vancouver";
@@ -70,6 +74,11 @@ function fakes(plan: PassPlan) {
     answers: undefined as { asker: boolean | null; other: boolean | null } | undefined,
     mayIntroduce: { offer: true, release: true },
     imports: [] as string[],
+    // A session: members with a yes, who was asked to greet and when, and the answers recorded.
+    candidates: [] as { passId: string; greetedBefore: boolean; acceptedAt: number }[],
+    asks: [] as { passId: string; at: number }[],
+    greeterAnswers: [] as [string, boolean][],
+    sessions: [] as string[],
   };
   const at = () => env.currentTimeMs();
   const activities: Activities = {
@@ -115,6 +124,16 @@ function fakes(plan: PassPlan) {
     makeSessions: async () => ({ made: 2, failed: 0 }),
     matchStandingAsks: async () => [],
     queueStandingAskPass: async () => null,
+    comingSessions: async () => log.sessions,
+    getSessionPlan: async () => ({ ...plan }),
+    greeterCandidates: async () =>
+      log.candidates.map((c) => ({
+        ...c,
+        host: false,
+        asked: log.asks.some((a) => a.passId === c.passId),
+      })),
+    askGreeter: async (passId) => void log.asks.push({ passId, at: await at() }),
+    answerGreeter: async (passId, yes) => void log.greeterAnswers.push([passId, yes]),
   };
   return { log, activities };
 }
@@ -593,7 +612,7 @@ test("the import reads every source, and one that fails doesn't stop the others"
     env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
   );
   expect(result).toBe(
-    "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed), 0 standing asks",
+    "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed, 0 started), 0 standing asks",
   );
   // A feed that can't be read is asked once; a failing database is tried three times.
   expect(log.imports).toEqual(["ok", "unreadable", "db-down", "db-down", "db-down", "ok-too"]);
@@ -621,9 +640,31 @@ test("standing asks after the import: a pass for each match, none for a plan tak
       env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}` }),
     );
     expect(result).toBe(
-      "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed), 2 standing asks",
+      "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed, 0 started), 2 standing asks",
     );
     expect(queued).toEqual(["sa1", "sa2", "sa3"]);
+  } finally {
+    await env.teardown();
+    env = shared;
+  }
+}, 30_000);
+
+test("the import starts each coming session's workflow once", async () => {
+  // Its own test server: the sessions are abandoned children still waiting for the day before.
+  const shared = env;
+  env = await TestWorkflowEnvironment.createTimeSkipping();
+  try {
+    const { log, activities } = fakes(await planIn(3));
+    log.sessions = ["s1", "s2"];
+    const taskQueue = `q${n++}`;
+    const imported = (await worker(activities, taskQueue)).runUntil(async () => [
+      await env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}a` }),
+      await env.client.workflow.execute(ImportWorkflow, { taskQueue, workflowId: `import-${n}b` }),
+    ]);
+    const [first, second] = await imported;
+    expect(first).toContain("2 started");
+    expect(second).toContain("0 started"); // already running
+    expect(SessionWorkflow.name).toBe(WORKFLOW_TYPES.session);
   } finally {
     await env.teardown();
     env = shared;
@@ -649,4 +690,92 @@ test("a standing ask's approved plan: texted within texting hours with no approv
   expect(offerAt).toBeGreaterThanOrEqual(nextTextingTime(new Date(startedAt), TZ).getTime());
   const hour = toLocal(new Date(offerAt), TZ).hour;
   expect(hour >= 9 && hour < 21).toBe(true);
+});
+
+// A hosted session's greeter (design 0006, section 6). The plan is 3 days out at 6 pm, so the
+// greeter is asked from 10 am to 6 pm two days from now.
+
+async function runSession(
+  activities: Activities,
+  onAsk: (passId: string, session: WorkflowHandle) => Promise<void> = async () => {},
+  onAnswer: (
+    passId: string,
+    yes: boolean,
+    session: WorkflowHandle,
+  ) => Promise<void> = async () => {},
+) {
+  const taskQueue = `q${n++}`;
+  const workflowId = `session-${taskQueue}`;
+  const session = env.client.workflow.getHandle(workflowId);
+  const ask = activities.askGreeter;
+  activities.askGreeter = async (passId) => {
+    await ask(passId);
+    await onAsk(passId, session);
+  };
+  const answer = activities.answerGreeter;
+  activities.answerGreeter = async (passId, yes) => {
+    await answer(passId, yes);
+    await onAnswer(passId, yes, session);
+  };
+  return (await worker(activities, taskQueue)).runUntil(
+    env.client.workflow.execute(SessionWorkflow, { args: ["plan-1"], workflowId, taskQueue }),
+  );
+}
+
+const yesAt = (passId: string, hour: number) => ({
+  passId,
+  greetedBefore: false,
+  acceptedAt: hour * HOUR,
+});
+
+test("the greeter: no answer in 2 hours asks the next; nobody by 6 pm changes nothing", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("b", 2), yesAt("a", 1)];
+  expect(await runSession(activities)).toBe("no greeter");
+  const from = localDayAt(new Date(plan.startsAt), TZ, -1, 10).getTime();
+  expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]); // the earliest yes first
+  expect(log.asks[0]?.at).toBeCloseTo(from, -5);
+  expect(log.asks[1]?.at).toBeCloseTo(from + 2 * HOUR, -5);
+  expect(log.greeterAnswers).toEqual([]);
+  expect(log.texts).toEqual([]);
+  expect(log.statuses).toEqual([]);
+});
+
+test("the greeter: a no asks the next at once; a yes is the greeter, given the names", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3)];
+  const result = await runSession(activities, (passId, session) =>
+    session.signal(greeterAnswer, passId, passId === "b"),
+  );
+  expect(result).toBe("greeter b");
+  expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]);
+  expect(log.asks[1]?.at).toBeCloseTo(log.asks[0]?.at ?? 0, -5);
+  expect(log.greeterAnswers).toEqual([
+    ["a", false],
+    ["b", true],
+  ]);
+});
+
+test("a greeter who can't make it before 6 pm: the next is asked", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2)];
+  const result = await runSession(
+    activities,
+    (passId, session) => session.signal(greeterAnswer, passId, true),
+    // a says yes, then can't make it: their pass is no longer a yes, and the session is told.
+    async (passId, yes, session) => {
+      if (passId !== "a" || !yes) return;
+      log.candidates = log.candidates.filter((c) => c.passId !== "a");
+      await session.signal(sessionCantMakeIt, "a");
+    },
+  );
+  expect(result).toBe("greeter b");
+  expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]);
+  expect(log.greeterAnswers).toEqual([
+    ["a", true],
+    ["b", true],
+  ]);
 });

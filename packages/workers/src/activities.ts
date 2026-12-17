@@ -12,6 +12,7 @@ import {
   canSendPass,
   copy,
   type Feedback,
+  type GreeterCandidate,
   hasSensitiveWord,
   type IntroSide,
   type IntroStatus,
@@ -630,6 +631,91 @@ export function createActivities(
         }
       }
       return { made, failed };
+    },
+
+    // A hosted session (design 0006, section 6): SessionWorkflow's activities.
+
+    /** Hosted plans still to come, for the import to start each one's SessionWorkflow. */
+    async comingSessions(): Promise<string[]> {
+      const rows = await sql<{ id: string }[]>`
+        select id from plans
+        where hosted and status = 'live' and off_at is null and starts_at > now()`;
+      return rows.map((r) => r.id);
+    },
+
+    async getSessionPlan(planId: string): Promise<PassPlan> {
+      const [row] = await sql<{ startsAt: Date; timezone: string; status: PlanStatus }[]>`
+        select starts_at, timezone, case when off_at is null then status else 'cancelled' end as status
+        from plans where id = ${planId}`;
+      if (!row) throw gone(`plan ${planId}`);
+      return { startsAt: row.startsAt.getTime(), timezone: row.timezone, status: row.status };
+    },
+
+    /**
+     * Members with a yes, for nextGreeter. `acceptedAt` is in ms: it crosses into the workflow as
+     * JSON. ponytail: `host` is false until member plans have a host (design 0006, H4).
+     */
+    async greeterCandidates(
+      planId: string,
+    ): Promise<(Omit<GreeterCandidate, "acceptedAt"> & { acceptedAt: number })[]> {
+      const rows = await sql<
+        { passId: string; greetedBefore: boolean; acceptedAt: Date; asked: boolean }[]
+      >`
+        select p.id as pass_id, p.greeter is not null as asked,
+               coalesce(p.answered_at, p.updated_at) as accepted_at,
+               exists (select 1 from passes before join plans earlier on earlier.id = before.plan_id
+                       where before.person_id = p.person_id and before.greeter = 'yes'
+                         and earlier.series_id = pl.series_id and earlier.id <> pl.id)
+                 as greeted_before
+        from passes p join plans pl on pl.id = p.plan_id
+        where p.plan_id = ${planId} and p.status = 'accepted'`;
+      return rows.map((r) => ({ ...r, host: false, acceptedAt: r.acceptedAt.getTime() }));
+    },
+
+    /** Marks the pass asked, then asks them, once. */
+    async askGreeter(passId: string): Promise<void> {
+      const [row] = await sql<(Plan & { personId: string })[]>`
+        update passes p set greeter = 'asked', greeter_asked_at = now()
+        from plans pl
+        where p.id = ${passId} and pl.id = p.plan_id
+          and (p.greeter is null or p.greeter = 'asked')
+        returning pl.*, p.person_id`;
+      if (!row) return; // answered already: a retry after the answer came
+      await text(
+        row.personId,
+        "greeter_ask",
+        copy.greeterAsk(row),
+        `greeter-ask:${passId}`,
+        passId,
+      );
+    },
+
+    /**
+     * Their answer. A yes gets the first names of everyone else with a yes, and only those
+     * (decision 0037, item 2): never a number or anything they said.
+     */
+    async answerGreeter(passId: string, yes: boolean): Promise<void> {
+      const answer = yes ? "yes" : "no";
+      const [row] = await sql<{ personId: string; planId: string; firstName: string }[]>`
+        update passes p set greeter = ${answer}
+        from people pe
+        where p.id = ${passId} and pe.id = p.person_id and p.greeter in ('asked', ${answer})
+        returning p.person_id, p.plan_id, pe.first_name`;
+      if (!row || !yes) return;
+      const names = await sql<{ firstName: string }[]>`
+        select pe.first_name from passes p join people pe on pe.id = p.person_id
+        where p.plan_id = ${row.planId} and p.status = 'accepted' and p.id <> ${passId}
+        order by p.answered_at`;
+      await text(
+        row.personId,
+        "greeter_names",
+        copy.greeterNames(
+          row.firstName,
+          names.map((n) => n.firstName),
+        ),
+        `greeter-names:${passId}`,
+        passId,
+      );
     },
   };
 }

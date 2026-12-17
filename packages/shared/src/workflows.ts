@@ -12,6 +12,8 @@ export const SIGNALS = {
   introAnswer: "introAnswer",
   /** A member with a yes can't make it after all (design 0006, section 6). */
   cantMakeIt: "cantMakeIt",
+  /** A member's answer to greeting a session: (passId, yes). Sent to session-<planId>. */
+  greeterAnswer: "greeterAnswer",
 } as const;
 export type SignalName = (typeof SIGNALS)[keyof typeof SIGNALS];
 
@@ -22,6 +24,7 @@ export const WORKFLOW_TYPES = {
   request: "RequestWorkflow",
   intro: "IntroWorkflow",
   import: "ImportWorkflow",
+  session: "SessionWorkflow",
 } as const;
 
 /** The two members of an introduction: who asked for company, and who was found. */
@@ -30,3 +33,5 @@ export type IntroSide = "asker" | "other";
 export const passWorkflowId = (passId: string) => `pass-${passId}`;
 export const introWorkflowId = (introId: string) => `intro-${introId}`;
 export const requestWorkflowId = (requestId: string) => `request-${requestId}`;
+/** A hosted session's workflow (design 0006, section 5): one per plan. */
+export const sessionWorkflowId = (planId: string) => `session-${planId}`;
