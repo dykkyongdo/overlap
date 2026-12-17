@@ -821,6 +821,10 @@ test("a series is added as given, by the owner; a bad field is 400 and nothing i
     { meetPoint: "" },
     { timezone: "Mars/Olympus" },
     { tags: ["run", ""] },
+    { tags: Array.from({ length: 11 }, (_, i) => `t${i}`) },
+    { tags: "run" },
+    { title: "Thursday\u0000run" }, // Postgres refuses a NUL: a 400 here, not a 500 there
+    { description: "a\u0000b" },
   ]) {
     const res = await handle(posted("series", { ...A_SERIES, ...bad }), d);
     expect(res.status, JSON.stringify(bad)).toBe(400);

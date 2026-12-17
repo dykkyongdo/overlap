@@ -259,10 +259,10 @@ async function closeOffers(
   return { closed: ids.length - saidYesMeanwhile, saidYesMeanwhile };
 }
 
-/** A trimmed string of 1 to `max` characters, or null. */
+/** A trimmed string of 1 to `max` characters, or null. A NUL, which Postgres refuses, is null. */
 const words = (value: unknown, max: number): string | null => {
   const text = typeof value === "string" ? value.trim() : "";
-  return text.length > 0 && text.length <= max ? text : null;
+  return text.length > 0 && text.length <= max && !text.includes("\0") ? text : null;
 };
 
 const isTimeZone = (zone: string) => {
@@ -318,17 +318,16 @@ async function addSource(request: Request, db: Db): Promise<Response> {
 const instant = (value: unknown): Date =>
   new Date(typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : Number.NaN);
 
-// Up to what a Postgres integer holds.
-const wholeNumber = (value: unknown, min: number): number | null | undefined =>
+// Up to what a Postgres integer holds, unless `max` says less.
+const wholeNumber = (value: unknown, min: number, max = 2 ** 31 - 1): number | null | undefined =>
   value === undefined || value === null || value === ""
     ? null
-    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2 ** 31 - 1
+    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
       ? value
       : undefined; // given, and wrong
 
-async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const b = body ?? {};
+/** What a plan and a series both describe, or why it's refused. */
+function listing(b: Record<string, unknown>) {
   const title = words(b.title, 200);
   const city = words(b.city, 100);
   const timezone = words(b.timezone, 60);
@@ -337,21 +336,30 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   const description = typeof b.description === "string" ? b.description.trim() : "";
   const noTags = b.tags === undefined || b.tags === null;
   const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : noTags ? [] : [null];
+
+  if (!title) return "title is needed, up to 200 characters";
+  if (!venue) return "venue is needed";
+  if (!meetPoint) return "meetPoint is needed: where exactly people find each other";
+  if (!city) return "city is needed";
+  if (!timezone || !isTimeZone(timezone)) return "timezone must be an IANA name";
+  if (description.length > 4000 || description.includes("\0")) {
+    return "description is up to 4000 characters";
+  }
+  if (tags.length > 10 || tags.includes(null)) return "tags must be a list of up to 10 short words";
+  return { title, description, tags: tags as string[], city, timezone, venue, meetPoint };
+}
+
+async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const b = body ?? {};
+  const fields = listing(b);
   const startsAt = instant(b.startsAt);
   const noEnd = b.endsAt === undefined || b.endsAt === null;
   const endsAt = noEnd ? null : instant(b.endsAt);
   const capacity = wholeNumber(b.capacity, 1);
   const priceCents = wholeNumber(b.priceCents, 0);
 
-  if (!title) return refuse("title is needed, up to 200 characters", 400);
-  if (!venue) return refuse("venue is needed", 400);
-  if (!meetPoint) return refuse("meetPoint is needed: where exactly people find each other", 400);
-  if (!city) return refuse("city is needed", 400);
-  if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
-  if (description.length > 4000) return refuse("description is up to 4000 characters", 400);
-  if (tags.length > 10 || tags.includes(null)) {
-    return refuse("tags must be a list of up to 10 short words", 400);
-  }
+  if (typeof fields === "string") return refuse(fields, 400);
   if (!(startsAt.getTime() > now.getTime())) {
     return refuse("startsAt must be a time still to come, with its offset", 400);
   }
@@ -362,70 +370,31 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   if (priceCents === undefined) {
     return refuse("priceCents must be a whole number of cents, 0 for free", 400);
   }
-  const plan: NewPlan = {
-    title,
-    description,
-    tags: tags as string[],
-    city,
-    timezone,
-    venue,
-    meetPoint,
-    startsAt,
-    endsAt,
-    capacity,
-    priceCents,
-  };
+  const plan: NewPlan = { ...fields, startsAt, endsAt, capacity, priceCents };
   const id = await db.addPlan(plan);
   console.log(`admin: plan ${id} added`);
   return json({ id }, 201);
 }
 
 const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
-const between = (value: unknown, min: number, max: number): value is number =>
-  typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
 /** A weekly plan, entered once (design 0006, section 5). The import makes its sessions. */
 async function addSeries(request: Request, db: Db): Promise<Response> {
   const b = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
-  const title = words(b.title, 200);
-  const city = words(b.city, 100);
-  const timezone = words(b.timezone, 60);
-  const venue = words(b.venue, 300);
-  const meetPoint = words(b.meetPoint, 300);
-  const description = typeof b.description === "string" ? b.description.trim() : "";
-  const noTags = b.tags === undefined || b.tags === null;
-  const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : noTags ? [] : [null];
+  const fields = listing(b);
+  const weekday = wholeNumber(b.weekday, 0, 6);
+  const minutes = wholeNumber(b.minutes, 1, 24 * 60);
+  const capacity = wholeNumber(b.capacity, 1);
 
-  if (!title) return refuse("title is needed, up to 200 characters", 400);
-  if (!venue) return refuse("venue is needed", 400);
-  if (!meetPoint) return refuse("meetPoint is needed: where exactly people find each other", 400);
-  if (!city) return refuse("city is needed", 400);
-  if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
-  if (description.length > 4000) return refuse("description is up to 4000 characters", 400);
-  if (tags.length > 10 || tags.includes(null)) {
-    return refuse("tags must be a list of up to 10 short words", 400);
-  }
-  if (!between(b.weekday, 0, 6)) return refuse("weekday must be 0 (Sunday) to 6 (Saturday)", 400);
+  if (typeof fields === "string") return refuse(fields, 400);
+  if (typeof weekday !== "number") return refuse("weekday must be 0 (Sunday) to 6 (Saturday)", 400);
   if (typeof b.startsAt !== "string" || !LOCAL_TIME.test(b.startsAt)) {
     return refuse('startsAt must be a local time, "18:30"', 400);
   }
-  if (!between(b.minutes, 1, 24 * 60)) return refuse("minutes must be 1 to 1440", 400);
-  if (!between(b.capacity, 1, 2 ** 31 - 1)) {
+  if (typeof minutes !== "number") return refuse("minutes must be 1 to 1440", 400);
+  if (typeof capacity !== "number")
     return refuse("capacity must be a whole number, 1 or more", 400);
-  }
-  const series: NewSeries = {
-    title,
-    description,
-    tags: tags as string[],
-    city,
-    timezone,
-    venue,
-    meetPoint,
-    weekday: b.weekday,
-    startsAt: b.startsAt,
-    minutes: b.minutes,
-    capacity: b.capacity,
-  };
+  const series: NewSeries = { ...fields, weekday, startsAt: b.startsAt, minutes, capacity };
   const id = await db.addSeries(series, OWNER);
   console.log(`admin: series ${id} added`);
   return json({ id }, 201);
