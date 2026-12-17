@@ -1,6 +1,7 @@
 // The workflows against Temporal's time-skipping test server: days of waiting run in
 // milliseconds. Activities are in-memory fakes; activities.test.ts covers the SQL.
 
+import { readFileSync } from "node:fs";
 import {
   type CanIntroduce,
   followUpTime,
@@ -23,6 +24,7 @@ import type { Activities, PassPlan, PassText } from "./activities.ts";
 import {
   answer,
   approve,
+  cantMakeIt,
   feedback,
   ImportWorkflow,
   IntroWorkflow,
@@ -164,6 +166,58 @@ test("approve, yes, reminder, follow-up and feedback", async () => {
   const start = new Date(plan.startsAt);
   expect(sentAt(log, "reminder")).toBeCloseTo(localDayAt(start, TZ, -1, 10).getTime(), -5);
   expect(sentAt(log, "follow_up")).toBeCloseTo(followUpTime(start, TZ).getTime(), -5);
+});
+
+test("can't make it before the reminder: no reminder, no follow-up, and the pass says so", async () => {
+  const { log, activities } = fakes(await planIn(3));
+  const taskQueue = `q${n++}`;
+  const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+    const h = await env.client.workflow.start(PassWorkflow, {
+      args: ["p1"],
+      workflowId: `pass-${taskQueue}`,
+      taskQueue,
+    });
+    await h.signal(approve);
+    await h.signal(answer, true);
+    await h.signal(cantMakeIt);
+    return h.result();
+  });
+  expect(result).toBe("can't make it");
+  expect(kinds(log)).toEqual(["offer", "youre_in"]);
+  expect(log.statuses).toEqual(["approved", "sent", "accepted", "cant_make_it"]);
+});
+
+test("can't make it after the reminder: no follow-up", async () => {
+  const { log, activities } = fakes(await planIn(3));
+  const taskQueue = `q${n++}`;
+  const workflowId = `pass-${taskQueue}`;
+  const send = activities.sendPassText;
+  activities.sendPassText = async (id, kind) => {
+    await send(id, kind);
+    // Said on the day, after the reminder: the signal lands before the reminder's step ends.
+    if (kind === "reminder") await env.client.workflow.getHandle(workflowId).signal(cantMakeIt);
+  };
+  const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+    const h = await env.client.workflow.start(PassWorkflow, {
+      args: ["p1"],
+      workflowId,
+      taskQueue,
+    });
+    await h.signal(approve);
+    await h.signal(answer, true);
+    return h.result();
+  });
+  expect(result).toBe("can't make it");
+  expect(kinds(log)).toEqual(["offer", "youre_in", "reminder"]);
+});
+
+// Recorded from PassWorkflow before "can't make it" (v0.3.0's code): a yes, then waiting for the
+// reminder. A pass waiting there when this deploys must replay without a nondeterminism error.
+test("a pass already waiting for its reminder replays", async () => {
+  const history = JSON.parse(
+    readFileSync(new URL("./fixtures/pass-waiting-for-reminder.json", import.meta.url), "utf8"),
+  );
+  await Worker.runReplayHistory({ workflowBundle: bundle }, history, "pass-p-replay");
 });
 
 test("a plan moved after they said yes moves the reminder", async () => {

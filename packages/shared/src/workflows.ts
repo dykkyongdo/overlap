@@ -10,6 +10,8 @@ export const SIGNALS = {
   newPlan: "newPlan",
   /** One side of an introduction answers: ("asker" | "other", yes). */
   introAnswer: "introAnswer",
+  /** A member with a yes can't make it after all (design 0006, section 6). */
+  cantMakeIt: "cantMakeIt",
 } as const;
 export type SignalName = (typeof SIGNALS)[keyof typeof SIGNALS];
 

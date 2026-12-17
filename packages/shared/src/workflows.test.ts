@@ -17,6 +17,7 @@ test("signal names and workflow ids stay fixed", () => {
     feedback: "feedback",
     newPlan: "newPlan",
     introAnswer: "introAnswer",
+    cantMakeIt: "cantMakeIt",
   });
   expect(passWorkflowId("p1")).toBe("pass-p1");
   expect(requestWorkflowId("r1")).toBe("request-r1");

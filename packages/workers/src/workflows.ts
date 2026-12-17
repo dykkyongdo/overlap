@@ -52,6 +52,7 @@ export const feedback = defineSignal<
 >(SIGNALS.feedback);
 export const newPlan = defineSignal(SIGNALS.newPlan);
 export const introAnswer = defineSignal<[side: IntroSide, yes: boolean]>(SIGNALS.introAnswer);
+export const cantMakeIt = defineSignal(SIGNALS.cantMakeIt);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
 const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
@@ -63,17 +64,20 @@ const waitUntil = (done: () => boolean, deadline: number) =>
 /**
  * Sleeps until a time worked out from the plan, then reads the plan again: if its start moved
  * meanwhile, works the time out again and sleeps again. So a moved plan needs no signal.
- * `due` is false when there's nothing to wait for (no time, or the plan was cancelled).
+ * `due` is false when there's nothing to wait for (no time, or the plan was cancelled). With
+ * `stop`, the wait also ends when it turns true, and `stopped` says so.
  */
 async function sleepUntilPlanTime(
   passId: string,
   plan: PassPlan,
   at: (plan: PassPlan) => Date | null,
-): Promise<{ plan: PassPlan; due: boolean }> {
+  stop?: () => boolean,
+): Promise<{ plan: PassPlan; due: boolean; stopped?: true }> {
   for (;;) {
     const time = at(plan);
     if (!time) return { plan, due: false };
-    await sleepUntil(time.getTime());
+    if (!stop) await sleepUntil(time.getTime());
+    else if (await waitUntil(stop, time.getTime())) return { plan, due: false, stopped: true };
     const fresh = await act.getPassPlan(passId);
     if (fresh.status === "cancelled") return { plan: fresh, due: false };
     if (fresh.startsAt === plan.startsAt) return { plan: fresh, due: true };
@@ -115,6 +119,7 @@ async function pass(passId: string, start: PassStart): Promise<string> {
   let approved: boolean | undefined;
   let yes: boolean | undefined;
   let heard: { feedback: Feedback; note: string | null; seeAgain: boolean | null } | undefined;
+  let cantCome = false;
   setHandler(approve, () => {
     approved ??= true;
   });
@@ -127,6 +132,9 @@ async function pass(passId: string, start: PassStart): Promise<string> {
   setHandler(feedback, (f, note, seeAgain) => {
     if (FEEDBACKS.includes(f))
       heard ??= { feedback: f, note: note ?? null, seeAgain: seeAgain ?? null };
+  });
+  setHandler(cantMakeIt, () => {
+    cantCome = true;
   });
 
   let plan = await act.getPassPlan(passId);
@@ -164,18 +172,35 @@ async function pass(passId: string, start: PassStart): Promise<string> {
   await act.sendPassText(passId, yes ? "youre_in" : "no_worries");
   if (!yes) return "declined";
 
+  // Until the day after, "can't make it" ends the pass: no reminder, no follow-up (design 0006,
+  // section 6). patched: a pass already waiting here when this deploys replays without it, and
+  // keeps its reminder; the agent still records that they can't come.
+  const stop = patched("cant-make-it") ? () => cantCome : undefined;
+  const cantMake = async () => {
+    await act.setPassStatus(passId, "cant_make_it");
+    return "can't make it";
+  };
+
   // 4. A reminder the day before. ponytail: a cancelled plan ends quietly; telling people who
   // said yes belongs to the plan-cancel flow, which slice 1 doesn't have.
-  const reminder = await sleepUntilPlanTime(passId, plan, (p) =>
-    reminderTime(new Date(p.startsAt), p.timezone, new Date()),
+  const reminder = await sleepUntilPlanTime(
+    passId,
+    plan,
+    (p) => reminderTime(new Date(p.startsAt), p.timezone, new Date()),
+    stop,
   );
+  if (reminder.stopped) return cantMake();
   if (reminder.plan.status === "cancelled") return "plan cancelled";
   if (reminder.due) await act.sendPassText(passId, "reminder");
 
   // 5. The day after, ask how it was.
-  const after = await sleepUntilPlanTime(passId, reminder.plan, (p) =>
-    followUpTime(new Date(p.startsAt), p.timezone),
+  const after = await sleepUntilPlanTime(
+    passId,
+    reminder.plan,
+    (p) => followUpTime(new Date(p.startsAt), p.timezone),
+    stop,
   );
+  if (after.stopped) return cantMake();
   if (!after.due) return "plan cancelled";
   await act.sendPassText(passId, "follow_up");
 

@@ -115,6 +115,15 @@ export interface CompanyPlan {
   someone: boolean;
 }
 
+/** A coming plan the member said yes to, which they can still say they can't make. */
+export interface ComingYes {
+  passId: string;
+  planId: string;
+  title: string;
+  startsAt: Date;
+  timezone: string;
+}
+
 /** The facts canSendPass needs about a new pass, under its own names. `asked` is the caller's. */
 export type PassFacts = Omit<Parameters<typeof canSendPass>[0], "asked">;
 
@@ -555,6 +564,26 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
           and pl.status = 'live' and pl.starts_at > ${now}
         order by pl.starts_at
         limit ${SEARCH_LIMIT}`;
+    },
+
+    /** The coming plans this member said yes to, soonest first (design 0006, section 6). */
+    async comingYeses(personId: string, now: Date): Promise<ComingYes[]> {
+      return sql<ComingYes[]>`
+        select p.id as "passId", pl.id as "planId", pl.title, pl.starts_at as "startsAt",
+               pl.timezone
+        from passes p join plans pl on pl.id = p.plan_id
+        where p.person_id = ${personId} and p.status = 'accepted'
+          and pl.status = 'live' and pl.starts_at > ${now}
+        order by pl.starts_at
+        limit ${SEARCH_LIMIT}`;
+    },
+
+    /** Their yes taken back. False if the pass wasn't theirs and accepted. */
+    async cantMakeIt(passId: string, personId: string): Promise<boolean> {
+      const rows = await sql`
+        update passes set status = 'cant_make_it', updated_at = now()
+        where id = ${passId} and person_id = ${personId} and status = 'accepted'`;
+      return rows.count > 0;
     },
 
     /**

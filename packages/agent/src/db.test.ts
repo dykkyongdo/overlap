@@ -271,6 +271,23 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(await over(() => sql`update plans set off_at = now() where id = ${plan}`)).toBe("over");
   });
 
+  test("can't make it: only their own accepted pass to a coming plan, once", async () => {
+    const { personId, planIds } = await seed();
+    const yes = await pass(personId, planIds[0], "accepted");
+    await pass(personId, planIds[1], "sent"); // not a yes
+    await pass(personId, planIds[2], "accepted"); // its plan has started, below
+    await sql`update plans set starts_at = now() - interval '1 hour' where id = ${planIds[2] ?? ""}`;
+
+    const yeses = await db.comingYeses(personId, new Date());
+    expect(yeses.map((y) => [y.passId, y.planId, y.title])).toEqual([[yes, planIds[0], "Plan 1"]]);
+    expect(await db.cantMakeIt(yes, "00000000-0000-4000-8000-000000000000")).toBe(false); // not theirs
+    expect(await db.cantMakeIt(yes, personId)).toBe(true);
+    expect(await db.cantMakeIt(yes, personId)).toBe(false); // already
+    expect(await db.comingYeses(personId, new Date())).toEqual([]);
+    const [row] = await sql<{ status: string }[]>`select status from passes where id = ${yes}`;
+    expect(row?.status).toBe("cant_make_it");
+  });
+
   test("member context, and the short summary for matching", async () => {
     const { personId } = await seed();
     await db.setAbout(personId, "new to Vancouver, likes evening runs");

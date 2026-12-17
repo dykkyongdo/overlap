@@ -1,9 +1,17 @@
 import { copy, fromLocal, TASK_QUEUE } from "@overlap/shared";
 import { describe, expect, test } from "vitest";
-import type { CompanyPlan, OpenIntro, OpenQuestion, PassFacts, PlanResult } from "./db.ts";
+import type {
+  ComingYes,
+  CompanyPlan,
+  OpenIntro,
+  OpenQuestion,
+  PassFacts,
+  PlanResult,
+} from "./db.ts";
 import {
   answerIntroTool,
   answerPass,
+  cantMakeItTool,
   dropStandingAsk,
   findCompany,
   HANDLERS,
@@ -53,6 +61,8 @@ function turn(
     goneNow?: string[];
     /** Their active standing asks. */
     asks?: { id: string; words: string }[];
+    /** Coming plans they said yes to. */
+    yeses?: ComingYes[];
   } = {},
 ) {
   const calls = {
@@ -106,6 +116,11 @@ function turn(
         calls.db.push(`saveIntroAnswer:${id}:${side}:${yes}`);
       },
       companyPlans: async () => opts.company ?? [],
+      comingYeses: async () => opts.yeses ?? [],
+      cantMakeIt: async (passId) => {
+        calls.db.push(`cantMakeIt:${passId}`);
+        return true;
+      },
       insertIntro: async (i) => {
         calls.intros.push(i);
         return opts.introSaved ?? true;
@@ -779,5 +794,43 @@ describe("find_company and propose_intro", () => {
     // Something that isn't an id is refused before it reaches the database.
     await expect(proposeIntro({ plan_id: "my place, 5pm" }, ctx)).rejects.toThrow(ToolRefusal);
     expect(calls.intros).toHaveLength(1);
+  });
+});
+
+describe("cant_make_it", () => {
+  const yes = (passId: string, planId: string, title: string): ComingYes => ({
+    passId,
+    planId,
+    title,
+    startsAt: THU_6PM,
+    timezone: TZ,
+  });
+
+  test("their one coming yes needs no plan_id: the workflow is told, then the pass is marked", async () => {
+    const { ctx, calls } = turn({ yeses: [yes("p1", "plan-run", "5k run + coffee")] });
+    expect(await cantMakeItTool({ plan_id: null }, ctx)).toMatchObject({
+      done: true,
+      plan: "5k run + coffee",
+    });
+    expect(calls.signals).toEqual([["pass-p1", "cantMakeIt", []]]);
+    expect(calls.db).toEqual(["cantMakeIt:p1"]);
+  });
+
+  test("with two, plan_id picks one; none or a wrong one is refused with the list", async () => {
+    const two = [yes("p1", "plan-run", "5k run + coffee"), yes("p2", "plan-draw", "Life drawing")];
+    const { ctx, calls } = turn({ yeses: two });
+    await expect(cantMakeItTool({ plan_id: null }, ctx)).rejects.toThrow(/plan-run.*plan-draw/);
+    await expect(cantMakeItTool({ plan_id: "plan-other" }, ctx)).rejects.toThrow(ToolRefusal);
+    expect(calls.signals).toEqual([]);
+    await cantMakeItTool({ plan_id: "plan-draw" }, ctx);
+    expect(calls.db).toEqual(["cantMakeIt:p2"]);
+
+    await expect(cantMakeItTool({ plan_id: null }, turn().ctx)).rejects.toThrow("haven't said yes");
+  });
+
+  test("a finished workflow still gets the pass marked", async () => {
+    const { ctx, calls } = turn({ yeses: [yes("p1", "plan-run", "run")], signalled: false });
+    expect(await cantMakeItTool({ plan_id: null }, ctx)).toMatchObject({ done: true });
+    expect(calls.db).toEqual(["cantMakeIt:p1"]);
   });
 });
