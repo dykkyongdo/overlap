@@ -235,10 +235,17 @@ export function createActivities(
     },
 
     async sendPassText(passId: string, kind: PassText): Promise<void> {
-      const [row] = await sql<(Plan & { personId: string; reason: string; shareToken: string })[]>`
-        select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason, p.share_token
+      const [row] = await sql<
+        (Plan & { personId: string; reason: string; shareToken: string; passStatus: PassStatus })[]
+      >`
+        select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason, p.share_token,
+               p.status as pass_status
         from passes p join plans pl on pl.id = p.plan_id where p.id = ${passId}`;
       if (!row) throw gone(`pass ${passId}`);
+      // A yes taken back (design 0006, section 6) gets no reminder or follow-up, even from a pass
+      // whose workflow started before "can't make it" and so never hears its signal. Checked
+      // here, not in the workflow, so running passes replay unchanged.
+      if ((kind === "reminder" || kind === "follow_up") && row.passStatus !== "accepted") return;
       const share = webUrl && `${webUrl.replace(/\/+$/, "")}/p/${row.shareToken}`;
       await text(
         row.personId,

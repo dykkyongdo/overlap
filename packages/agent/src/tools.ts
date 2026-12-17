@@ -68,6 +68,8 @@ export interface ToolContext {
     | "timeOptions"
     | "insertRequest"
     | "companyPlans"
+    | "comingYeses"
+    | "cantMakeIt"
     | "insertIntro"
     | "saveReply"
     | "setAbout"
@@ -532,6 +534,37 @@ export async function answerPass(input: { pass_id: string; yes: boolean }, ctx: 
     : { answered: false, note: "Too late: the plan has started or the offer ended." };
 }
 
+/**
+ * They said yes to a plan and can't make it after all, in any words (design 0006, section 6;
+ * decision 0031). With one coming yes, plan_id may be null. The workflow is told first, so a
+ * retried turn still finds the pass accepted and tells it again; then the pass is marked, which
+ * also covers a pass whose workflow has ended.
+ */
+export async function cantMakeItTool(input: { plan_id: string | null }, ctx: ToolContext) {
+  const yeses = await ctx.db.comingYeses(ctx.personId, ctx.now);
+  const pick = input.plan_id
+    ? yeses.find((y) => y.planId === input.plan_id)
+    : yeses.length === 1
+      ? yeses[0]
+      : undefined;
+  if (!pick) {
+    throw new ToolRefusal(
+      yeses.length
+        ? `plan_id must be one of the plans they said yes to: ${yeses
+            .map((y) => `${y.planId} (${y.title}, ${copy.when(y.startsAt, y.timezone)})`)
+            .join("; ")}. If it isn't plain which, ask them with reply.`
+        : "They haven't said yes to any coming plan.",
+    );
+  }
+  await ctx.signal(passWorkflowId(pick.passId), "cantMakeIt", []);
+  await ctx.db.cantMakeIt(pick.passId, ctx.personId);
+  return {
+    done: true,
+    plan: pick.title,
+    note: "Their place is let go, and no reminder or follow-up will come for it. Reply briefly and kindly; don't ask why.",
+  };
+}
+
 /** A yes or no to an introduction they were asked about, in words the fast path didn't read. */
 export async function answerIntroTool(input: { intro_id: string; yes: boolean }, ctx: ToolContext) {
   const open = await ctx.db.openIntros(ctx.personId);
@@ -708,6 +741,13 @@ export const TOOLS = [
     input_schema: schema({ intro_id: { type: "string" }, yes: { type: "boolean" } }),
   },
   {
+    name: "cant_make_it",
+    description:
+      "They said yes to a plan and now can't make it, in any words. Lets their place go and stops its reminder. plan_id may be null when they have only one coming yes; otherwise the refusal lists them.",
+    strict: true,
+    input_schema: schema({ plan_id: { type: ["string", "null"] } }),
+  },
+  {
     name: "find_company",
     description:
       "They'd like someone to go with, or ask if anyone else is going. Lists the coming plans they hold a pass to and whether someone may be free to walk in with for each. It never says who.",
@@ -762,6 +802,7 @@ export const HANDLERS: Record<string, Handler> = {
   record_feedback: unlessStopped(recordFeedback),
   answer_pass: unlessStopped(answerPass),
   answer_intro: unlessStopped(answerIntroTool),
+  cant_make_it: unlessStopped(cantMakeItTool),
   find_company: unlessStopped(findCompany),
   propose_intro: unlessStopped(proposeIntro),
   report_unsafe: reportUnsafeTool,
