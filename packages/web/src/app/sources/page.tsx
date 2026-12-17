@@ -38,7 +38,8 @@ export default async function SourcesPage() {
   return (
     <main>
       <p>
-        <Link href="/">Inbox</Link> · <Link href="/plans">Plans you typed in</Link>
+        <Link href="/">Inbox</Link> · <Link href="/series">Series</Link> ·{" "}
+        <Link href="/plans">Plans you typed in</Link>
       </p>
       <h1>Sources</h1>
       {!res.ok && (
