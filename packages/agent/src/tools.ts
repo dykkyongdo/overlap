@@ -16,6 +16,7 @@ import {
   passWorkflowId,
   requestWorkflowId,
   type SignalName,
+  sessionWorkflowId,
   TASK_QUEUE,
   toLocal,
   WORKFLOW_TYPES,
@@ -557,6 +558,8 @@ export async function cantMakeItTool(input: { plan_id: string | null }, ctx: Too
     );
   }
   await ctx.signal(passWorkflowId(pick.passId), "cantMakeIt", []);
+  // A hosted session's workflow asks someone else to greet; any other plan has none (false).
+  await ctx.signal(sessionWorkflowId(pick.planId), "cantMakeIt", [pick.passId]);
   await ctx.db.cantMakeIt(pick.passId, ctx.personId);
   return {
     done: true,

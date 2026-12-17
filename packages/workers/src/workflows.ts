@@ -7,10 +7,14 @@ import {
   type Feedback,
   followUpTime,
   type IntroSide,
+  nextGreeter,
   nextTextingTime,
   passWorkflowId,
   reminderTime,
+  SESSION,
   SIGNALS,
+  sessionTimes,
+  sessionWorkflowId,
 } from "@overlap/shared";
 import {
   ActivityFailure,
@@ -24,6 +28,7 @@ import {
   sleep,
   startChild,
   uuid4,
+  WorkflowIdReusePolicy,
 } from "@temporalio/workflow";
 import type { Activities, PassPlan } from "./activities.ts";
 
@@ -53,6 +58,9 @@ export const feedback = defineSignal<
 export const newPlan = defineSignal(SIGNALS.newPlan);
 export const introAnswer = defineSignal<[side: IntroSide, yes: boolean]>(SIGNALS.introAnswer);
 export const cantMakeIt = defineSignal(SIGNALS.cantMakeIt);
+/** The same wire name as cantMakeIt, with the pass: a pass's workflow gets none, a session's gets which pass. */
+export const sessionCantMakeIt = defineSignal<[passId: string]>(SIGNALS.cantMakeIt);
+export const greeterAnswer = defineSignal<[passId: string, yes: boolean]>(SIGNALS.greeterAnswer);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
 const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
@@ -357,6 +365,28 @@ export async function ImportWorkflow(): Promise<string> {
   // overlap's own weekly plans (design 0006, section 5), before standing asks so they find them.
   const sessions = patched("series-sessions") ? await act.makeSessions() : { made: 0, failed: 0 };
 
+  // Each hosted session still to come gets its SessionWorkflow, once: a session started before
+  // isn't started again, even after its workflow has finished (design 0006, section 5).
+  let started = 0;
+  if (patched("session-workflows")) {
+    for (const planId of await act.comingSessions()) {
+      try {
+        await startChild(SessionWorkflow, {
+          args: [planId],
+          workflowId: sessionWorkflowId(planId),
+          parentClosePolicy: ParentClosePolicy.ABANDON,
+          workflowIdReusePolicy: WorkflowIdReusePolicy.REJECT_DUPLICATE,
+        });
+        started++;
+      } catch (e) {
+        // Already started: every import lists every coming session. Anything else is a real
+        // failure, and fails the import where it shows. Matched by name: @temporalio/workflow
+        // doesn't export the class.
+        if (!(e instanceof Error && e.name === "WorkflowExecutionAlreadyStartedError")) throw e;
+      }
+    }
+  }
+
   // Then standing asks (design 0005, section 7), so today's plans are found. Each match is a pass
   // with its own workflow, which outlives this one. patched: an import running when this deploys
   // replays without it (decision 0009).
@@ -377,5 +407,82 @@ export async function ImportWorkflow(): Promise<string> {
       }
     }
   }
-  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions.made} sessions (${sessions.failed} failed), ${asks} standing asks`;
+  return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions.made} sessions (${sessions.failed} failed, ${started} started), ${asks} standing asks`;
+}
+
+const GREETER_WAIT = SESSION.greeterWaitHours * HOUR;
+
+/**
+ * One hosted session (design 0006, section 6). Id: session-<planId>. From 10 am the day before,
+ * members with a yes are asked one at a time to greet (nextGreeter), each given 2 hours; a no
+ * asks the next at once. The first yes from anyone asked makes them the greeter, who gets the
+ * first names; a greeter who can't make it before 6 pm means the next is asked. No ask starts at
+ * or after 6 pm, and nobody saying yes changes nothing. Every answer that comes in is recorded.
+ */
+export const SessionWorkflow = (planId: string) => endIfGone(() => session(planId));
+
+async function session(planId: string): Promise<string> {
+  const answers = new Map<string, boolean>(); // the first answer from each pass
+  const cantCome = new Set<string>();
+  setHandler(greeterAnswer, (passId, yes) => {
+    if (!answers.has(passId)) answers.set(passId, yes);
+  });
+  setHandler(sessionCantMakeIt, (passId) => {
+    cantCome.add(passId);
+  });
+
+  const plan = await act.getSessionPlan(planId);
+  const { greeterFrom, greeterUntil } = sessionTimes(new Date(plan.startsAt), plan.timezone);
+  const until = greeterUntil.getTime();
+  await sleepUntil(greeterFrom.getTime());
+
+  const asked: string[] = [];
+  const recordedNo = new Set<string>();
+  const saidYes = () => asked.find((id) => answers.get(id) === true && !cantCome.has(id));
+  /** Writes each no not yet written, from whoever was asked, however late it came. */
+  const recordNos = async () => {
+    for (const id of asked) {
+      if (answers.get(id) !== false || recordedNo.has(id)) continue;
+      await act.answerGreeter(id, false);
+      recordedNo.add(id);
+    }
+  };
+  /** The first yes is the greeter: recorded, and given the names. ponytail: a later yes from
+   * someone else is kept in `answers` only; H2.5's reply tells them someone's on it. */
+  const takeGreeter = async (greeter: string) => {
+    await act.answerGreeter(greeter, true);
+    return greeter;
+  };
+
+  while (Date.now() < until) {
+    if ((await act.getSessionPlan(planId)).status !== "live") return "plan cancelled";
+    // The session may hear "can't make it" before the pass is marked: leave them out here too.
+    const candidates = (await act.greeterCandidates(planId)).filter((c) => !cantCome.has(c.passId));
+    // Someone asked earlier said yes meanwhile (a greeter dropped out): take them, ask nobody new.
+    const next = saidYes()
+      ? null
+      : nextGreeter(candidates.map((c) => ({ ...c, acceptedAt: new Date(c.acceptedAt) })));
+    if (next) {
+      await act.askGreeter(next);
+      asked.push(next);
+    }
+    // Nobody left to ask: look again in 2 hours, as a yes may come in meanwhile.
+    const ended = () => next !== null && (answers.has(next) || cantCome.has(next));
+    await waitUntil(
+      () => saidYes() !== undefined || ended(),
+      next ? Date.now() + GREETER_WAIT : Math.min(Date.now() + GREETER_WAIT, until),
+    );
+    await recordNos();
+    const yes = saidYes();
+    if (!yes) continue;
+    const greeter = await takeGreeter(yes);
+    // ponytail: a greeter who can't make it after 6 pm isn't replaced; the call (H2.4) still
+    // gives the count to whoever is left.
+    if (!(await waitUntil(() => cantCome.has(greeter), until))) return `greeter ${greeter}`;
+  }
+  // A yes that came as the last wait ended. ponytail: one after this is lost until H2.4 keeps
+  // the session listening up to the call.
+  await recordNos();
+  const late = saidYes();
+  return late ? `greeter ${await takeGreeter(late)}` : "no greeter";
 }

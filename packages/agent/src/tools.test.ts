@@ -812,7 +812,10 @@ describe("cant_make_it", () => {
       done: true,
       plan: "5k run + coffee",
     });
-    expect(calls.signals).toEqual([["pass-p1", "cantMakeIt", []]]);
+    expect(calls.signals).toEqual([
+      ["pass-p1", "cantMakeIt", []],
+      ["session-plan-run", "cantMakeIt", ["p1"]],
+    ]);
     expect(calls.db).toEqual(["cantMakeIt:p1"]);
   });
 

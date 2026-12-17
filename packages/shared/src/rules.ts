@@ -162,6 +162,8 @@ export function followUpTime(planStartsAt: Date, timeZone: string): Date {
 export const SESSION = {
   greeterFrom: NUDGE_HOUR,
   greeterUntil: 18,
+  /** How long one greeter ask waits for an answer before the next member is asked. */
+  greeterWaitHours: 2,
   earlyBefore: 15,
   stillIn: { hour: 9, minute: 0 },
   call: { hour: 12, minute: 0 },

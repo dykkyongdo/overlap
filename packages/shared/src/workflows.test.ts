@@ -18,6 +18,7 @@ test("signal names and workflow ids stay fixed", () => {
     newPlan: "newPlan",
     introAnswer: "introAnswer",
     cantMakeIt: "cantMakeIt",
+    greeterAnswer: "greeterAnswer",
   });
   expect(passWorkflowId("p1")).toBe("pass-p1");
   expect(requestWorkflowId("r1")).toBe("request-r1");
@@ -28,5 +29,6 @@ test("signal names and workflow ids stay fixed", () => {
     request: "RequestWorkflow",
     intro: "IntroWorkflow",
     import: "ImportWorkflow",
+    session: "SessionWorkflow",
   });
 });

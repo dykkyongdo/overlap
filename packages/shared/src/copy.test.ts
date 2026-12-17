@@ -38,6 +38,9 @@ const allTexts = [
   copy.stopped(),
   copy.feltUnsafe(),
   copy.personWillReply(),
+  copy.greeterAsk(plan),
+  copy.greeterNames("Sam", ["Ana", "Bo", "Cy", "Di"]),
+  copy.greeterNames("Sam", []),
 ];
 
 describe("the words", () => {
@@ -51,6 +54,13 @@ describe("the words", () => {
     expect(copy.reminder(plan)).toBe(
       "Still on for tomorrow? 6pm, 5k + coffee, meet at the Kits pool steps.",
     );
+  });
+
+  test("the greeter: asked by the plan's title, then given first names only", () => {
+    expect(copy.greeterAsk(plan)).toBe(
+      "Would you get to 5k + coffee 10 minutes early tomorrow and say hi as people arrive? I'll tell you who's coming.",
+    );
+    expect(copy.greeterNames("Sam", ["Ana", "Bo"])).toBe("Thanks, Sam. Coming so far: Ana, Bo.");
   });
 
   test("options: numbered from the plans' own facts, and three long ones fit two segments", () => {

@@ -13,10 +13,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
   const act = createActivities(sql);
   const phone = `+1604555${String(Date.now()).slice(-4)}`;
   const otherPhone = `+1604558${String(Date.now()).slice(-4)}`; // the second member, for blocks
+  const thirdPhone = `+1604559${String(Date.now()).slice(-4)}`; // a third, who has stopped
   const startsAt = new Date(Date.now() + 3 * 86_400_000);
 
   async function clear() {
-    await sql`delete from people where phone in (${phone}, ${otherPhone})`; // passes, requests and blocks cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
     await sql`delete from series where venue = 'Test Beach'`; // after its sessions
   }
@@ -42,6 +43,90 @@ describe.skipIf(!url)("activities against Postgres", () => {
     if (!person || !plan) throw new Error("seed failed");
     return { personId: person.id, planId: plan.id };
   }
+
+  test("a session's greeter: candidates, one ask, a yes gets the others' first names", async () => {
+    const { personId, planId } = await seed();
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone, status)
+      values (${otherPhone}, 'Ana', ${CITY}, 'America/Vancouver', 'active') returning id`;
+    await sql`update people set status = 'active' where id = ${personId}`;
+    const [series] = await sql<{ id: string }[]>`
+      insert into series (title, city, timezone, venue, meet_point, weekday, starts_at, minutes,
+                          capacity, created_by)
+      values ('Run', ${CITY}, 'America/Vancouver', 'Test Beach', 'steps', 4, '18:00', 60, 8, 'test')
+      returning id`;
+    const seriesId = series?.id ?? "";
+    // Last week's session, which Sam greeted; this week's is the seeded plan.
+    const [earlier] = await sql<{ id: string }[]>`
+      insert into plans (title, city, timezone, venue, meet_point, starts_at, series_id, hosted, status)
+      values ('Run', ${CITY}, 'America/Vancouver', 'Test Beach', 'steps',
+              now() - interval '7 days', ${seriesId}, true, 'done') returning id`;
+    await sql`update plans set series_id = ${seriesId}, hosted = true where id = ${planId}`;
+    const pass = async (person: string, plan: string, greeter: string | null = null) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into passes (person_id, plan_id, reason, fit, status, answered_at, greeter,
+                            greeter_asked_at)
+        values (${person}, ${plan}, 'You said runs.', 'good', 'accepted', now(), ${greeter},
+                ${greeter ? new Date() : null})
+        returning id`;
+      return row?.id ?? "";
+    };
+    await pass(personId, earlier?.id ?? "", "yes");
+    const sam = await pass(personId, planId);
+    const ana = await pass(other?.id ?? "", planId);
+    // Bo said yes, then stopped texts: never asked, never named.
+    const [stopped] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone, status)
+      values (${thirdPhone}, 'Bo', ${CITY}, 'America/Vancouver', 'stopped') returning id`;
+    const bo = await pass(stopped?.id ?? "", planId);
+    try {
+      expect(await act.comingSessions()).toContain(planId);
+      expect((await act.getSessionPlan(planId)).status).toBe("live");
+      const candidates = await act.greeterCandidates(planId);
+      expect(candidates.map((c) => [c.passId, c.greetedBefore, c.asked]).sort()).toEqual(
+        [
+          [sam, true, false],
+          [ana, false, false],
+        ].sort(),
+      );
+
+      await act.askGreeter(sam);
+      await act.askGreeter(sam); // a retry: one text
+      await act.answerGreeter(ana, true); // never asked: nothing
+      await act.answerGreeter(sam, true);
+      await act.answerGreeter(sam, true); // a retry: one text
+      const texts = await sql<{ kind: string; body: string }[]>`
+        select kind, body from messages where pass_id in (${sam}, ${ana}) order by created_at`;
+      expect(texts.map((t) => t.kind)).toEqual(["greeter_ask", "greeter_names"]);
+      expect(texts[1]?.body).toBe("Thanks, Sam. Coming so far: Ana.");
+      const greeters = await sql<{ id: string; greeter: string | null }[]>`
+        select id, greeter from passes where id in (${sam}, ${ana})`;
+      expect(Object.fromEntries(greeters.map((g) => [g.id, g.greeter]))).toEqual({
+        [sam]: "yes",
+        [ana]: null,
+      });
+
+      // A block resolved after both said yes: Ana, asked now, isn't told Sam's name.
+      const [a, b] = [personId, other?.id ?? ""].sort();
+      await sql`insert into blocks (person_a, person_b) values (${a ?? ""}, ${b ?? ""})`;
+      await act.askGreeter(ana);
+      await act.answerGreeter(ana, true);
+      const [anaNames] = await sql<{ body: string }[]>`
+        select body from messages where pass_id = ${ana} and kind = 'greeter_names'`;
+      expect(anaNames?.body).toBe(copy.greeterNames("Ana", []));
+
+      // A pass that is no longer a yes isn't asked.
+      await sql`update passes set status = 'cant_make_it' where id = ${bo}`;
+      await act.askGreeter(bo);
+      const [boPass] = await sql<{ greeter: string | null }[]>`
+        select greeter from passes where id = ${bo}`;
+      expect(boPass?.greeter).toBeNull();
+    } finally {
+      await clear();
+      await sql`delete from plans where series_id = ${seriesId}`;
+      await sql`delete from series where id = ${seriesId}`;
+    }
+  });
 
   test("a pass: plan, rules, status times, texts sent once, feedback", async () => {
     const { personId, planId } = await seed();
