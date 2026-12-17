@@ -15,6 +15,7 @@ import {
   type PlanStatus,
   type ReportKind,
   type ReportStep,
+  type SeriesStatus,
   type SignUp,
   type SourceKind,
   type SourceStatus,
@@ -287,6 +288,30 @@ export interface CataloguePlan {
   approvedAt: Date | null;
   offAt: Date | null;
 }
+
+/** One of overlap's weekly plans, as the Series page lists it (design 0006, section 5). */
+export interface SeriesRow {
+  id: string;
+  title: string;
+  city: string;
+  timezone: string;
+  venue: string;
+  meetPoint: string;
+  /** 0 is Sunday. */
+  weekday: number;
+  /** Local, "18:30". */
+  startsAt: string;
+  minutes: number;
+  capacity: number;
+  status: SeriesStatus;
+  /** Its next session still to come and not switched off, once the import has made it. */
+  nextSession: Date | null;
+}
+
+export type NewSeries = Omit<SeriesRow, "id" | "status" | "nextSession"> & {
+  description: string;
+  tags: string[];
+};
 
 /** A plan a person types in (0036, limit 2: never a source, approved by itself). */
 export interface NewPlan {
@@ -1223,6 +1248,48 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         from plans
         where source_id is not distinct from ${sourceId} and starts_at > now()
         order by starts_at limit 200`;
+    },
+
+    async listSeries(): Promise<SeriesRow[]> {
+      return sql<SeriesRow[]>`
+        select s.id, s.title, s.city, s.timezone, s.venue, s.meet_point as "meetPoint", s.weekday,
+               to_char(s.starts_at, 'HH24:MI') as "startsAt", s.minutes, s.capacity, s.status,
+               (select min(pl.starts_at) from plans pl
+                where pl.series_id = s.id and pl.status = 'live' and pl.off_at is null
+                  and pl.starts_at > now()) as "nextSession"
+        from series s order by s.created_at`;
+    },
+
+    /** A new series is active: the next import makes its first session. */
+    async addSeries(series: NewSeries, by: string): Promise<string> {
+      const [row] = await sql<{ id: string }[]>`
+        insert into series (title, description, tags, city, timezone, venue, meet_point, weekday,
+                            starts_at, minutes, capacity, created_by)
+        values (${series.title}, ${series.description}, ${series.tags}, ${series.city},
+                ${series.timezone}, ${series.venue}, ${series.meetPoint}, ${series.weekday},
+                ${series.startsAt}, ${series.minutes}, ${series.capacity}, ${by})
+        returning id`;
+      if (!row) throw new Error("the series wasn't saved");
+      return row.id;
+    },
+
+    /**
+     * Moves a series to `to` if it is in one of `from`, and returns the status it has now, or
+     * null if there's no such series. Pressing twice finds it already there.
+     */
+    async setSeriesStatus(
+      id: string,
+      to: SeriesStatus,
+      from: SeriesStatus[],
+    ): Promise<SeriesStatus | null> {
+      const [row] = await sql<{ status: SeriesStatus }[]>`
+        update series set status = ${to} where id = ${id} and status in ${sql(from)}
+        returning status`;
+      if (row) return row.status;
+      const [now] = await sql<
+        { status: SeriesStatus }[]
+      >`select status from series where id = ${id}`;
+      return now?.status ?? null;
     },
 
     /** A plan typed in by a person, who has therefore looked at it. */

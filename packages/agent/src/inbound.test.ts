@@ -576,6 +576,19 @@ const A_PLAN = {
   startsAt: "2999-01-01T19:00:00-08:00",
 };
 
+const SERIES = "00000000-0000-4000-8000-000000000009";
+const A_SERIES = {
+  title: "Thursday run + coffee",
+  venue: "Kits Beach",
+  meetPoint: "the pool steps",
+  city: "Vancouver",
+  timezone: "America/Vancouver",
+  weekday: 4,
+  startsAt: "18:30",
+  minutes: 90,
+  capacity: 8,
+};
+
 const SHARED = "AAAAAAAAAAAAAAAAAAAAAA";
 const OVER = "BBBBBBBBBBBBBBBBBBBBBB";
 
@@ -594,6 +607,9 @@ function catalogue() {
     cataloguePlans: vi.fn(async (sourceId: string | null) => [{ id: PLAN, sourceId }]),
     addPlan: vi.fn(async () => PLAN),
     switchOffPlan: vi.fn(async () => true),
+    listSeries: vi.fn(async () => [{ id: SERIES }]),
+    addSeries: vi.fn(async () => SERIES),
+    setSeriesStatus: vi.fn(async (_id: string, to: string): Promise<string | null> => to),
     unansweredOffers: vi.fn(async () => ["pass-a", "pass-b"]),
     expireOffers: vi.fn(async () => 0),
     sharedPlan: vi.fn(async (token: string) =>
@@ -616,6 +632,11 @@ test("every catalogue route is 403 without the token, and the database isn't ope
     admin("plans", { method: "POST", body: JSON.stringify(A_PLAN) }, null),
     admin(`plans/${PLAN}/off`, { method: "POST" }, null),
     admin(`share/${SHARED}`, {}, null),
+    admin("series", {}, null),
+    admin("series", { method: "POST", body: JSON.stringify(A_SERIES) }, "wrong"),
+    admin(`series/${SERIES}/pause`, { method: "POST" }, null),
+    admin(`series/${SERIES}/resume`, { method: "POST" }, null),
+    admin(`series/${SERIES}/end`, { method: "POST" }, null),
   ];
   for (const request of requests) {
     const { d, opened } = catalogue();
@@ -777,4 +798,53 @@ test("a forwarded link: the plan's facts, 410 once it's over, 404 for anything e
   }
   expect((await handle(admin(`share/${SHARED}`, { method: "POST" }), d)).status).toBe(404);
   expect(db.sharedPlan).not.toHaveBeenCalled();
+});
+
+test("a series is added as given, by the owner; a bad field is 400 and nothing is saved", async () => {
+  const { d, db } = catalogue();
+  const ok = await handle(posted("series", { ...A_SERIES, title: " Thursday run + coffee " }), d);
+  expect([ok.status, await ok.json()]).toEqual([201, { id: SERIES }]);
+  expect(db.addSeries).toHaveBeenCalledWith({ ...A_SERIES, description: "", tags: [] }, "owner");
+  expect(await (await handle(admin("series"), d)).json()).toEqual([{ id: SERIES }]);
+
+  for (const bad of [
+    { weekday: 7 },
+    { weekday: -1 },
+    { weekday: "4" },
+    { startsAt: "6:30pm" },
+    { startsAt: "24:00" },
+    { startsAt: "18:30:00" },
+    { minutes: 0 },
+    { minutes: 1.5 },
+    { capacity: 0 },
+    { capacity: undefined },
+    { meetPoint: "" },
+    { timezone: "Mars/Olympus" },
+    { tags: ["run", ""] },
+  ]) {
+    const res = await handle(posted("series", { ...A_SERIES, ...bad }), d);
+    expect(res.status, JSON.stringify(bad)).toBe(400);
+  }
+  expect(db.addSeries).toHaveBeenCalledTimes(1);
+});
+
+test("pause, resume and end move a series; pressing twice is fine; an ended one stays ended", async () => {
+  const { d, db } = catalogue();
+  const press = (action: string, id = SERIES) =>
+    handle(admin(`series/${id}/${action}`, { method: "POST" }), d);
+  expect(await (await press("pause")).json()).toEqual({ status: "paused" });
+  expect(db.setSeriesStatus).toHaveBeenLastCalledWith(SERIES, "paused", ["active"]);
+  await press("resume");
+  expect(db.setSeriesStatus).toHaveBeenLastCalledWith(SERIES, "active", ["paused"]);
+  await press("end");
+  expect(db.setSeriesStatus).toHaveBeenLastCalledWith(SERIES, "ended", ["active", "paused"]);
+
+  db.setSeriesStatus.mockResolvedValueOnce("ended");
+  const res = await press("resume");
+  expect([res.status, await res.text()]).toEqual([409, "This series is ended"]);
+  db.setSeriesStatus.mockResolvedValueOnce(null);
+  expect((await press("pause")).status).toBe(404);
+  expect((await press("pause", "not-a-uuid")).status).toBe(404);
+  expect((await press("delete")).status).toBe(404);
+  expect((await handle(admin(`series/${SERIES}/pause`), d)).status).toBe(404); // a GET
 });

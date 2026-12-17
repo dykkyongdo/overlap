@@ -1603,5 +1603,49 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
         "sent",
       ]);
     });
+
+    test("a series: added active, listed with its next session, paused, resumed, ended for good", async () => {
+      const id = await db.addSeries(
+        {
+          title: "Agent test run",
+          description: "",
+          tags: ["run"],
+          city: CITY,
+          timezone: "America/Vancouver",
+          venue: "Test Beach",
+          meetPoint: "the pool steps",
+          weekday: 4,
+          startsAt: "18:30",
+          minutes: 90,
+          capacity: 8,
+        },
+        "owner",
+      );
+      try {
+        const listed = async () => (await db.listSeries()).find((r) => r.id === id);
+        expect(await listed()).toMatchObject({
+          startsAt: "18:30",
+          status: "active",
+          nextSession: null,
+        });
+        const soon = new Date(Date.now() + 86_400_000);
+        await sql`insert into plans (title, city, timezone, venue, meet_point, starts_at, series_id, hosted)
+                  values ('Agent test run', ${CITY}, 'America/Vancouver', 'Test Beach', 'steps',
+                          ${soon}, ${id}, true)`;
+        expect((await listed())?.nextSession?.getTime()).toBe(soon.getTime());
+
+        expect(await db.setSeriesStatus(id, "paused", ["active"])).toBe("paused");
+        expect(await db.setSeriesStatus(id, "paused", ["active"])).toBe("paused"); // twice
+        expect(await db.setSeriesStatus(id, "active", ["paused"])).toBe("active");
+        expect(await db.setSeriesStatus(id, "ended", ["active", "paused"])).toBe("ended");
+        expect(await db.setSeriesStatus(id, "active", ["paused"])).toBe("ended"); // stays ended
+        expect(
+          await db.setSeriesStatus("00000000-0000-4000-8000-000000000000", "paused", ["active"]),
+        ).toBeNull();
+      } finally {
+        await sql`delete from plans where series_id = ${id}`;
+        await sql`delete from series where id = ${id}`;
+      }
+    });
   });
 });
