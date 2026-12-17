@@ -3,7 +3,7 @@
 // everywhere ("one place for behaviour").
 
 import type { GENDERS, PAIR_WITH } from "./signup.ts";
-import { localDayAt, toLocal } from "./time.ts";
+import { fromLocal, localDayAt, toLocal } from "./time.ts";
 import type { PersonStatus } from "./types.ts";
 
 /** At most this many passes per person in any 7 days ("calm, not compulsive"). */
@@ -148,6 +148,69 @@ export function reminderTime(planStartsAt: Date, timeZone: string, now: Date): D
 /** When to ask how it went: 10 am the day after the plan, local time. */
 export function followUpTime(planStartsAt: Date, timeZone: string): Date {
   return localDayAt(planStartsAt, timeZone, 1, NUDGE_HOUR);
+}
+
+// A hosted session (design 0006, section 6): the greeter, "still in?" and the call.
+
+/** The greeter is asked from 10 am the day before; each ask waits 2 hours; none starts after 6 pm. */
+export const GREETER = { firstHour: NUDGE_HOUR, waitHours: 2, lastHour: 18 } as const;
+
+export interface SessionTimes {
+  greeterFrom: Date;
+  greeterUntil: Date;
+  stillInAt: Date;
+  callAt: Date;
+}
+
+/**
+ * When a hosted session asks and decides. The greeter from 10 am to 6 pm the day before. A session
+ * starting at 3 pm or later: "still in?" at 9 am and the call at noon on the day, 3 hours or more
+ * before it starts. One starting earlier has both the day before, at 6 pm and 8:30 pm, so each is
+ * inside texting hours with time to answer (the owner's choice, 2026-12-17).
+ */
+export function sessionTimes(startsAt: Date, timeZone: string): SessionTimes {
+  const day = (shift: number, hour: number, minute = 0) => {
+    const l = toLocal(startsAt, timeZone);
+    return fromLocal({ ...l, day: l.day + shift, hour, minute }, timeZone);
+  };
+  const early = toLocal(startsAt, timeZone).hour < 15;
+  return {
+    greeterFrom: day(-1, GREETER.firstHour),
+    greeterUntil: day(-1, GREETER.lastHour),
+    stillInAt: early ? day(-1, 18) : day(0, 9),
+    callAt: early ? day(-1, 20, 30) : day(0, 12),
+  };
+}
+
+export interface GreeterCandidate {
+  passId: string;
+  /** The member who started the plan (design 0006, section 8). */
+  host: boolean;
+  /** Said yes to greet an earlier session of this series. */
+  greetedBefore: boolean;
+  acceptedAt: Date;
+  /** Asked already this session, whatever the answer. */
+  asked: boolean;
+}
+
+/**
+ * Who to ask to greet next, of the members with a yes: the host, then anyone who greeted this
+ * series before, then the earliest yes. Null once everyone has been asked.
+ */
+export function nextGreeter(candidates: readonly GreeterCandidate[]): string | null {
+  const rank = (c: GreeterCandidate) => [
+    c.host ? 0 : 1,
+    c.greetedBefore ? 0 : 1,
+    c.acceptedAt.getTime(),
+  ];
+  const [first] = candidates
+    .filter((c) => !c.asked)
+    .sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0);
+      return a.passId < b.passId ? -1 : 1;
+    });
+  return first?.passId ?? null;
 }
 
 // ponytail: a word list is a floor, not a filter (decision 0030). The person approving each pass

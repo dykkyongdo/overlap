@@ -29,6 +29,8 @@ export const PASS_STATUSES = [
   "accepted",
   "declined",
   "expired",
+  // A yes taken back (design 0006, section 6): no reminder, no follow-up, not counted as coming.
+  "cant_make_it",
 ] as const;
 export type PassStatus = (typeof PASS_STATUSES)[number];
 
@@ -39,6 +41,10 @@ export const OPEN_PASS_STATUSES = [
   "sent",
   "accepted",
 ] as const satisfies readonly PassStatus[];
+
+/** A hosted session's greeter ask (design 0006, section 6). `asked`: no answer, or none in time. */
+export const GREETER_ANSWERS = ["asked", "yes", "no"] as const;
+export type GreeterAnswer = (typeof GREETER_ANSWERS)[number];
 
 export const FITS = ["strong", "good", "maybe"] as const;
 export type Fit = (typeof FITS)[number];

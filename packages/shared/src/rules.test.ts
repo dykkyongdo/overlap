@@ -5,9 +5,11 @@ import {
   followUpTime,
   hasSensitiveWord,
   MAX_PASSES_PER_WEEK,
+  nextGreeter,
   nextTextingTime,
   pairsWith,
   reminderTime,
+  sessionTimes,
   standingAskDue,
 } from "./rules.ts";
 import { fromLocal, toLocal } from "./time.ts";
@@ -244,4 +246,94 @@ test("a standing ask texts at most once a week", () => {
   expect(standingAskDue(null, sent)).toBe(true);
   expect(standingAskDue(sent, at(11, 17, 17, 59))).toBe(false);
   expect(standingAskDue(sent, at(11, 17, 18))).toBe(true);
+});
+
+describe("sessionTimes", () => {
+  const local = (d: Date, zone = VAN) => {
+    const l = toLocal(d, zone);
+    return `${l.month}-${l.day} ${l.hour}:${String(l.minute).padStart(2, "0")}`;
+  };
+  const times = (start: Date, zone = VAN) =>
+    Object.fromEntries(
+      Object.entries(sessionTimes(start, zone)).map(([k, v]) => [k, local(v, zone)]),
+    );
+
+  test("an evening session: the greeter the day before, still in at 9 am and the call at noon on the day", () => {
+    expect(times(at(12, 17, 18, 30))).toEqual({
+      greeterFrom: "12-16 10:00",
+      greeterUntil: "12-16 18:00",
+      stillInAt: "12-17 9:00",
+      callAt: "12-17 12:00",
+    });
+    expect(times(at(12, 17, 15))).toMatchObject({ stillInAt: "12-17 9:00", callAt: "12-17 12:00" });
+  });
+
+  test("a session starting before 3 pm has still in and the call the day before", () => {
+    for (const hour of [14, 10, 7]) {
+      expect(times(at(12, 17, hour))).toEqual({
+        greeterFrom: "12-16 10:00",
+        greeterUntil: "12-16 18:00",
+        stillInAt: "12-16 18:00",
+        callAt: "12-16 20:30",
+      });
+    }
+  });
+
+  test("whatever the start, each ask is inside texting hours, with 2.5 hours or more to answer", () => {
+    for (let hour = 0; hour < 24; hour++) {
+      const start = at(12, 17, hour, 30);
+      const t = sessionTimes(start, VAN);
+      for (const ask of [t.greeterFrom, t.stillInAt, t.callAt]) {
+        const h = toLocal(ask, VAN).hour;
+        expect(h >= 9 && h < 21, `${hour}:30`).toBe(true);
+      }
+      expect(t.callAt.getTime() - t.stillInAt.getTime()).toBeGreaterThanOrEqual(2.5 * 3_600_000);
+      expect(t.callAt.getTime()).toBeLessThan(start.getTime());
+    }
+  });
+
+  test("across a clock change the local hours hold (Toronto, Mar 14, 2027)", () => {
+    const TO = "America/Toronto";
+    const start = fromLocal({ year: 2027, month: 3, day: 14, hour: 18, minute: 30 }, TO);
+    expect(times(start, TO)).toEqual({
+      greeterFrom: "3-13 10:00",
+      greeterUntil: "3-13 18:00",
+      stillInAt: "3-14 9:00",
+      callAt: "3-14 12:00",
+    });
+  });
+});
+
+describe("nextGreeter", () => {
+  const yes = (
+    passId: string,
+    day: number,
+    more: Partial<Parameters<typeof nextGreeter>[0][0]> = {},
+  ) => ({
+    passId,
+    host: false,
+    greetedBefore: false,
+    acceptedAt: at(12, day, 12),
+    asked: false,
+    ...more,
+  });
+
+  test("the host, then whoever greeted this series before, then the earliest yes", () => {
+    const people = [
+      yes("a", 10),
+      yes("b", 12, { greetedBefore: true }),
+      yes("c", 14, { host: true }),
+    ];
+    expect(nextGreeter(people)).toBe("c");
+    people[2] = { ...yes("c", 14, { host: true }), asked: true };
+    expect(nextGreeter(people)).toBe("b");
+    people[1] = { ...yes("b", 12, { greetedBefore: true }), asked: true };
+    expect(nextGreeter(people)).toBe("a");
+  });
+
+  test("the same yes time goes by id, and nobody left to ask is null", () => {
+    expect(nextGreeter([yes("b", 10), yes("a", 10)])).toBe("a");
+    expect(nextGreeter([yes("a", 10, { asked: true })])).toBeNull();
+    expect(nextGreeter([])).toBeNull();
+  });
 });
