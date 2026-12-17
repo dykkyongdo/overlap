@@ -762,14 +762,12 @@ test("a greeter who can't make it before 6 pm: the next is asked", async () => {
   const plan = await planIn(3);
   const { log, activities } = fakes(plan);
   log.candidates = [yesAt("a", 1), yesAt("b", 2)];
+  // a says yes, then can't make it. Only the signal says so: the fake still lists a's pass.
   const result = await runSession(
     activities,
     (passId, session) => session.signal(greeterAnswer, passId, true),
-    // a says yes, then can't make it: their pass is no longer a yes, and the session is told.
     async (passId, yes, session) => {
-      if (passId !== "a" || !yes) return;
-      log.candidates = log.candidates.filter((c) => c.passId !== "a");
-      await session.signal(sessionCantMakeIt, "a");
+      if (passId === "a" && yes) await session.signal(sessionCantMakeIt, "a");
     },
   );
   expect(result).toBe("greeter b");
@@ -778,4 +776,44 @@ test("a greeter who can't make it before 6 pm: the next is asked", async () => {
     ["a", true],
     ["b", true],
   ]);
+});
+
+test("can't make it before the ask: never asked, though the pass still reads accepted", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2)];
+  const taskQueue = `q${n++}`;
+  const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+    const h = await env.client.workflow.start(SessionWorkflow, {
+      args: ["plan-1"],
+      workflowId: `session-${taskQueue}`,
+      taskQueue,
+    });
+    await h.signal(sessionCantMakeIt, "a");
+    return h.result();
+  });
+  expect(result).toBe("no greeter");
+  expect(log.asks.map((a) => a.passId)).toEqual(["b"]);
+});
+
+test("a late no from someone asked earlier is recorded too", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2)];
+  // a doesn't answer in time; while b is asked, a says no.
+  let recordedAt = Number.NaN;
+  const result = await runSession(
+    activities,
+    async (passId, session) => {
+      if (passId === "b") await session.signal(greeterAnswer, "a", false);
+    },
+    async () => {
+      recordedAt = await env.currentTimeMs();
+    },
+  );
+  expect(result).toBe("no greeter");
+  expect(log.greeterAnswers).toEqual([["a", false]]);
+  // Written when b's wait ends at 2 pm, not left until the session's last look at 6 pm.
+  const from = localDayAt(new Date(plan.startsAt), TZ, -1, 10).getTime();
+  expect(recordedAt).toBeCloseTo(from + 4 * HOUR, -5);
 });

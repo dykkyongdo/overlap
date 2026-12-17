@@ -13,10 +13,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
   const act = createActivities(sql);
   const phone = `+1604555${String(Date.now()).slice(-4)}`;
   const otherPhone = `+1604558${String(Date.now()).slice(-4)}`; // the second member, for blocks
+  const thirdPhone = `+1604559${String(Date.now()).slice(-4)}`; // a third, who has stopped
   const startsAt = new Date(Date.now() + 3 * 86_400_000);
 
   async function clear() {
-    await sql`delete from people where phone in (${phone}, ${otherPhone})`; // passes, requests and blocks cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
     await sql`delete from series where venue = 'Test Beach'`; // after its sessions
   }
@@ -73,6 +74,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
     await pass(personId, earlier?.id ?? "", "yes");
     const sam = await pass(personId, planId);
     const ana = await pass(other?.id ?? "", planId);
+    // Bo said yes, then stopped texts: never asked, never named.
+    const [stopped] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone, status)
+      values (${thirdPhone}, 'Bo', ${CITY}, 'America/Vancouver', 'stopped') returning id`;
+    const bo = await pass(stopped?.id ?? "", planId);
     try {
       expect(await act.comingSessions()).toContain(planId);
       expect((await act.getSessionPlan(planId)).status).toBe("live");
@@ -99,6 +105,22 @@ describe.skipIf(!url)("activities against Postgres", () => {
         [sam]: "yes",
         [ana]: null,
       });
+
+      // A block resolved after both said yes: Ana, asked now, isn't told Sam's name.
+      const [a, b] = [personId, other?.id ?? ""].sort();
+      await sql`insert into blocks (person_a, person_b) values (${a ?? ""}, ${b ?? ""})`;
+      await act.askGreeter(ana);
+      await act.answerGreeter(ana, true);
+      const [anaNames] = await sql<{ body: string }[]>`
+        select body from messages where pass_id = ${ana} and kind = 'greeter_names'`;
+      expect(anaNames?.body).toBe(copy.greeterNames("Ana", []));
+
+      // A pass that is no longer a yes isn't asked.
+      await sql`update passes set status = 'cant_make_it' where id = ${bo}`;
+      await act.askGreeter(bo);
+      const [boPass] = await sql<{ greeter: string | null }[]>`
+        select greeter from passes where id = ${bo}`;
+      expect(boPass?.greeter).toBeNull();
     } finally {
       await clear();
       await sql`delete from plans where series_id = ${seriesId}`;

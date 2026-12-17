@@ -652,8 +652,9 @@ export function createActivities(
     },
 
     /**
-     * Members with a yes, for nextGreeter. `acceptedAt` is in ms: it crosses into the workflow as
-     * JSON. ponytail: `host` is false until member plans have a host (design 0006, H4).
+     * Active members with a yes, for nextGreeter: a stopped or paused one can't be texted, so
+     * asking them would only use up 2 hours. `acceptedAt` is in ms: it crosses into the workflow
+     * as JSON. ponytail: `host` is false until member plans have a host (design 0006, H4).
      */
     async greeterCandidates(
       planId: string,
@@ -667,20 +668,20 @@ export function createActivities(
                        where before.person_id = p.person_id and before.greeter = 'yes'
                          and earlier.series_id = pl.series_id and earlier.id <> pl.id)
                  as greeted_before
-        from passes p join plans pl on pl.id = p.plan_id
-        where p.plan_id = ${planId} and p.status = 'accepted'`;
+        from passes p join plans pl on pl.id = p.plan_id join people pe on pe.id = p.person_id
+        where p.plan_id = ${planId} and p.status = 'accepted' and pe.status = 'active'`;
       return rows.map((r) => ({ ...r, host: false, acceptedAt: r.acceptedAt.getTime() }));
     },
 
-    /** Marks the pass asked, then asks them, once. */
+    /** Marks the pass asked, then asks them, once. Only while their yes stands. */
     async askGreeter(passId: string): Promise<void> {
       const [row] = await sql<(Plan & { personId: string })[]>`
         update passes p set greeter = 'asked', greeter_asked_at = now()
         from plans pl
-        where p.id = ${passId} and pl.id = p.plan_id
+        where p.id = ${passId} and pl.id = p.plan_id and p.status = 'accepted'
           and (p.greeter is null or p.greeter = 'asked')
         returning pl.*, p.person_id`;
-      if (!row) return; // answered already: a retry after the answer came
+      if (!row) return; // answered already, or can't make it after all
       await text(
         row.personId,
         "greeter_ask",
@@ -692,7 +693,9 @@ export function createActivities(
 
     /**
      * Their answer. A yes gets the first names of everyone else with a yes, and only those
-     * (decision 0037, item 2): never a number or anything they said.
+     * (decision 0037, item 2): never a number or anything they said. Never anyone they are kept
+     * apart from (a block, decision 0024), even one resolved after both said yes, and never a
+     * member who has stopped or paused.
      */
     async answerGreeter(passId: string, yes: boolean): Promise<void> {
       const answer = yes ? "yes" : "no";
@@ -705,6 +708,10 @@ export function createActivities(
       const names = await sql<{ firstName: string }[]>`
         select pe.first_name from passes p join people pe on pe.id = p.person_id
         where p.plan_id = ${row.planId} and p.status = 'accepted' and p.id <> ${passId}
+          and pe.status = 'active'
+          and not exists (select 1 from blocks b
+                          where b.person_a = least(pe.id, ${row.personId}::uuid)
+                            and b.person_b = greatest(pe.id, ${row.personId}::uuid))
         order by p.answered_at`;
       await text(
         row.personId,
