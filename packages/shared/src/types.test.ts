@@ -5,6 +5,7 @@ import signUp from "../db/migrations/20261201000000_sign_up.sql?raw";
 import intros from "../db/migrations/20261201000001_intros.sql?raw";
 import sources from "../db/migrations/20261202000002_sources.sql?raw";
 import sourceKind from "../db/migrations/20261203000001_source_kind.sql?raw";
+import series from "../db/migrations/20261210000000_series.sql?raw";
 import {
   FEEDBACKS,
   FITS,
@@ -15,6 +16,7 @@ import {
   PERSON_STATUSES,
   PLAN_STATUSES,
   REQUEST_STATUSES,
+  SERIES_STATUSES,
   SOURCE_KINDS,
   SOURCE_STATUSES,
 } from "./types.ts";
@@ -24,7 +26,8 @@ import {
 // A later migration replaces a check, so all of them are searched.
 // Only what `up` leaves behind: a `down` section holds the list it goes back to.
 const up = (file: string) => file.split("-- migrate:down")[0] ?? "";
-const sql = up(core) + up(dayAfter) + up(signUp) + up(intros) + up(sources) + up(sourceKind);
+const sql =
+  up(core) + up(dayAfter) + up(signUp) + up(intros) + up(sources) + up(sourceKind) + up(series);
 const checkList = (values: readonly string[]) => `in (${values.map((v) => `'${v}'`).join(", ")})`;
 
 test.each([
@@ -38,6 +41,7 @@ test.each([
   ["intros.status", INTRO_STATUSES],
   ["sources.kind", SOURCE_KINDS],
   ["sources.status", SOURCE_STATUSES],
+  ["series.status", SERIES_STATUSES],
   // The partial unique index behind "one open pass per plan".
   ["passes_one_open_per_plan", OPEN_PASS_STATUSES],
 ])("%s matches the migration", (_name, values) => {

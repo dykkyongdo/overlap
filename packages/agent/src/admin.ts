@@ -4,10 +4,16 @@
 // before anything here runs. No log line here carries a member's words.
 //
 // Below the inbox: the catalogue (design 0005, sections 4 and 5), which is sources, their plans,
-// and plans a person types in.
+// and plans a person types in; and series, overlap's own weekly plans (design 0006, section 5).
 
-import { isBiblioCommons, passWorkflowId, TEXTING_HOURS, toLocal } from "@overlap/shared";
-import { type Db, HELD, type NewPlan, type ResolveResult } from "./db.ts";
+import {
+  isBiblioCommons,
+  passWorkflowId,
+  type SeriesStatus,
+  TEXTING_HOURS,
+  toLocal,
+} from "@overlap/shared";
+import { type Db, HELD, type NewPlan, type NewSeries, type ResolveResult } from "./db.ts";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REPORT = /^\/admin\/reports\/([^/]+)(?:\/(resolve|handled))?$/;
@@ -144,6 +150,13 @@ const SOURCE = /^\/admin\/sources\/([^/]+)\/(approve|off|plans)$/;
 /** The forwarded link's token, as the migration makes it: 22 characters of base64url. */
 const SHARE = /^\/admin\/share\/([A-Za-z0-9_-]{22})$/;
 const PLAN_OFF = /^\/admin\/plans\/([^/]+)\/off$/;
+const SERIES = /^\/admin\/series\/([^/]+)\/(pause|resume|end)$/;
+/** Each action's status, and the statuses it moves a series from. An ended series stays ended. */
+const MOVES: Record<string, [SeriesStatus, SeriesStatus[]]> = {
+  pause: ["paused", ["active"]],
+  resume: ["active", ["paused"]],
+  end: ["ended", ["active", "paused"]],
+};
 /** One login, so one name. */
 const OWNER = "owner";
 
@@ -166,6 +179,22 @@ export async function catalogueRoutes(
   // Plans a person typed in; a source's plans are under the source.
   if (get && pathname === "/admin/plans") return json(await db().cataloguePlans(null));
   if (post && pathname === "/admin/plans") return addPlan(request, db(), now);
+  if (get && pathname === "/admin/series") return json(await db().listSeries());
+  if (post && pathname === "/admin/series") return addSeries(request, db());
+
+  // Pausing or ending makes no new sessions; sessions already made go ahead (switch one off
+  // under /admin/plans).
+  const series = post ? SERIES.exec(pathname) : null;
+  if (series) {
+    const [, id = "", action = ""] = series;
+    const [to, from] = MOVES[action] ?? [];
+    if (!UUID.test(id) || !to || !from) return refuse("No such series", 404);
+    const status = await db().setSeriesStatus(id, to, from);
+    if (!status) return refuse("No such series", 404);
+    if (status !== to) return refuse(`This series is ${status}`, 409);
+    console.log(`admin: series ${id} ${status}`);
+    return json({ status });
+  }
 
   // The forwarded link (decision 0035, item 4): the web Worker's /p/<token> page asks here.
   const share = get ? SHARE.exec(pathname) : null;
@@ -230,10 +259,10 @@ async function closeOffers(
   return { closed: ids.length - saidYesMeanwhile, saidYesMeanwhile };
 }
 
-/** A trimmed string of 1 to `max` characters, or null. */
+/** A trimmed string of 1 to `max` characters, or null. A NUL, which Postgres refuses, is null. */
 const words = (value: unknown, max: number): string | null => {
   const text = typeof value === "string" ? value.trim() : "";
-  return text.length > 0 && text.length <= max ? text : null;
+  return text.length > 0 && text.length <= max && !text.includes("\0") ? text : null;
 };
 
 const isTimeZone = (zone: string) => {
@@ -289,17 +318,16 @@ async function addSource(request: Request, db: Db): Promise<Response> {
 const instant = (value: unknown): Date =>
   new Date(typeof value === "string" && /(Z|[+-]\d{2}:\d{2})$/.test(value) ? value : Number.NaN);
 
-// Up to what a Postgres integer holds.
-const wholeNumber = (value: unknown, min: number): number | null | undefined =>
+// Up to what a Postgres integer holds, unless `max` says less.
+const wholeNumber = (value: unknown, min: number, max = 2 ** 31 - 1): number | null | undefined =>
   value === undefined || value === null || value === ""
     ? null
-    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= 2 ** 31 - 1
+    : typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
       ? value
       : undefined; // given, and wrong
 
-async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
-  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const b = body ?? {};
+/** What a plan and a series both describe, or why it's refused. */
+function listing(b: Record<string, unknown>) {
   const title = words(b.title, 200);
   const city = words(b.city, 100);
   const timezone = words(b.timezone, 60);
@@ -308,21 +336,30 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   const description = typeof b.description === "string" ? b.description.trim() : "";
   const noTags = b.tags === undefined || b.tags === null;
   const tags = Array.isArray(b.tags) ? b.tags.map((t) => words(t, 40)) : noTags ? [] : [null];
+
+  if (!title) return "title is needed, up to 200 characters";
+  if (!venue) return "venue is needed";
+  if (!meetPoint) return "meetPoint is needed: where exactly people find each other";
+  if (!city) return "city is needed";
+  if (!timezone || !isTimeZone(timezone)) return "timezone must be an IANA name";
+  if (description.length > 4000 || description.includes("\0")) {
+    return "description is up to 4000 characters";
+  }
+  if (tags.length > 10 || tags.includes(null)) return "tags must be a list of up to 10 short words";
+  return { title, description, tags: tags as string[], city, timezone, venue, meetPoint };
+}
+
+async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
+  const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const b = body ?? {};
+  const fields = listing(b);
   const startsAt = instant(b.startsAt);
   const noEnd = b.endsAt === undefined || b.endsAt === null;
   const endsAt = noEnd ? null : instant(b.endsAt);
   const capacity = wholeNumber(b.capacity, 1);
   const priceCents = wholeNumber(b.priceCents, 0);
 
-  if (!title) return refuse("title is needed, up to 200 characters", 400);
-  if (!venue) return refuse("venue is needed", 400);
-  if (!meetPoint) return refuse("meetPoint is needed: where exactly people find each other", 400);
-  if (!city) return refuse("city is needed", 400);
-  if (!timezone || !isTimeZone(timezone)) return refuse("timezone must be an IANA name", 400);
-  if (description.length > 4000) return refuse("description is up to 4000 characters", 400);
-  if (tags.length > 10 || tags.includes(null)) {
-    return refuse("tags must be a list of up to 10 short words", 400);
-  }
+  if (typeof fields === "string") return refuse(fields, 400);
   if (!(startsAt.getTime() > now.getTime())) {
     return refuse("startsAt must be a time still to come, with its offset", 400);
   }
@@ -333,20 +370,32 @@ async function addPlan(request: Request, db: Db, now: Date): Promise<Response> {
   if (priceCents === undefined) {
     return refuse("priceCents must be a whole number of cents, 0 for free", 400);
   }
-  const plan: NewPlan = {
-    title,
-    description,
-    tags: tags as string[],
-    city,
-    timezone,
-    venue,
-    meetPoint,
-    startsAt,
-    endsAt,
-    capacity,
-    priceCents,
-  };
+  const plan: NewPlan = { ...fields, startsAt, endsAt, capacity, priceCents };
   const id = await db.addPlan(plan);
   console.log(`admin: plan ${id} added`);
+  return json({ id }, 201);
+}
+
+const LOCAL_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** A weekly plan, entered once (design 0006, section 5). The import makes its sessions. */
+async function addSeries(request: Request, db: Db): Promise<Response> {
+  const b = ((await request.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
+  const fields = listing(b);
+  const weekday = wholeNumber(b.weekday, 0, 6);
+  const minutes = wholeNumber(b.minutes, 1, 24 * 60);
+  const capacity = wholeNumber(b.capacity, 1);
+
+  if (typeof fields === "string") return refuse(fields, 400);
+  if (typeof weekday !== "number") return refuse("weekday must be 0 (Sunday) to 6 (Saturday)", 400);
+  if (typeof b.startsAt !== "string" || !LOCAL_TIME.test(b.startsAt)) {
+    return refuse('startsAt must be a local time, "18:30"', 400);
+  }
+  if (typeof minutes !== "number") return refuse("minutes must be 1 to 1440", 400);
+  if (typeof capacity !== "number")
+    return refuse("capacity must be a whole number, 1 or more", 400);
+  const series: NewSeries = { ...fields, weekday, startsAt: b.startsAt, minutes, capacity };
+  const id = await db.addSeries(series, OWNER);
+  console.log(`admin: series ${id} added`);
   return json({ id }, 201);
 }

@@ -17,6 +17,11 @@ export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const SOURCE_STATUSES = ["proposed", "approved", "off"] as const;
 export type SourceStatus = (typeof SOURCE_STATUSES)[number];
 
+/** One of overlap's weekly plans (design 0006, section 5). `active`: the import makes its
+ * sessions. `paused`: it makes none; sessions already made go ahead. `ended`: for good. */
+export const SERIES_STATUSES = ["active", "paused", "ended"] as const;
+export type SeriesStatus = (typeof SERIES_STATUSES)[number];
+
 export const PASS_STATUSES = [
   "suggested",
   "approved",
