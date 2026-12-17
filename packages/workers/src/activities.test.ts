@@ -99,6 +99,16 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(row?.sentAt).toBeInstanceOf(Date);
     expect(row?.answeredAt).toBeInstanceOf(Date);
 
+    // A yes taken back gets no reminder or follow-up, even from a workflow that missed the
+    // signal (it started before "can't make it" was deployed).
+    await act.setPassStatus(id, "cant_make_it");
+    await act.sendPassText(id, "reminder");
+    await act.sendPassText(id, "follow_up");
+    expect(
+      await sql`select 1 from messages where pass_id = ${id} and kind in ('reminder', 'follow_up')`,
+    ).toHaveLength(0);
+    await act.setPassStatus(id, "accepted");
+
     // A stopped member gets nothing more, whatever a workflow asks for.
     await sql`update people set status = 'stopped' where id = ${personId}`;
     await act.sendPassText(id, "reminder");
