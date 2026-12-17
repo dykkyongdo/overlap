@@ -38,7 +38,7 @@ export async function logout(): Promise<void> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function post(
-  kind: "passes" | "intros" | "replies" | "reports" | "sources" | "plans",
+  kind: "passes" | "intros" | "replies" | "reports" | "sources" | "plans" | "series",
   id: string,
   verb: string,
   allowed: readonly string[],
@@ -98,7 +98,10 @@ export async function planOff(id: string, _previous: string, _form: FormData) {
   return post("plans", id, "off", ["off"]);
 }
 
-async function create(path: "/admin/sources" | "/admin/plans", body: unknown): Promise<string> {
+async function create(
+  path: "/admin/sources" | "/admin/plans" | "/admin/series",
+  body: unknown,
+): Promise<string> {
   const res = await adminCall(path, { method: "POST", body });
   if (!res.ok) return (await res.text()) || `The agent answered ${res.status}.`;
   refresh();
@@ -151,5 +154,34 @@ export async function addPlan(_previous: string, form: FormData): Promise<string
     endsAt,
     capacity,
     priceCents,
+  });
+}
+
+// Series (design 0006, section 5): overlap's own weekly plans. The import makes each session.
+
+/** Pause and end make no new sessions; the ones already made go ahead. */
+export async function seriesAction(id: string, verb: string, _previous: string, _form: FormData) {
+  return post("series", id, verb, ["pause", "resume", "end"]);
+}
+
+/** A weekly plan, entered once. Numbers go as typed; the agent refuses one that isn't whole. */
+export async function addSeries(_previous: string, form: FormData): Promise<string> {
+  if (!(await isAdmin())) throw new Error("Not logged in");
+  const text = (name: string) => String(form.get(name) ?? "").trim();
+  return create("/admin/series", {
+    title: text("title"),
+    description: text("description"),
+    tags: text("tags")
+      .split(",")
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    city: text("city"),
+    timezone: text("timezone"),
+    venue: text("venue"),
+    meetPoint: text("meetPoint"),
+    weekday: Number(text("weekday")),
+    startsAt: text("startsAt"),
+    minutes: Number(text("minutes")),
+    capacity: Number(text("capacity")),
   });
 }

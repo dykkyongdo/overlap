@@ -17,7 +17,8 @@ export default async function PlansPage() {
   return (
     <main>
       <p>
-        <Link href="/">Inbox</Link> · <Link href="/sources">Sources</Link>
+        <Link href="/">Inbox</Link> · <Link href="/series">Series</Link> ·{" "}
+        <Link href="/sources">Sources</Link>
       </p>
       <h1>Plans you typed in</h1>
       {res.ok ? (

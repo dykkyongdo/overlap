@@ -33,6 +33,7 @@ vi.mock("next/navigation", () => ({
 const { adminCall, sharedPlanCall } = await import("./admin.ts");
 const {
   addPlan,
+  addSeries,
   addSource,
   decidePass,
   handleReport,
@@ -41,6 +42,7 @@ const {
   logout,
   planOff,
   resolveReport,
+  seriesAction,
   sourceAction,
 } = await import("./app/actions.ts");
 const { instantOf } = await import("./app/format.ts");
@@ -269,4 +271,58 @@ test("a forwarded link reaches the share route only, and only with a token's sha
     `/admin/share/${token}`,
   ]);
   expect(sent?.headers.get("authorization")).toBe("Bearer secret");
+});
+
+const SERIES_FORM = {
+  title: "Thursday run + coffee",
+  weekday: "4",
+  startsAt: "18:30",
+  minutes: "90",
+  capacity: "8",
+  venue: "Kits Beach",
+  meetPoint: "the pool steps",
+  city: "Vancouver",
+  timezone: "America/Vancouver",
+  tags: "run, coffee",
+  description: "",
+};
+
+test("series: refused without the cookie; logged in, added as the agent expects, then paused", async () => {
+  for (const call of [
+    () => seriesAction(ID, "pause", "", none),
+    () => addSeries("", fields(SERIES_FORM)),
+  ]) {
+    await expect(call()).rejects.toThrow("Not logged in");
+  }
+  expect(agent.fetch).not.toHaveBeenCalled();
+
+  jar.set(COOKIE, await sessionCookie("secret", new Date()));
+  expect(await addSeries("", fields(SERIES_FORM))).toBe("");
+  expect(await agent.fetch.mock.calls[0]?.[0].json()).toEqual({
+    title: "Thursday run + coffee",
+    description: "",
+    tags: ["run", "coffee"],
+    city: "Vancouver",
+    timezone: "America/Vancouver",
+    venue: "Kits Beach",
+    meetPoint: "the pool steps",
+    weekday: 4,
+    startsAt: "18:30",
+    minutes: 90,
+    capacity: 8,
+  });
+  for (const verb of ["pause", "resume", "end"]) {
+    expect(await seriesAction(ID, verb, "", none)).toBe("");
+  }
+  expect(await seriesAction(ID, "delete", "", none)).not.toBe("");
+  expect(await seriesAction("../plans", "pause", "", none)).not.toBe("");
+  expect(sent()).toEqual([
+    "POST /admin/series",
+    `POST /admin/series/${ID}/pause`,
+    `POST /admin/series/${ID}/resume`,
+    `POST /admin/series/${ID}/end`,
+  ]);
+
+  agent.fetch.mockResolvedValueOnce(new Response("This series is ended", { status: 409 }));
+  expect(await seriesAction(ID, "resume", "", none)).toBe("This series is ended");
 });

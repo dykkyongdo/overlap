@@ -100,7 +100,8 @@ export default async function Home() {
         <button type="submit">Log out</button>
       </form>
       <p>
-        <Link href="/sources">Sources</Link> · <Link href="/plans">Plans you typed in</Link>
+        <Link href="/series">Series</Link> · <Link href="/sources">Sources</Link> ·{" "}
+        <Link href="/plans">Plans you typed in</Link>
       </p>
 
       <h2>Reports ({reports.length})</h2>
