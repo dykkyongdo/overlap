@@ -152,8 +152,22 @@ export function followUpTime(planStartsAt: Date, timeZone: string): Date {
 
 // A hosted session (design 0006, section 6): the greeter, "still in?" and the call.
 
-/** The greeter is asked from 10 am the day before; each ask waits 2 hours; none starts after 6 pm. */
-export const GREETER = { firstHour: NUDGE_HOUR, waitHours: 2, lastHour: 18 } as const;
+/**
+ * A hosted session's hours, local to the plan. The greeter is asked from 10 am to 6 pm the day
+ * before; an ask starts only before 6 pm, so for an early start it never lands with "still in?".
+ * A session starting at `earlyBefore` or later has "still in?" and the call on the day; an earlier
+ * one has both the day before, so each is inside texting hours with time to answer (the owner's
+ * choice, 2026-12-17; design 0006, section 6).
+ */
+export const SESSION = {
+  greeterFrom: NUDGE_HOUR,
+  greeterUntil: 18,
+  earlyBefore: 15,
+  stillIn: { hour: 9, minute: 0 },
+  call: { hour: 12, minute: 0 },
+  earlyStillIn: { hour: 18, minute: 0 },
+  earlyCall: { hour: 20, minute: 30 },
+} as const;
 
 export interface SessionTimes {
   greeterFrom: Date;
@@ -162,23 +176,17 @@ export interface SessionTimes {
   callAt: Date;
 }
 
-/**
- * When a hosted session asks and decides. The greeter from 10 am to 6 pm the day before. A session
- * starting at 3 pm or later: "still in?" at 9 am and the call at noon on the day, 3 hours or more
- * before it starts. One starting earlier has both the day before, at 6 pm and 8:30 pm, so each is
- * inside texting hours with time to answer (the owner's choice, 2026-12-17).
- */
+/** When a hosted session asks and decides (SESSION). `greeterUntil` is exclusive. */
 export function sessionTimes(startsAt: Date, timeZone: string): SessionTimes {
-  const day = (shift: number, hour: number, minute = 0) => {
-    const l = toLocal(startsAt, timeZone);
-    return fromLocal({ ...l, day: l.day + shift, hour, minute }, timeZone);
-  };
-  const early = toLocal(startsAt, timeZone).hour < 15;
+  const l = toLocal(startsAt, timeZone);
+  const at = (shift: number, t: { hour: number; minute: number }) =>
+    fromLocal({ ...l, day: l.day + shift, hour: t.hour, minute: t.minute }, timeZone);
+  const early = l.hour < SESSION.earlyBefore;
   return {
-    greeterFrom: day(-1, GREETER.firstHour),
-    greeterUntil: day(-1, GREETER.lastHour),
-    stillInAt: early ? day(-1, 18) : day(0, 9),
-    callAt: early ? day(-1, 20, 30) : day(0, 12),
+    greeterFrom: at(-1, { hour: SESSION.greeterFrom, minute: 0 }),
+    greeterUntil: at(-1, { hour: SESSION.greeterUntil, minute: 0 }),
+    stillInAt: early ? at(-1, SESSION.earlyStillIn) : at(0, SESSION.stillIn),
+    callAt: early ? at(-1, SESSION.earlyCall) : at(0, SESSION.call),
   };
 }
 
@@ -198,18 +206,15 @@ export interface GreeterCandidate {
  * series before, then the earliest yes. Null once everyone has been asked.
  */
 export function nextGreeter(candidates: readonly GreeterCandidate[]): string | null {
-  const rank = (c: GreeterCandidate) => [
-    c.host ? 0 : 1,
-    c.greetedBefore ? 0 : 1,
-    c.acceptedAt.getTime(),
-  ];
   const [first] = candidates
     .filter((c) => !c.asked)
-    .sort((a, b) => {
-      const [x, y] = [rank(a), rank(b)];
-      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0);
-      return a.passId < b.passId ? -1 : 1;
-    });
+    .sort(
+      (a, b) =>
+        Number(b.host) - Number(a.host) ||
+        Number(b.greetedBefore) - Number(a.greetedBefore) ||
+        a.acceptedAt.getTime() - b.acceptedAt.getTime() ||
+        (a.passId < b.passId ? -1 : 1),
+    );
   return first?.passId ?? null;
 }
 

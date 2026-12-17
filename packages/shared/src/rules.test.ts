@@ -279,6 +279,39 @@ describe("sessionTimes", () => {
     }
   });
 
+  test("the line is 3 pm: 2:59 pm is the day before, 3:01 pm is on the day", () => {
+    expect(times(at(12, 17, 14, 59))).toMatchObject({
+      stillInAt: "12-16 18:00",
+      callAt: "12-16 20:30",
+    });
+    expect(times(at(12, 17, 15, 1))).toMatchObject({
+      stillInAt: "12-17 9:00",
+      callAt: "12-17 12:00",
+    });
+  });
+
+  test("an early start the day after a clock change keeps its local hours (Toronto)", () => {
+    const TO = "America/Toronto";
+    // Clocks spring forward Mar 14, 2027 and fall back Nov 1, 2026: the day before each start.
+    const spring = sessionTimes(
+      fromLocal({ year: 2027, month: 3, day: 15, hour: 10, minute: 0 }, TO),
+      TO,
+    );
+    expect(spring.stillInAt.toISOString()).toBe("2027-03-14T22:00:00.000Z"); // 6 pm, UTC-4
+    expect(spring.greeterFrom.toISOString()).toBe("2027-03-14T14:00:00.000Z"); // 10 am, UTC-4
+    const fall = sessionTimes(
+      fromLocal({ year: 2026, month: 11, day: 2, hour: 10, minute: 0 }, TO),
+      TO,
+    );
+    expect(fall.stillInAt.toISOString()).toBe("2026-11-01T23:00:00.000Z"); // 6 pm, UTC-5
+    expect(fall.callAt.toISOString()).toBe("2026-11-02T01:30:00.000Z"); // 8:30 pm, UTC-5
+  });
+
+  test("no greeter ask can start with an early start's still in: the greeter's hours end as it begins", () => {
+    const t = sessionTimes(at(12, 17, 10), VAN);
+    expect(t.greeterUntil.getTime()).toBe(t.stillInAt.getTime());
+  });
+
   test("whatever the start, each ask is inside texting hours, with 2.5 hours or more to answer", () => {
     for (let hour = 0; hour < 24; hour++) {
       const start = at(12, 17, hour, 30);

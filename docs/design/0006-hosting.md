@@ -82,7 +82,8 @@ Three rules shape the build:
 
 - **The greeter** (0037, item 2). At 10am the day before, the first member with a yes is asked: the member host if there is one, then anyone who greeted this series before, then the earliest yes. No answer in 2 hours, or a no, asks the next, until 6pm. A yes gets the first names of everyone with a yes; nobody saying yes changes nothing.
 - **"Still in?"** At 9am on the day, everyone with a yes. A no is "can't make it".
-- **The call.** At noon, or 3 hours before the start if that is earlier: fewer than 3 still in (a yes, or no answer yet) and the plan is called off. Everyone with a yes gets "it's off" with one offerable plan in the next 7 days that `plans_for` finds for the session's words, or an invitation to text what they feel like. Otherwise the greeter gets the count and the first names of those still in.
+- **The call.** At noon on the day: fewer than 3 still in (a yes, or no answer yet) and the plan is called off. Everyone with a yes gets "it's off" with one offerable plan in the next 7 days that `plans_for` finds for the session's words, or an invitation to text what they feel like. Otherwise the greeter gets the count and the first names of those still in.
+- **A session starting before 3pm** has "still in?" at 6pm and the call at 8:30pm the day before, so each is inside texting hours with time to answer (the owner's choice, 2026-12-17). The greeter's hours end at 6pm, as an ask must start before it, so the two never land together. The hours are `SESSION` in `packages/shared/src/rules.ts`.
 - **Calling off** sets the plan `cancelled`, which already ends each pass's reminder and follow-up quietly.
 - **"Can't make it"** works on any accepted pass, hosted or not: a tool, `cant_make_it`, and a signal that ends the pass's workflow before its reminder. A greeter who can't make it means the next member is asked, if it is still before 6pm the day before.
 - **Answers.** A lone "yes" or "no" answers the greeter ask or "still in?" on the fast path when it is the only open question, as offers and introductions are answered today ([design 0004](0004-safety.md)). Otherwise the model answers with two tools, `answer_greeter` and `answer_still_in`.
@@ -186,7 +187,7 @@ With the owner, before this document was written:
 1. **All of 0037 in one slice:** overlap's plans, the greeter, "still in?", the same people again, member-started plans and outside organisers.
 2. **A series in the inbox,** entered once; the import makes each session.
 3. **Tuesday matching for hosted plans only,** as suggestions a person approves, last time's people first.
-4. **The times:** the greeter ask at 10am the day before, the next member after 2 hours, until 6pm; "still in?" at 9am on the day; the call at noon, or 3 hours before the start if earlier.
+4. **The times:** the greeter ask at 10am the day before, the next member after 2 hours, until 6pm; "still in?" at 9am on the day and the call at noon; for a session starting before 3pm, both the day before, at 6pm and 8:30pm (changed 2026-12-17, from the call 3 hours before an earlier start, which could fall before 9am).
 
 Chosen in this document, and the owner's to change before H2:
 
