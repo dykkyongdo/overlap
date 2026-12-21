@@ -164,6 +164,8 @@ export const SESSION = {
   greeterUntil: 18,
   /** How long one greeter ask waits for an answer before the next member is asked. */
   greeterWaitHours: 2,
+  /** Fewer still in at the call (a yes, or no answer yet) and the session is called off. */
+  minStillIn: 3,
   earlyBefore: 15,
   stillIn: { hour: 9, minute: 0 },
   call: { hour: 12, minute: 0 },

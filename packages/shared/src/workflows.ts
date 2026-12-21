@@ -14,6 +14,8 @@ export const SIGNALS = {
   cantMakeIt: "cantMakeIt",
   /** A member's answer to greeting a session: (passId, yes). Sent to session-<planId>. */
   greeterAnswer: "greeterAnswer",
+  /** A member's answer to "still in?": (passId, yes). Sent to session-<planId>. */
+  stillInAnswer: "stillInAnswer",
 } as const;
 export type SignalName = (typeof SIGNALS)[keyof typeof SIGNALS];
 

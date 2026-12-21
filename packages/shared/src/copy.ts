@@ -181,6 +181,35 @@ export const greeterNames = (firstName: string, names: string[]) =>
       : `Thanks, ${firstName}. Nobody else has said yes yet; I'll tell you who's coming on the day.`,
   );
 
+const day = (today: boolean) => (today ? "today" : "tomorrow");
+
+/** The morning of a hosted session, or the evening before an early one (design 0006). */
+export const stillIn = (plan: Plan, today: boolean) =>
+  smsSafe(`Still in for ${plan.title} ${day(today)} at ${timeOnly(plan.startsAt, plan.timezone)}?`);
+
+/**
+ * Too few still in: it's off, with one other plan that fits if there is one (design 0006). The
+ * other plan is named, not offered: a text back reaches the agent, which can offer it.
+ */
+export const callOff = (
+  plan: Plan,
+  today: boolean,
+  other?: Pick<Plan, "title" | "venue" | "startsAt" | "timezone">,
+) =>
+  smsSafe(
+    `Sorry, ${day(today)}'s ${plan.title} is off: too few could make it. ${
+      other
+        ? `${other.title} is on ${when(other.startsAt, other.timezone)} at ${other.venue}. Text me if you'd like to go.`
+        : "Text me what you feel like doing and I'll look."
+    }`,
+  );
+
+/** The greeter at the call: how many are still in, counting them, and the others' first names. */
+export const headcount = (plan: Plan, count: number, names: string[]) =>
+  smsSafe(
+    `${count} still in${names.length ? `: ${names.join(", ")}` : ""}. Meet at ${meetAt(plan)}.`,
+  );
+
 /** One text, two questions: how it went, and whether they'd see anyone again (decision 0025). */
 export const followUp = (plan: Plan) =>
   smsSafe(`How was yesterday's ${plan.title}? Want to see any of them again?`);

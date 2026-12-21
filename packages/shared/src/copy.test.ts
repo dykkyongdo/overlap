@@ -41,6 +41,10 @@ const allTexts = [
   copy.greeterAsk(plan),
   copy.greeterNames("Sam", ["Ana", "Bo", "Cy", "Di"]),
   copy.greeterNames("Sam", []),
+  copy.stillIn(plan, true),
+  copy.callOff(plan, true),
+  copy.callOff(plan, false, { ...plan, title: "Board games night", venue: "The Rumpus Room" }),
+  copy.headcount(plan, 4, ["Ana", "Bo", "Cy"]),
 ];
 
 describe("the words", () => {
@@ -61,6 +65,16 @@ describe("the words", () => {
       "Would you get to 5k + coffee 10 minutes early tomorrow and say hi as people arrive? I'll tell you who's coming.",
     );
     expect(copy.greeterNames("Sam", ["Ana", "Bo"])).toBe("Thanks, Sam. Coming so far: Ana, Bo.");
+  });
+
+  test("still in, the call, and the greeter's headcount", () => {
+    expect(copy.stillIn(plan, true)).toBe("Still in for 5k + coffee today at 6pm?");
+    expect(copy.callOff(plan, false)).toBe(
+      "Sorry, tomorrow's 5k + coffee is off: too few could make it. Text me what you feel like doing and I'll look.",
+    );
+    expect(copy.headcount(plan, 4, ["Ana", "Bo", "Cy"])).toBe(
+      "4 still in: Ana, Bo, Cy. Meet at the Kits pool steps.",
+    );
   });
 
   test("options: numbered from the plans' own facts, and three long ones fit two segments", () => {
