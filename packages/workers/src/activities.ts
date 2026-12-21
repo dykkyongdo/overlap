@@ -27,7 +27,9 @@ import {
   parseIcal,
   passWorkflowId,
   type RequestStatus,
+  SESSION,
   type SourceKind,
+  toLocal,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import { ApplicationFailure } from "@temporalio/activity";
@@ -167,6 +169,13 @@ async function readPages(url: string, feed: (url: string) => Promise<string>): P
  * A pass or request that no longer exists (a deleted member cascades, decision 0021) won't come
  * back, so retrying is pointless: non-retryable, and the workflows end quietly on type "Gone".
  */
+/** Whether two instants fall on the same local day: "today" or "tomorrow" in a session's texts. */
+function sameDay(a: Date, b: Date, timeZone: string): boolean {
+  const x = toLocal(a, timeZone);
+  const y = toLocal(b, timeZone);
+  return x.year === y.year && x.month === y.month && x.day === y.day;
+}
+
 const gone = (what: string) => ApplicationFailure.nonRetryable(`no ${what}`, "Gone");
 
 const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string, share?: string) => string> = {
@@ -723,6 +732,78 @@ export function createActivities(
         `greeter-names:${passId}`,
         passId,
       );
+    },
+
+    /** "Still in?" to everyone with a yes, once each. */
+    async askStillIn(planId: string): Promise<void> {
+      const rows = await sql<(Plan & { passId: string; personId: string })[]>`
+        update passes p set still_in_asked_at = coalesce(p.still_in_asked_at, now())
+        from plans pl, people pe
+        where p.plan_id = ${planId} and pl.id = p.plan_id and pe.id = p.person_id
+          and p.status = 'accepted' and pe.status = 'active'
+        returning pl.*, p.id as pass_id, p.person_id`;
+      for (const row of rows) {
+        const body = copy.stillIn(row, sameDay(new Date(), row.startsAt, row.timezone));
+        await text(row.personId, "still_in", body, `still-in:${row.passId}`, row.passId);
+      }
+    },
+
+    /** Their first answer to "still in?". A no is "can't make it": the pass stops counting. */
+    async answerStillIn(passId: string, yes: boolean): Promise<void> {
+      await sql`
+        update passes set still_in = ${yes}, updated_at = now(),
+          status = case when ${yes} then status else 'cant_make_it' end
+        where id = ${passId} and status = 'accepted' and still_in is null
+          and still_in_asked_at is not null`;
+    },
+
+    /**
+     * The call (design 0006, section 6). Fewer than SESSION.minStillIn still in (a yes, or no
+     * answer yet) and the plan is cancelled, which ends each pass's reminder and follow-up
+     * quietly; everyone with a yes is told, with one other plan that fits if there is one.
+     * Otherwise the greeter, if any, gets the count and the others' first names. Safe to repeat:
+     * a plan already cancelled is told again, keyed, so nobody gets it twice.
+     */
+    async callSession(planId: string, greeter: string | null): Promise<"off" | "on"> {
+      const [plan] = await sql<Plan[]>`select * from plans where id = ${planId}`;
+      if (!plan) throw gone(`plan ${planId}`);
+      const coming = await sql<{ passId: string; personId: string }[]>`
+        select p.id as pass_id, p.person_id
+        from passes p join people pe on pe.id = p.person_id
+        where p.plan_id = ${planId} and p.status = 'accepted' and pe.status = 'active'`;
+      const today = sameDay(new Date(), plan.startsAt, plan.timezone);
+
+      if (plan.status === "cancelled" || coming.length < SESSION.minStillIn) {
+        await sql`update plans set status = 'cancelled' where id = ${planId} and status = 'live'`;
+        const words = [plan.title, ...plan.tags].join(" ");
+        for (const c of coming) {
+          const [other] = await sql<Plan[]>`
+            select pl.* from plans_for(${c.personId}, ${words}, now(), now() + interval '7 days') pl
+            where offerable_at_once(pl) order by pl.starts_at limit 1`;
+          const body = copy.callOff(plan, today, other);
+          await text(c.personId, "call_off", body, `call-off:${c.passId}`, c.passId);
+        }
+        return "off";
+      }
+
+      const [g] = await sql<{ personId: string }[]>`
+        select person_id from passes where id = ${greeter} and status = 'accepted'`;
+      if (!greeter || !g) return "on";
+      const names = await sql<{ firstName: string }[]>`
+        select pe.first_name from passes p join people pe on pe.id = p.person_id
+        where p.plan_id = ${planId} and p.status = 'accepted' and p.id <> ${greeter}
+          and pe.status = 'active'
+          and not exists (select 1 from blocks b
+                          where b.person_a = least(pe.id, ${g.personId}::uuid)
+                            and b.person_b = greatest(pe.id, ${g.personId}::uuid))
+        order by p.answered_at`;
+      const body = copy.headcount(
+        plan,
+        coming.length,
+        names.map((n) => n.firstName),
+      );
+      await text(g.personId, "headcount", body, `headcount:${greeter}`, greeter);
+      return "on";
     },
   };
 }
