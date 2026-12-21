@@ -14,10 +14,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
   const phone = `+1604555${String(Date.now()).slice(-4)}`;
   const otherPhone = `+1604558${String(Date.now()).slice(-4)}`; // the second member, for blocks
   const thirdPhone = `+1604559${String(Date.now()).slice(-4)}`; // a third, who has stopped
+  const fourthPhone = `+1604557${String(Date.now()).slice(-4)}`;
   const startsAt = new Date(Date.now() + 3 * 86_400_000);
 
   async function clear() {
-    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone})`; // passes, requests and blocks cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone}, ${fourthPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
     await sql`delete from series where venue = 'Test Beach'`; // after its sessions
   }
@@ -166,6 +167,15 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect((await texts("headcount")).map((t) => [t.passId, t.body])).toEqual([
       [sam, "3 still in: Ana, Bo. Meet at the pool steps."],
     ]);
+
+    // A greeter who said no: three others are still in, so it goes ahead, with no headcount.
+    const cy = await pass(await member(fourthPhone, "Cy"));
+    await act.askStillIn(planId);
+    await act.answerStillIn(cy, false);
+    expect(await act.callSession(planId, cy)).toBe("on");
+    const [cyCount] =
+      await sql`select 1 from messages where kind = 'headcount' and pass_id = ${cy}`;
+    expect(cyCount).toBeUndefined();
 
     await act.answerStillIn(bo, false);
     await act.answerStillIn(bo, true); // only the first answer counts

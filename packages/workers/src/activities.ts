@@ -29,7 +29,7 @@ import {
   type RequestStatus,
   SESSION,
   type SourceKind,
-  toLocal,
+  sameDay,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendText } from "@overlap/shared/sms";
 import { ApplicationFailure } from "@temporalio/activity";
@@ -169,13 +169,6 @@ async function readPages(url: string, feed: (url: string) => Promise<string>): P
  * A pass or request that no longer exists (a deleted member cascades, decision 0021) won't come
  * back, so retrying is pointless: non-retryable, and the workflows end quietly on type "Gone".
  */
-/** Whether two instants fall on the same local day: "today" or "tomorrow" in a session's texts. */
-function sameDay(a: Date, b: Date, timeZone: string): boolean {
-  const x = toLocal(a, timeZone);
-  const y = toLocal(b, timeZone);
-  return x.year === y.year && x.month === y.month && x.day === y.day;
-}
-
 const gone = (what: string) => ApplicationFailure.nonRetryable(`no ${what}`, "Gone");
 
 const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string, share?: string) => string> = {
@@ -778,7 +771,8 @@ export function createActivities(
         const words = [plan.title, ...plan.tags].join(" ");
         for (const c of coming) {
           const [other] = await sql<Plan[]>`
-            select pl.* from plans_for(${c.personId}, ${words}, now(), now() + interval '7 days') pl
+            select pl.* from plans_for(${c.personId}, ${words}, now(),
+                                    now() + make_interval(days => ${SESSION.otherPlanDays})) pl
             where offerable_at_once(pl) order by pl.starts_at limit 1`;
           const body = copy.callOff(plan, today, other);
           await text(c.personId, "call_off", body, `call-off:${c.passId}`, c.passId);
@@ -788,6 +782,8 @@ export function createActivities(
 
       const [g] = await sql<{ personId: string }[]>`
         select person_id from passes where id = ${greeter} and status = 'accepted'`;
+      // No greeter, or theirs was a no to "still in?": it goes ahead without one, as when nobody
+      // says yes the day before (the owner's choice, 2026-12-21).
       if (!greeter || !g) return "on";
       const names = await sql<{ firstName: string }[]>`
         select pe.first_name from passes p join people pe on pe.id = p.person_id

@@ -145,11 +145,11 @@ function fakes(plan: PassPlan) {
       log.stillInAt = await at();
     },
     answerStillIn: async (passId, yes) => void log.stillIn.push([passId, yes]),
-    // Every candidate counts unless they said no, as in callSession.
+    // As in callSession: every candidate counts unless they said no, and so does the greeter.
     callSession: async (_id, greeter) => {
-      log.called.push(greeter);
-      log.calledAt = await at();
       const no = (id: string) => log.stillIn.some(([p, yes]) => p === id && !yes);
+      log.called.push(greeter && !no(greeter) ? greeter : null);
+      log.calledAt = await at();
       const coming = log.candidates.filter((c) => !no(c.passId)).length;
       return coming < SESSION.minStillIn ? "off" : "on";
     },
@@ -876,6 +876,21 @@ test("three still in goes ahead, and nobody answering still counts", async () =>
   expect(result).toBe("going ahead");
   expect(log.called).toEqual(["a"]);
   expect(log.stillIn).toEqual([]);
+});
+
+test("a greeter who answers no to still in: it goes ahead without one, nobody new is asked", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3), yesAt("d", 4)];
+  const result = await runSession(
+    activities,
+    (passId, session) => session.signal(greeterAnswer, passId, true),
+    undefined,
+    (session) => session.signal(stillInAnswer, "a", false),
+  );
+  expect(result).toBe("going ahead");
+  expect(log.called).toEqual([null]);
+  expect(log.asks.map((a) => a.passId)).toEqual(["a"]);
 });
 
 test("a cancelled plan is never asked still in or called", async () => {

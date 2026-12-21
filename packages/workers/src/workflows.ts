@@ -491,8 +491,8 @@ async function session(planId: string): Promise<string> {
     const yes = saidYes();
     if (!yes) continue;
     const taken = await takeGreeter(yes);
-    // ponytail: a greeter who can't make it after 6 pm isn't replaced; the call still gives the
-    // count to whoever is left.
+    // ponytail: a greeter who can't make it after 6 pm isn't replaced: the session goes ahead
+    // without one. Ask the next member on the day if the pilot shows it matters.
     if (!(await waitUntil(() => cantCome.has(taken), until))) {
       greeter = taken;
       break;
