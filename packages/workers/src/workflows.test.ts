@@ -7,6 +7,7 @@ import {
   followUpTime,
   localDayAt,
   nextTextingTime,
+  SESSION,
   toLocal,
   WORKFLOW_TYPES,
 } from "@overlap/shared";
@@ -37,6 +38,7 @@ import {
   reject,
   SessionWorkflow,
   sessionCantMakeIt,
+  stillInAnswer,
 } from "./workflows.ts";
 
 const TZ = "America/Vancouver";
@@ -79,6 +81,11 @@ function fakes(plan: PassPlan) {
     asks: [] as { passId: string; at: number }[],
     greeterAnswers: [] as [string, boolean][],
     sessions: [] as string[],
+    // Then "still in?": when it was asked, the answers recorded, and the call's greeter and time.
+    stillInAt: Number.NaN,
+    stillIn: [] as [string, boolean][],
+    called: [] as (string | null)[],
+    calledAt: Number.NaN,
   };
   const at = () => env.currentTimeMs();
   const activities: Activities = {
@@ -134,6 +141,18 @@ function fakes(plan: PassPlan) {
       })),
     askGreeter: async (passId) => void log.asks.push({ passId, at: await at() }),
     answerGreeter: async (passId, yes) => void log.greeterAnswers.push([passId, yes]),
+    askStillIn: async () => {
+      log.stillInAt = await at();
+    },
+    answerStillIn: async (passId, yes) => void log.stillIn.push([passId, yes]),
+    // As in callSession: every candidate counts unless they said no, and so does the greeter.
+    callSession: async (_id, greeter) => {
+      const no = (id: string) => log.stillIn.some(([p, yes]) => p === id && !yes);
+      log.called.push(greeter && !no(greeter) ? greeter : null);
+      log.calledAt = await at();
+      const coming = log.candidates.filter((c) => !no(c.passId)).length;
+      return coming < SESSION.minStillIn ? "off" : "on";
+    },
   };
   return { log, activities };
 }
@@ -692,8 +711,9 @@ test("a standing ask's approved plan: texted within texting hours with no approv
   expect(hour >= 9 && hour < 21).toBe(true);
 });
 
-// A hosted session's greeter (design 0006, section 6). The plan is 3 days out at 6 pm, so the
-// greeter is asked from 10 am to 6 pm two days from now.
+// A hosted session's greeter and call (design 0006, section 6). The plan is 3 days out at 6 pm,
+// so the greeter is asked from 10 am to 6 pm the day before, "still in?" at 9 am on the day and
+// the call at noon. The fake's count is the candidates less those who said no.
 
 async function runSession(
   activities: Activities,
@@ -703,6 +723,7 @@ async function runSession(
     yes: boolean,
     session: WorkflowHandle,
   ) => Promise<void> = async () => {},
+  onStillIn: (session: WorkflowHandle) => Promise<void> = async () => {},
 ) {
   const taskQueue = `q${n++}`;
   const workflowId = `session-${taskQueue}`;
@@ -716,6 +737,11 @@ async function runSession(
   activities.answerGreeter = async (passId, yes) => {
     await answer(passId, yes);
     await onAnswer(passId, yes, session);
+  };
+  const stillIn = activities.askStillIn;
+  activities.askStillIn = async (planId) => {
+    await stillIn(planId);
+    await onStillIn(session);
   };
   return (await worker(activities, taskQueue)).runUntil(
     env.client.workflow.execute(SessionWorkflow, { args: ["plan-1"], workflowId, taskQueue }),
@@ -732,7 +758,8 @@ test("the greeter: no answer in 2 hours asks the next; nobody by 6 pm changes no
   const plan = await planIn(3);
   const { log, activities } = fakes(plan);
   log.candidates = [yesAt("b", 2), yesAt("a", 1)];
-  expect(await runSession(activities)).toBe("no greeter");
+  expect(await runSession(activities)).toBe("called off"); // two still in
+  expect(log.called).toEqual([null]);
   const from = localDayAt(new Date(plan.startsAt), TZ, -1, 10).getTime();
   expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]); // the earliest yes first
   expect(log.asks[0]?.at).toBeCloseTo(from, -5);
@@ -749,7 +776,8 @@ test("the greeter: a no asks the next at once; a yes is the greeter, given the n
   const result = await runSession(activities, (passId, session) =>
     session.signal(greeterAnswer, passId, passId === "b"),
   );
-  expect(result).toBe("greeter b");
+  expect(result).toBe("going ahead");
+  expect(log.called).toEqual(["b"]);
   expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]);
   expect(log.asks[1]?.at).toBeCloseTo(log.asks[0]?.at ?? 0, -5);
   expect(log.greeterAnswers).toEqual([
@@ -770,7 +798,8 @@ test("a greeter who can't make it before 6 pm: the next is asked", async () => {
       if (passId === "a" && yes) await session.signal(sessionCantMakeIt, "a");
     },
   );
-  expect(result).toBe("greeter b");
+  expect(result).toBe("called off"); // a and b: two still in
+  expect(log.called).toEqual(["b"]);
   expect(log.asks.map((a) => a.passId)).toEqual(["a", "b"]);
   expect(log.greeterAnswers).toEqual([
     ["a", true],
@@ -792,7 +821,8 @@ test("can't make it before the ask: never asked, though the pass still reads acc
     await h.signal(sessionCantMakeIt, "a");
     return h.result();
   });
-  expect(result).toBe("no greeter");
+  expect(result).toBe("called off");
+  expect(log.called).toEqual([null]);
   expect(log.asks.map((a) => a.passId)).toEqual(["b"]);
 });
 
@@ -811,9 +841,68 @@ test("a late no from someone asked earlier is recorded too", async () => {
       recordedAt = await env.currentTimeMs();
     },
   );
-  expect(result).toBe("no greeter");
+  expect(result).toBe("called off");
   expect(log.greeterAnswers).toEqual([["a", false]]);
   // Written when b's wait ends at 2 pm, not left until the session's last look at 6 pm.
   const from = localDayAt(new Date(plan.startsAt), TZ, -1, 10).getTime();
   expect(recordedAt).toBeCloseTo(from + 4 * HOUR, -5);
+});
+
+test("still in? at 9 am, the call at noon: two still in calls it off", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3)];
+  const result = await runSession(activities, undefined, undefined, async (session) => {
+    await session.signal(stillInAnswer, "a", true);
+    await session.signal(stillInAnswer, "c", false);
+    await session.signal(stillInAnswer, "c", true); // only the first answer counts
+  });
+  expect(result).toBe("called off");
+  expect(log.stillIn).toEqual([
+    ["a", true],
+    ["c", false],
+  ]);
+  expect(log.stillInAt).toBeCloseTo(localDayAt(new Date(plan.startsAt), TZ, 0, 9).getTime(), -5);
+  expect(log.calledAt).toBeCloseTo(localDayAt(new Date(plan.startsAt), TZ, 0, 12).getTime(), -5);
+});
+
+test("three still in goes ahead, and nobody answering still counts", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3)];
+  const result = await runSession(activities, async (passId, session) => {
+    await session.signal(greeterAnswer, passId, true);
+  });
+  expect(result).toBe("going ahead");
+  expect(log.called).toEqual(["a"]);
+  expect(log.stillIn).toEqual([]);
+});
+
+test("a greeter who answers no to still in: it goes ahead without one, nobody new is asked", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3), yesAt("d", 4)];
+  const result = await runSession(
+    activities,
+    (passId, session) => session.signal(greeterAnswer, passId, true),
+    undefined,
+    (session) => session.signal(stillInAnswer, "a", false),
+  );
+  expect(result).toBe("going ahead");
+  expect(log.called).toEqual([null]);
+  expect(log.asks.map((a) => a.passId)).toEqual(["a"]);
+});
+
+test("a cancelled plan is never asked still in or called", async () => {
+  const plan = await planIn(3);
+  const { log, activities } = fakes(plan);
+  log.candidates = [yesAt("a", 1), yesAt("b", 2), yesAt("c", 3)];
+  // Cancelled once the greeter phase is over.
+  activities.getSessionPlan = async () =>
+    (await env.currentTimeMs()) > localDayAt(new Date(plan.startsAt), TZ, -1, 18).getTime()
+      ? { ...plan, status: "cancelled" }
+      : { ...plan };
+  expect(await runSession(activities)).toBe("plan cancelled");
+  expect(log.stillInAt).toBeNaN();
+  expect(log.called).toEqual([]);
 });

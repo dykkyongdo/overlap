@@ -70,6 +70,13 @@ export function fromLocal(local: LocalTime, timeZone: string): Date {
   return new Date(valid.length > 0 ? Math.min(...valid) : Math.max(first, second));
 }
 
+/** Whether two instants fall on the same local day: "today" or "tomorrow" in a session's texts. */
+export function sameDay(a: Date, b: Date, timeZone: string): boolean {
+  const x = toLocal(a, timeZone);
+  const y = toLocal(b, timeZone);
+  return x.year === y.year && x.month === y.month && x.day === y.day;
+}
+
 /** The same wall-clock date, shifted by whole days, at the given hour. */
 export function localDayAt(instant: Date, timeZone: string, dayShift: number, hour: number): Date {
   const l = toLocal(instant, timeZone);

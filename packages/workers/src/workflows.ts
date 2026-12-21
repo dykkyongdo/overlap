@@ -61,6 +61,7 @@ export const cantMakeIt = defineSignal(SIGNALS.cantMakeIt);
 /** The same wire name as cantMakeIt, with the pass: a pass's workflow gets none, a session's gets which pass. */
 export const sessionCantMakeIt = defineSignal<[passId: string]>(SIGNALS.cantMakeIt);
 export const greeterAnswer = defineSignal<[passId: string, yes: boolean]>(SIGNALS.greeterAnswer);
+export const stillInAnswer = defineSignal<[passId: string, yes: boolean]>(SIGNALS.stillInAnswer);
 
 /** Sleeps until an instant (ms). A past instant returns at once. */
 const sleepUntil = (at: number) => sleep(Math.max(0, at - Date.now()));
@@ -418,23 +419,30 @@ const GREETER_WAIT = SESSION.greeterWaitHours * HOUR;
  * asks the next at once. The first yes from anyone asked makes them the greeter, who gets the
  * first names; a greeter who can't make it before 6 pm means the next is asked. No ask starts at
  * or after 6 pm, and nobody saying yes changes nothing. Every answer that comes in is recorded.
+ * Then everyone with a yes is asked "still in?" (9 am on the day, or 6 pm the day before for a
+ * session before 3 pm), and at the call (noon, or 8:30 pm) callSession says on or off.
  */
 export const SessionWorkflow = (planId: string) => endIfGone(() => session(planId));
 
 async function session(planId: string): Promise<string> {
-  const answers = new Map<string, boolean>(); // the first answer from each pass
+  const answers = new Map<string, boolean>(); // the first greeter answer from each pass
+  const stillIn = new Map<string, boolean>(); // the first "still in?" answer from each pass
   const cantCome = new Set<string>();
   setHandler(greeterAnswer, (passId, yes) => {
     if (!answers.has(passId)) answers.set(passId, yes);
+  });
+  setHandler(stillInAnswer, (passId, yes) => {
+    if (!stillIn.has(passId)) stillIn.set(passId, yes);
   });
   setHandler(sessionCantMakeIt, (passId) => {
     cantCome.add(passId);
   });
 
+  // ponytail: times come from the plan as first read; a session moved after this keeps them.
   const plan = await act.getSessionPlan(planId);
-  const { greeterFrom, greeterUntil } = sessionTimes(new Date(plan.startsAt), plan.timezone);
-  const until = greeterUntil.getTime();
-  await sleepUntil(greeterFrom.getTime());
+  const times = sessionTimes(new Date(plan.startsAt), plan.timezone);
+  const until = times.greeterUntil.getTime();
+  await sleepUntil(times.greeterFrom.getTime());
 
   const asked: string[] = [];
   const recordedNo = new Set<string>();
@@ -453,7 +461,14 @@ async function session(planId: string): Promise<string> {
     await act.answerGreeter(greeter, true);
     return greeter;
   };
+  /** A yes that came after the asking stopped. */
+  const lateGreeter = async () => {
+    await recordNos();
+    const late = saidYes();
+    return late ? takeGreeter(late) : null;
+  };
 
+  let greeter: string | null = null;
   while (Date.now() < until) {
     if ((await act.getSessionPlan(planId)).status !== "live") return "plan cancelled";
     // The session may hear "can't make it" before the pass is marked: leave them out here too.
@@ -475,14 +490,36 @@ async function session(planId: string): Promise<string> {
     await recordNos();
     const yes = saidYes();
     if (!yes) continue;
-    const greeter = await takeGreeter(yes);
-    // ponytail: a greeter who can't make it after 6 pm isn't replaced; the call (H2.4) still
-    // gives the count to whoever is left.
-    if (!(await waitUntil(() => cantCome.has(greeter), until))) return `greeter ${greeter}`;
+    const taken = await takeGreeter(yes);
+    // ponytail: a greeter who can't make it after 6 pm isn't replaced: the session goes ahead
+    // without one. Ask the next member on the day if the pilot shows it matters.
+    if (!(await waitUntil(() => cantCome.has(taken), until))) {
+      greeter = taken;
+      break;
+    }
   }
-  // A yes that came as the last wait ended. ponytail: one after this is lost until H2.4 keeps
-  // the session listening up to the call.
-  await recordNos();
-  const late = saidYes();
-  return late ? `greeter ${await takeGreeter(late)}` : "no greeter";
+  greeter ??= await lateGreeter();
+
+  // "Still in?" to everyone with a yes.
+  await sleepUntil(times.stillInAt.getTime());
+  if ((await act.getSessionPlan(planId)).status !== "live") return "plan cancelled";
+  greeter ??= await lateGreeter();
+  await act.askStillIn(planId);
+
+  // Each answer is recorded as it comes, until the call. A no is "can't make it": the pass's own
+  // follow-up skips a pass that isn't accepted, so its workflow needs no signal.
+  const recorded = new Set<string>();
+  const unrecorded = () => [...stillIn.keys()].filter((id) => !recorded.has(id));
+  const call = times.callAt.getTime();
+  while (await waitUntil(() => unrecorded().length > 0, call)) {
+    for (const id of unrecorded()) {
+      await act.answerStillIn(id, stillIn.get(id) === true);
+      recorded.add(id);
+    }
+  }
+  for (const id of unrecorded()) await act.answerStillIn(id, stillIn.get(id) === true);
+
+  if ((await act.getSessionPlan(planId)).status !== "live") return "plan cancelled";
+  // callSession gives the count only to a greeter whose yes still stands.
+  return (await act.callSession(planId, greeter)) === "off" ? "called off" : "going ahead";
 }

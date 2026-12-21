@@ -14,10 +14,11 @@ describe.skipIf(!url)("activities against Postgres", () => {
   const phone = `+1604555${String(Date.now()).slice(-4)}`;
   const otherPhone = `+1604558${String(Date.now()).slice(-4)}`; // the second member, for blocks
   const thirdPhone = `+1604559${String(Date.now()).slice(-4)}`; // a third, who has stopped
+  const fourthPhone = `+1604557${String(Date.now()).slice(-4)}`;
   const startsAt = new Date(Date.now() + 3 * 86_400_000);
 
   async function clear() {
-    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone})`; // passes, requests and blocks cascade
+    await sql`delete from people where phone in (${phone}, ${otherPhone}, ${thirdPhone}, ${fourthPhone})`; // passes, requests and blocks cascade
     await sql`delete from plans where venue = 'Test Beach'`;
     await sql`delete from series where venue = 'Test Beach'`; // after its sessions
   }
@@ -126,6 +127,71 @@ describe.skipIf(!url)("activities against Postgres", () => {
       await sql`delete from plans where series_id = ${seriesId}`;
       await sql`delete from series where id = ${seriesId}`;
     }
+  });
+
+  test("still in? once each; three still in goes ahead, two calls it off with another plan", async () => {
+    const { personId, planId } = await seed();
+    const member = async (phoneNo: string, name: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone, status)
+        values (${phoneNo}, ${name}, ${CITY}, 'America/Vancouver', 'active') returning id`;
+      return row?.id ?? "";
+    };
+    await sql`update people set status = 'active' where id = ${personId}`;
+    const pass = async (person: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into passes (person_id, plan_id, reason, fit, status, answered_at)
+        values (${person}, ${planId}, 'You said runs.', 'good', 'accepted', now()) returning id`;
+      return row?.id ?? "";
+    };
+    const sam = await pass(personId);
+    const ana = await pass(await member(otherPhone, "Ana"));
+    const bo = await pass(await member(thirdPhone, "Bo"));
+    // Another run in two days, approved: what Sam and Ana are offered if this one is off.
+    await sql`
+      insert into plans (title, tags, city, timezone, venue, meet_point, starts_at, approved_at)
+      values ('Sunset run', '{running}', ${CITY}, 'America/Vancouver', 'Test Beach', 'the pier',
+              now() + interval '2 days', now())`;
+    const texts = async (kind: string) =>
+      sql<{ passId: string; body: string }[]>`
+        select pass_id, body from messages where kind = ${kind} and pass_id in (${sam}, ${ana}, ${bo})`;
+
+    await act.answerStillIn(bo, false); // not asked yet: nothing
+    await act.askStillIn(planId);
+    await act.askStillIn(planId); // a retry: one text each
+    expect((await texts("still_in")).length).toBe(3);
+
+    await act.answerStillIn(ana, true);
+    expect(await act.callSession(planId, sam)).toBe("on");
+    await act.callSession(planId, sam); // a retry: one headcount
+    expect((await texts("headcount")).map((t) => [t.passId, t.body])).toEqual([
+      [sam, "3 still in: Ana, Bo. Meet at the pool steps."],
+    ]);
+
+    // A greeter who said no: three others are still in, so it goes ahead, with no headcount.
+    const cy = await pass(await member(fourthPhone, "Cy"));
+    await act.askStillIn(planId);
+    await act.answerStillIn(cy, false);
+    expect(await act.callSession(planId, cy)).toBe("on");
+    const [cyCount] =
+      await sql`select 1 from messages where kind = 'headcount' and pass_id = ${cy}`;
+    expect(cyCount).toBeUndefined();
+
+    await act.answerStillIn(bo, false);
+    await act.answerStillIn(bo, true); // only the first answer counts
+    const [boPass] = await sql<{ status: string; stillIn: boolean }[]>`
+      select status, still_in from passes where id = ${bo}`;
+    expect(boPass).toEqual({ status: "cant_make_it", stillIn: false });
+
+    expect(await act.callSession(planId, sam)).toBe("off");
+    expect(await act.callSession(planId, sam)).toBe("off"); // a retry: no second text
+    const [plan] = await sql<{ status: string }[]>`select status from plans where id = ${planId}`;
+    expect(plan?.status).toBe("cancelled");
+    const off = await texts("call_off");
+    expect(off.map((t) => t.passId).sort()).toEqual([sam, ana].sort()); // not Bo, who said no
+    expect(off[0]?.body).toMatch(
+      /is off: too few could make it\. Sunset run is on .* at Test Beach\./,
+    );
   });
 
   test("a pass: plan, rules, status times, texts sent once, feedback", async () => {

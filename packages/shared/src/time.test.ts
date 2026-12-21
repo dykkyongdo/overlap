@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { fromLocal, localDayAt, nextWeekly, toLocal } from "./time.ts";
+import { fromLocal, localDayAt, nextWeekly, sameDay, toLocal } from "./time.ts";
 
 const VAN = "America/Vancouver";
 
@@ -112,4 +112,12 @@ describe("nextWeekly", () => {
     const now = new Date("2026-12-11T20:00:00Z"); // Friday
     expect(nextWeekly(now, VAN, 0, 23, 0).toISOString()).toBe("2026-12-14T06:00:00.000Z");
   });
+});
+
+test("sameDay: the local day, not the UTC one", () => {
+  const at = (day: number, hour: number) =>
+    fromLocal({ year: 2026, month: 7, day, hour, minute: 0 }, VAN);
+  // In UTC, 6 pm on the 2nd is already the 3rd: both answers would flip.
+  expect(sameDay(at(2, 9), at(2, 18), VAN)).toBe(true);
+  expect(sameDay(at(2, 18), at(3, 10), VAN)).toBe(false);
 });
