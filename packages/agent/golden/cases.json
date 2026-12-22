@@ -229,6 +229,52 @@
       "expect": { "feedback": { "workflowId": "pass-pass-run", "kind": "fine", "seeAgain": false } }
     },
     {
+      "name": "a yes to greeting, in other words",
+      "texts": ["happy to! I'll get there a bit early and say hi"],
+      "open": [{ "kind": "greeter", "plan": "plan-run", "passId": "pass-run" }],
+      "coming": [{ "plan": "plan-run", "passId": "pass-run" }],
+      "expect": {
+        "must": ["answer_greeter"],
+        "signals": [
+          {
+            "workflowId": "session-plan-run",
+            "signal": "greeterAnswer",
+            "args": ["pass-run", true]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a no to still in?, not also can't make it",
+      "texts": ["actually something came up, I can't come after all"],
+      "open": [{ "kind": "still_in", "plan": "plan-run", "passId": "pass-run" }],
+      "coming": [{ "plan": "plan-run", "passId": "pass-run" }],
+      "expect": {
+        "must": ["answer_still_in"],
+        "never": ["cant_make_it"],
+        "signals": [
+          {
+            "workflowId": "session-plan-run",
+            "signal": "stillInAnswer",
+            "args": ["pass-run", false]
+          }
+        ],
+        "noSignals": [{ "workflowId": "pass-pass-run" }]
+      }
+    },
+    {
+      "name": "can't make it, in other words",
+      "texts": ["ugh, have to bail on thursday's run, sorry"],
+      "coming": [{ "plan": "plan-run", "passId": "pass-run" }],
+      "expect": {
+        "must": ["cant_make_it"],
+        "signals": [
+          { "workflowId": "pass-pass-run", "signal": "cantMakeIt", "args": [] },
+          { "workflowId": "session-plan-run", "signal": "cantMakeIt", "args": ["pass-run"] }
+        ]
+      }
+    },
+    {
       "name": "less of one thing, more of another",
       "texts": ["less running stuff please, more board games"],
       "expect": { "must": ["update_preferences"], "aboutMatches": "game", "passes": [] }
