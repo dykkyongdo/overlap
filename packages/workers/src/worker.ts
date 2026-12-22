@@ -18,6 +18,7 @@ const sql = postgres(
 const DEPLOYMENT_NAME = "overlap-workers";
 
 const IMPORT_SCHEDULE_ID = "import-daily";
+const MATCH_SCHEDULE_ID = "match-tuesday";
 
 const { TEMPORAL_API_KEY: apiKey, BUILD_ID: buildId } = process.env;
 // The image sets NODE_ENV=production. Unversioned there, the worker would take tasks meant for
@@ -49,7 +50,7 @@ const schedules = [
     workflowId: "import",
   },
   {
-    scheduleId: "match-tuesday",
+    scheduleId: MATCH_SCHEDULE_ID,
     calendar: { dayOfWeek: "TUESDAY", hour: 9 },
     workflowType: WORKFLOW_TYPES.match,
     workflowId: "match",

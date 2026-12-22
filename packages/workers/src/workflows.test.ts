@@ -731,7 +731,7 @@ test("Tuesday's matching: a pass waiting for approval for each match, none for o
       expect(pass.status.name).toBe("RUNNING");
       return done;
     });
-    expect(result).toBe("1 suggested");
+    expect(result).toBe("1 suggested (1 failed)");
     expect(queued).toEqual(["m1", "m2", "m3"]);
     expect(MatchWorkflow.name).toBe(WORKFLOW_TYPES.match);
   } finally {

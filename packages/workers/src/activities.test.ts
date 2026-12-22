@@ -338,17 +338,18 @@ describe.skipIf(!url)("activities against Postgres", () => {
         values ('Thursday run + coffee', ${CITY}, 'America/Vancouver', 'Test Beach',
                 'the pool steps', 4, '18:30', 90, 8, 'test')
         returning id`;
-      const session = async (days: number) => {
+      const session = async (days: number, status = "live") => {
         const [row] = await sql<{ id: string }[]>`
           insert into plans (title, tags, city, timezone, venue, meet_point, starts_at, series_id,
-                             hosted, approved_at, capacity)
+                             hosted, approved_at, capacity, status)
           values ('Thursday run + coffee', '{running}', ${CITY}, 'America/Vancouver', 'Test Beach',
                   'the pool steps', now() + ${`${days} days`}::interval, ${series?.id ?? ""}, true,
-                  now(), 8)
+                  now(), 8, ${status})
           returning id`;
         return row?.id ?? "";
       };
-      const last = await session(-5);
+      const last = await session(-11, "done"); // as the import leaves a session that's over
+      await session(-4, "cancelled"); // called off since: not "last time"
       const next = await session(3);
       const member = async (digit: number, about: string, status = "active") => {
         const [row] = await sql<{ id: string }[]>`
@@ -363,6 +364,8 @@ describe.skipIf(!url)("activities against Postgres", () => {
 
       const returner = await member(0, "pottery and quiet cafes"); // her words don't match
       await came(returner, "loved", null);
+      await sql`insert into passes (person_id, plan_id, reason, fit, status)
+                values (${returner}, ${last}, 'x', 'good', 'declined')`; // an earlier no: once only
       const words = await member(1, "easy evening runs, 8 months sober");
       const otherGroup = await member(2, "running");
       await came(otherGroup, "loved", false); // "I'd try a different group"

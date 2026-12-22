@@ -558,18 +558,24 @@ export function createActivities(
       return sql<SessionMatch[]>`
         with s as (
           select pl.id, pl.series_id, pl.starts_at,
-            (select l.id from plans l where l.series_id = pl.series_id and l.starts_at < pl.starts_at
+            -- The last one that happened: 'live' until the import marks it 'done', never one
+            -- called off, which would hide the people who came the time before.
+            (select l.id from plans l
+             where l.series_id = pl.series_id and l.starts_at < now()
+               and l.status <> 'cancelled' and l.off_at is null
              order by l.starts_at desc limit 1) as last_id
           from plans pl
           where pl.hosted and pl.status = 'live'
             and pl.starts_at > now() and pl.starts_at <= now() + interval '8 days'
         ), m as (
           select s.id as plan_id, s.starts_at, pe.id as person_id, pe.created_at, pe.about,
-            coalesce(last.status = 'accepted' and last.feedback in ('loved', 'fine')
+            coalesce(last.feedback in ('loved', 'fine')
                      and last.see_again is distinct from false, false) as returner,
             last.see_again is false as other_group
           from s cross join people pe
+          -- A member has at most one accepted pass to a plan (passes_one_open_per_plan).
           left join passes last on last.plan_id = s.last_id and last.person_id = pe.id
+            and last.status = 'accepted'
           where pe.status = 'active'
         )
         select md5(m.person_id::text || m.plan_id::text)::uuid as pass_id, m.person_id, m.plan_id,
