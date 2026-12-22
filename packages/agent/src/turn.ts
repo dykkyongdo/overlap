@@ -1,7 +1,7 @@
 // One turn of a member's agent: every unread text, read together (design 0001, section 6).
 // The fast path first (stop, start, felt unsafe, a new member's YES, REPORT and BLOCK, a yes or no
-// to the one open question, a pass or an introduction), without Claude; everything else goes to
-// the model step (M4).
+// to the one open question: a pass, an introduction, greeting or "still in?"), without Claude;
+// everything else goes to the model step (M4).
 // Everything is safe to repeat, because a turn that throws runs again from the same texts.
 
 import {
@@ -13,8 +13,9 @@ import {
   passWorkflowId,
   readReply,
   type SignalName,
+  sessionWorkflowId,
 } from "@overlap/shared";
-import type { Db, OpenIntro } from "./db.ts";
+import type { Db, OpenIntro, OpenQuestion } from "./db.ts";
 import { alertUnsafe, reportTurn, reportUnsafe, reportWhileStopped } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 
@@ -42,6 +43,7 @@ export interface TurnDeps {
     | "confirmNumber"
     | "optionList"
     | "expireOptions"
+    | "greeterTaken"
   >;
   signal: (workflowId: string, signal: SignalName, args: unknown[]) => Promise<boolean>;
   cancel: (workflowId: string) => Promise<void>;
@@ -136,8 +138,9 @@ export async function runTurn(
     if (n && (await pickOption(personId, n, sids, deps))) return "answered";
   }
 
-  // A bare yes or no counts only when exactly one question is open, and it is a pass offer or
-  // an introduction. The pass workflow sends "You're in" or "No worries" itself.
+  // A bare yes or no counts only when exactly one question is open: a pass offer, an
+  // introduction, greeting or "still in?" (design 0006, section 6). The pass workflow sends
+  // "You're in" or "No worries" itself.
   if (only === "yes" || only === "no") {
     const yes = only === "yes";
     const [open, intros] = await Promise.all([db.openQuestions(personId), db.openIntros(personId)]);
@@ -146,6 +149,13 @@ export async function runTurn(
     if (open.length === 1 && intros.length === 0 && question?.kind === "offer") {
       const sent = await deps.signal(passWorkflowId(question.passId), "answer", [yes]);
       return sent ? "answered" : "too late";
+    }
+    if (
+      open.length === 1 &&
+      intros.length === 0 &&
+      (question?.kind === "greeter" || question?.kind === "still_in")
+    ) {
+      return (await answerSession(personId, question, yes, deps)) ? "answered" : "too late";
     }
     if (open.length === 0 && intros.length === 1 && intro) {
       return (await answerIntro(personId, intro, yes, deps)) ? "answered" : "too late";
@@ -208,5 +218,37 @@ export async function answerIntro(
     });
   }
   await deps.db.saveIntroAnswer(introId, side, yes);
+  return true;
+}
+
+/**
+ * A yes or no to greeting a hosted session or to "still in?" (design 0006, section 6), from the
+ * fast path or the model's answer_greeter and answer_still_in. The session's workflow records it
+ * (a still-in no lets the place go) and a greeter's yes gets the names from it; every other answer
+ * gets one fixed line here, keyed, so a turn that runs again sends it once. A yes to greeting
+ * when someone else already said yes is told so. False if the workflow is no longer listening.
+ * ponytail: two yeses within the second before the workflow records the first: the one it doesn't
+ * pick hears nothing. And the signal goes before the line, so a save that throws after the
+ * workflow recorded the answer loses the line on the rerun; a lost line beats a wrong one.
+ */
+export async function answerSession(
+  personId: string,
+  question: Pick<OpenQuestion, "passId" | "planId" | "kind">,
+  yes: boolean,
+  deps: { db: Pick<Db, "saveReply" | "greeterTaken">; signal: TurnDeps["signal"] },
+): Promise<boolean> {
+  const { passId, planId, kind } = question;
+  const greeter = kind === "greeter";
+  // A yes after someone else took greeting is still heard: the session keeps it as the backup,
+  // should the greeter drop out before 6 pm.
+  const signal = greeter ? "greeterAnswer" : "stillInAnswer";
+  if (!(await deps.signal(sessionWorkflowId(planId), signal, [passId, yes]))) return false;
+  let body: string | null;
+  if (!greeter) body = yes ? copy.stillInYes() : copy.stillInNo();
+  else if (!yes) body = copy.greeterNo();
+  else body = (await deps.db.greeterTaken(planId, passId)) ? copy.greeterTaken() : null;
+  // Keyed on the pass, not the answer: the session keeps the first answer, so the text does too.
+  if (body)
+    await deps.db.saveReply({ personId, body, kind: "reply", key: `answer:${kind}:${passId}` });
   return true;
 }

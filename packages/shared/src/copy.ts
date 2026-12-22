@@ -181,11 +181,22 @@ export const greeterNames = (firstName: string, names: string[]) =>
       : `Thanks, ${firstName}. Nobody else has said yes yet; I'll tell you who's coming on the day.`,
   );
 
+/** A no to greeting: they're still coming. */
+export const greeterNo = () => smsSafe("No problem, thanks for letting me know. See you there.");
+
+/** A yes to greeting after someone else said yes first. */
+export const greeterTaken = () =>
+  smsSafe("Thanks! Someone's already greeting this time. See you there.");
+
 const day = (today: boolean) => (today ? "today" : "tomorrow");
 
 /** The morning of a hosted session, or the evening before an early one (design 0006). */
 export const stillIn = (plan: Plan, today: boolean) =>
   smsSafe(`Still in for ${plan.title} ${day(today)} at ${timeOnly(plan.startsAt, plan.timezone)}?`);
+
+/** Their answer to "still in?". A no lets their place go, as "can't make it" does. */
+export const stillInYes = () => smsSafe("Great, see you there.");
+export const stillInNo = () => smsSafe("Thanks for letting me know. I've let your place go.");
 
 /**
  * Too few still in: it's off, with one other plan that fits if there is one (design 0006). The

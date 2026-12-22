@@ -123,7 +123,7 @@ export class MemberAgent extends DurableObject<Env> {
     if (capped) return capped;
 
     const [open, intros, asks, last, recent] = await Promise.all([
-      db.openQuestions(personId),
+      db.openQuestions(personId, now),
       db.openIntros(personId),
       db.standingAsks(personId),
       db.lastPlan(personId),
