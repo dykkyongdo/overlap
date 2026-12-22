@@ -31,6 +31,8 @@ export const PASS_STATUSES = [
   "expired",
   // A yes taken back (design 0006, section 6): no reminder, no follow-up, not counted as coming.
   "cant_make_it",
+  // A yes after the plan filled (design 0006, section 6): "it's full", not counted as coming.
+  "full",
 ] as const;
 export type PassStatus = (typeof PASS_STATUSES)[number];
 

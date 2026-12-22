@@ -125,6 +125,10 @@ export const youreIn = (plan: Plan, share?: string) =>
 
 export const noWorries = () => smsSafe("No worries. I'll keep looking.");
 
+/** A yes after the plan filled up (design 0006, section 6). */
+export const itsFull = () =>
+  smsSafe("Sorry, that one filled up before your yes came in. I'll keep looking.");
+
 // An introduction (decision 0024; design 0004, section 8). ponytail: draft wording.
 
 /**
