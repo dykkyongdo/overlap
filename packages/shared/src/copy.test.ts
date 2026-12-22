@@ -45,6 +45,10 @@ const allTexts = [
   copy.callOff(plan, true),
   copy.callOff(plan, false, { ...plan, title: "Board games night", venue: "The Rumpus Room" }),
   copy.headcount(plan, 4, ["Ana", "Bo", "Cy"]),
+  copy.greeterNo(),
+  copy.greeterTaken(),
+  copy.stillInYes(),
+  copy.stillInNo(),
 ];
 
 describe("the words", () => {
