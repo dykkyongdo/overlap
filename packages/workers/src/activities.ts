@@ -229,12 +229,32 @@ export function createActivities(
       });
     },
 
-    async setPassStatus(passId: string, status: PassStatus): Promise<void> {
-      await sql`
-        update passes set status = ${status}, updated_at = now(),
-          sent_at = case when ${status} = 'sent' then now() else sent_at end,
-          answered_at = case when ${status} in ('accepted', 'declined') then now() else answered_at end
-        where id = ${passId}`;
+    /**
+     * A yes after its plan filled becomes 'full' (design 0006, section 6). The plan's row is locked
+     * first, so two yeses for the last place can't both see a place free; the count comes after,
+     * in its own statement, so it sees the other's committed yes.
+     */
+    async setPassStatus(passId: string, status: PassStatus): Promise<PassStatus> {
+      return sql.begin(async (tx) => {
+        let to = status;
+        if (status === "accepted") {
+          const [plan] = await tx<{ id: string; capacity: number | null }[]>`
+            select pl.id, pl.capacity from plans pl join passes p on p.plan_id = pl.id
+            where p.id = ${passId} for no key update of pl`;
+          if (plan?.capacity != null) {
+            const [row] = await tx<{ taken: number }[]>`
+              select count(*)::int as taken from passes
+              where plan_id = ${plan.id} and status = 'accepted' and id <> ${passId}`;
+            if ((row?.taken ?? 0) >= plan.capacity) to = "full";
+          }
+        }
+        await tx`
+          update passes set status = ${to}, updated_at = now(),
+            sent_at = case when ${to} = 'sent' then now() else sent_at end,
+            answered_at = case when ${to} in ('accepted', 'declined', 'full') then now() else answered_at end
+          where id = ${passId}`;
+        return to;
+      });
     },
 
     async sendPassText(passId: string, kind: PassText): Promise<void> {
@@ -249,12 +269,15 @@ export function createActivities(
       // whose workflow started before "can't make it" and so never hears its signal. Checked
       // here, not in the workflow, so running passes replay unchanged.
       if ((kind === "reminder" || kind === "follow_up") && row.passStatus !== "accepted") return;
+      // A yes after the plan filled gets "it's full", under its own key: should a retry find a
+      // place free, "You're in" still goes.
+      const full = kind === "youre_in" && row.passStatus === "full";
       const share = webUrl && `${webUrl.replace(/\/+$/, "")}/p/${row.shareToken}`;
       await text(
         row.personId,
-        kind,
-        PASS_TEXTS[kind](row, row.reason, share || undefined),
-        `pass:${passId}:${kind}`,
+        full ? "full" : kind,
+        full ? copy.itsFull() : PASS_TEXTS[kind](row, row.reason, share || undefined),
+        `pass:${passId}:${full ? "full" : kind}`,
         passId,
       );
     },

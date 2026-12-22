@@ -32,6 +32,7 @@ const allTexts = [
   copy.youreIn(plan),
   copy.youreIn(plan, "https://overlap-web.example.workers.dev/p/Ab-_0123456789xyzXYZab"),
   copy.noWorries(),
+  copy.itsFull(),
   copy.reminder(plan),
   copy.followUp(plan),
   copy.thanksForTelling(),

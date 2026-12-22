@@ -86,12 +86,18 @@ function fakes(plan: PassPlan) {
     stillIn: [] as [string, boolean][],
     called: [] as (string | null)[],
     calledAt: Number.NaN,
+    full: false, // the plan fills before their yes
   };
   const at = () => env.currentTimeMs();
   const activities: Activities = {
     getPassPlan: async () => ({ ...plan }),
     canSend: async () => ({ ok: true }),
-    setPassStatus: async (_id, status) => void log.statuses.push(status),
+    // As setPassStatus does when the plan is full: the yes becomes "full".
+    setPassStatus: async (_id, status) => {
+      const to = status === "accepted" && log.full ? "full" : status;
+      log.statuses.push(to);
+      return to;
+    },
     sendPassText: async (_id, kind) => void log.texts.push({ kind, at: await at() }),
     recordFeedback: async (_id, f, note, seeAgain) => {
       log.feedback = [f, note, seeAgain];
@@ -223,6 +229,25 @@ test("can't make it before the reminder: no reminder, no follow-up, and the pass
   expect(result).toBe("can't make it");
   expect(kinds(log)).toEqual(["offer", "youre_in"]);
   expect(log.statuses).toEqual(["approved", "sent", "accepted", "cant_make_it"]);
+});
+
+test("a yes to a full plan: told so, and the pass ends there", async () => {
+  const { log, activities } = fakes(await planIn(3));
+  log.full = true;
+  const taskQueue = `q${n++}`;
+  const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+    const h = await env.client.workflow.start(PassWorkflow, {
+      args: ["p1"],
+      workflowId: `pass-${taskQueue}`,
+      taskQueue,
+    });
+    await h.signal(approve);
+    await h.signal(answer, true);
+    return h.result();
+  });
+  expect(result).toBe("full");
+  expect(kinds(log)).toEqual(["offer", "youre_in"]); // sendPassText picks "it's full"
+  expect(log.statuses).toEqual(["approved", "sent", "full"]);
 });
 
 test("can't make it after the reminder: no follow-up", async () => {

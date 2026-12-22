@@ -7,6 +7,7 @@ import sources from "../db/migrations/20261202000002_sources.sql?raw";
 import sourceKind from "../db/migrations/20261203000001_source_kind.sql?raw";
 import series from "../db/migrations/20261210000000_series.sql?raw";
 import greeter from "../db/migrations/20261218000000_greeter_still_in.sql?raw";
+import capacity from "../db/migrations/20261223000000_capacity.sql?raw";
 import {
   FEEDBACKS,
   FITS,
@@ -36,7 +37,8 @@ const sql =
   up(sources) +
   up(sourceKind) +
   up(series) +
-  up(greeter);
+  up(greeter) +
+  up(capacity);
 const checkList = (values: readonly string[]) => `in (${values.map((v) => `'${v}'`).join(", ")})`;
 
 test.each([
