@@ -34,25 +34,45 @@ const connection = await NativeConnection.connect({
 });
 const namespace = process.env.TEMPORAL_NAMESPACE ?? "default";
 
-// The daily import (design 0005, section 5): created once, by whichever worker starts first.
-// 5 am, so a feed is asked once a day and new plans are in before the texting hours. Changing
-// the time later means updating the Schedule, not this code. A failure here is logged and the
-// worker carries on: passes matter more than the import.
-try {
-  await new Client({ connection, namespace }).schedule.create({
+// Each Schedule is created once, by whichever worker starts first. Changing its time later means
+// updating the Schedule, not this code. A failure is logged and the worker carries on: passes
+// matter more than either.
+// - The daily import (design 0005, section 5) at 5 am, so a feed is asked once a day and new
+//   plans are in before the texting hours.
+// - Tuesday's matching (design 0006, section 7) at 9 am, after that day's import, so the
+//   owner approves in the morning and passes go out within texting hours.
+const schedules = [
+  {
     scheduleId: IMPORT_SCHEDULE_ID,
-    spec: { calendars: [{ hour: 5 }], timezone: "America/Vancouver" },
-    action: {
-      type: "startWorkflow",
-      workflowType: WORKFLOW_TYPES.import,
-      workflowId: "import",
-      taskQueue: TASK_QUEUE,
-    },
-  });
-  console.log(`worker: created the ${IMPORT_SCHEDULE_ID} schedule`);
-} catch (e) {
-  if (!(e instanceof ScheduleAlreadyRunning)) {
-    console.error(`worker: couldn't create the ${IMPORT_SCHEDULE_ID} schedule:`, e);
+    calendar: { hour: 5 },
+    workflowType: WORKFLOW_TYPES.import,
+    workflowId: "import",
+  },
+  {
+    scheduleId: "match-tuesday",
+    calendar: { dayOfWeek: "TUESDAY", hour: 9 },
+    workflowType: WORKFLOW_TYPES.match,
+    workflowId: "match",
+  },
+] as const;
+const client = new Client({ connection, namespace });
+for (const { scheduleId, calendar, workflowType, workflowId } of schedules) {
+  try {
+    await client.schedule.create({
+      scheduleId,
+      spec: { calendars: [calendar], timezone: "America/Vancouver" },
+      action: {
+        type: "startWorkflow",
+        workflowType,
+        workflowId,
+        taskQueue: TASK_QUEUE,
+      },
+    });
+    console.log(`worker: created the ${scheduleId} schedule`);
+  } catch (e) {
+    if (!(e instanceof ScheduleAlreadyRunning)) {
+      console.error(`worker: couldn't create the ${scheduleId} schedule:`, e);
+    }
   }
 }
 

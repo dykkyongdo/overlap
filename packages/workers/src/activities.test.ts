@@ -328,6 +328,89 @@ describe.skipIf(!url)("activities against Postgres", () => {
     }
   });
 
+  test("Tuesday's matching: returners first whatever their words, a different group and a block left out", async () => {
+    await seed();
+    const prefix = `+1604553${String(Date.now()).slice(-3)}`; // + one digit each
+    try {
+      const [series] = await sql<{ id: string }[]>`
+        insert into series (title, city, timezone, venue, meet_point, weekday, starts_at, minutes,
+                            capacity, created_by)
+        values ('Thursday run + coffee', ${CITY}, 'America/Vancouver', 'Test Beach',
+                'the pool steps', 4, '18:30', 90, 8, 'test')
+        returning id`;
+      const session = async (days: number) => {
+        const [row] = await sql<{ id: string }[]>`
+          insert into plans (title, tags, city, timezone, venue, meet_point, starts_at, series_id,
+                             hosted, approved_at, capacity)
+          values ('Thursday run + coffee', '{running}', ${CITY}, 'America/Vancouver', 'Test Beach',
+                  'the pool steps', now() + ${`${days} days`}::interval, ${series?.id ?? ""}, true,
+                  now(), 8)
+          returning id`;
+        return row?.id ?? "";
+      };
+      const last = await session(-5);
+      const next = await session(3);
+      const member = async (digit: number, about: string, status = "active") => {
+        const [row] = await sql<{ id: string }[]>`
+          insert into people (phone, first_name, city, timezone, about, status)
+          values (${prefix + digit}, 'Member', ${CITY}, 'America/Vancouver', ${about}, ${status})
+          returning id`;
+        return row?.id ?? "";
+      };
+      const came = (personId: string, feedback: string, seeAgain: boolean | null) =>
+        sql`insert into passes (person_id, plan_id, reason, fit, status, feedback, see_again)
+            values (${personId}, ${last}, 'x', 'good', 'accepted', ${feedback}, ${seeAgain})`;
+
+      const returner = await member(0, "pottery and quiet cafes"); // her words don't match
+      await came(returner, "loved", null);
+      const words = await member(1, "easy evening runs, 8 months sober");
+      const otherGroup = await member(2, "running");
+      await came(otherGroup, "loved", false); // "I'd try a different group"
+      const notForMe = await member(3, "pottery");
+      await came(notForMe, "not_for_me", null); // not a returner, and no words that match
+      const blocked = await member(4, "running");
+      const going = await member(5, "running"); // already has a yes for the next one
+      await sql`insert into passes (person_id, plan_id, reason, fit, status)
+                values (${going}, ${next}, 'x', 'good', 'accepted')`;
+      const [a, b] = [blocked, going].sort();
+      await sql`insert into blocks (person_a, person_b) values (${a ?? ""}, ${b ?? ""})`;
+      await member(6, ""); // no words
+      await member(7, "running", "stopped");
+
+      const matches = (await act.sessionMatches()).filter((m) => m.planId === next);
+      expect(matches.map((m) => [m.personId, m.returner])).toEqual([
+        [returner, true],
+        [words, false],
+      ]);
+
+      for (const m of matches) expect(await act.queueSessionPass(m)).toBe(true);
+      expect(await act.queueSessionPass(matches[0] as (typeof matches)[0])).toBe(true); // a retry
+      const passes = await sql<
+        { personId: string; reason: string; textReason: string | null; fit: string }[]
+      >`
+        select person_id, reason, text_reason, fit from passes
+        where plan_id = ${next} and status = 'suggested' and not asked order by fit desc`;
+      expect(passes).toEqual([
+        {
+          personId: returner,
+          reason: copy.reasonCameLastTime(),
+          textReason: null,
+          fit: "strong",
+        },
+        {
+          personId: words,
+          reason: copy.reasonFromAbout("easy evening runs, 8 months sober"),
+          textReason: copy.reasonMightSuit(), // "sober" stays off the text (0030)
+          fit: "maybe",
+        },
+      ]);
+      // Matched once: next Tuesday finds a pass already there.
+      expect((await act.sessionMatches()).filter((m) => m.planId === next)).toEqual([]);
+    } finally {
+      await sql`delete from people where phone like ${`${prefix}_`}`;
+    }
+  });
+
   test("a request queues one pass for a plan whose words match, safely retried", async () => {
     const { personId, planId } = await seed();
     const [request] = await sql<{ id: string }[]>`

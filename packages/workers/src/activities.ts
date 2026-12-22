@@ -62,6 +62,15 @@ export interface StandingAskMatch {
   passId: string;
 }
 
+/** A member Tuesday's matching suggests for a hosted session (design 0006, section 7). */
+export interface SessionMatch {
+  passId: string;
+  personId: string;
+  planId: string;
+  /** Came to the series' last session and said it went well: suggested whatever their words. */
+  returner: boolean;
+}
+
 const FEED_MAX_BYTES = 2_000_000;
 
 // Where the worker must never fetch from: itself, the private network it runs in (the database
@@ -532,6 +541,71 @@ export function createActivities(
       const [row] = await sql<{ offerable: boolean }[]>`
         select status <> 'suggested' as offerable from passes where id = ${passId}`;
       return row ? row.offerable : null;
+    },
+
+    /**
+     * Tuesday's matching (design 0006, section 7): for each hosted session in the next 8 days,
+     * the active members plans_for finds it for, so blocks, the cost limit, a full plan and plans
+     * they've had are left out. Last time's people first (0037, item 4): a yes to the series'
+     * last session, kept, answered "loved" or "fine", is found whatever their words; anyone else
+     * by their words from sign-up. Someone who said they wouldn't see that group again isn't
+     * suggested its next session. The pass id is made from the member and the session, so a
+     * retry finds the same pass. Read only: queueSessionPass writes.
+     * ponytail: every active member times every session, each through plans_for; fine for a
+     * pilot's hundreds, a set-based match when members number in the thousands.
+     */
+    async sessionMatches(): Promise<SessionMatch[]> {
+      return sql<SessionMatch[]>`
+        with s as (
+          select pl.id, pl.series_id, pl.starts_at,
+            (select l.id from plans l where l.series_id = pl.series_id and l.starts_at < pl.starts_at
+             order by l.starts_at desc limit 1) as last_id
+          from plans pl
+          where pl.hosted and pl.status = 'live'
+            and pl.starts_at > now() and pl.starts_at <= now() + interval '8 days'
+        ), m as (
+          select s.id as plan_id, s.starts_at, pe.id as person_id, pe.created_at, pe.about,
+            coalesce(last.status = 'accepted' and last.feedback in ('loved', 'fine')
+                     and last.see_again is distinct from false, false) as returner,
+            last.see_again is false as other_group
+          from s cross join people pe
+          left join passes last on last.plan_id = s.last_id and last.person_id = pe.id
+          where pe.status = 'active'
+        )
+        select md5(m.person_id::text || m.plan_id::text)::uuid as pass_id, m.person_id, m.plan_id,
+               m.returner
+        from m
+        where not m.other_group
+          and m.plan_id in (
+            select f.id from plans_for(m.person_id, case when m.returner then '' else m.about end,
+                                       now(), now() + interval '8 days') f)
+          -- plans_for matches every plan for no words: only a returner may have none.
+          and (m.returner or m.about ~ '[^[:space:]]')
+        order by m.starts_at, m.plan_id, m.returner desc, m.created_at, m.person_id`;
+    },
+
+    /**
+     * The pass for one of sessionMatches, waiting for a person (0029): unasked, so it counts
+     * toward the weekly limit when it goes out. A returner's reason is that they came; anyone
+     * else's is their own words, kept off the text if sensitive (0030). Returners are fit
+     * 'strong', so the inbox can list them first. True if the pass is there to start: written
+     * now or by an earlier try. False if they got another pass for the session meanwhile.
+     */
+    async queueSessionPass(m: SessionMatch): Promise<boolean> {
+      const [pe] = await sql<
+        { about: string }[]
+      >`select about from people where id = ${m.personId}`;
+      if (!pe) return false;
+      const reason = m.returner ? copy.reasonCameLastTime() : copy.reasonFromAbout(pe.about);
+      const textReason = hasSensitiveWord(reason) ? copy.reasonMightSuit() : null;
+      await sql`
+        insert into passes (id, person_id, plan_id, reason, text_reason, fit, workflow_id, asked,
+                            status)
+        values (${m.passId}, ${m.personId}, ${m.planId}, ${reason}, ${textReason},
+                ${m.returner ? "strong" : "maybe"}, ${passWorkflowId(m.passId)}, false, 'suggested')
+        on conflict do nothing`;
+      const [row] = await sql`select 1 from passes where id = ${m.passId}`;
+      return !!row;
     },
 
     /** The sources the daily import reads: every one that isn't switched off. */
