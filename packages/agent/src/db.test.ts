@@ -123,6 +123,46 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     );
   });
 
+  test("open questions: greeting until still in? is asked, still in? until the call", async () => {
+    const { personId, planIds } = await seed();
+    const [p0, p1, p2, p3, p4] = planIds;
+    const greeter = await pass(personId, p0, "accepted");
+    const stillIn = await pass(personId, p1, "accepted");
+    const greeterNo = await pass(personId, p2, "accepted");
+    const both = await pass(personId, p3, "accepted");
+    const cancelled = await pass(personId, p4, "accepted");
+    await sql`update passes set greeter = 'asked', greeter_asked_at = now()
+              where id in (${greeter}, ${both})`;
+    await sql`update passes set greeter = 'no', greeter_asked_at = now() where id = ${greeterNo}`;
+    await sql`update passes set still_in_asked_at = now() where id in (${stillIn}, ${both}, ${cancelled})`;
+    await sql`update plans set status = 'cancelled' where id = ${p4 ?? ""}`;
+
+    const kinds = async (now?: Date) =>
+      (await db.openQuestions(personId, now)).map((q) => [q.passId, q.kind]).sort();
+    expect(await kinds()).toEqual(
+      [
+        [greeter, "greeter"],
+        [stillIn, "still_in"],
+        [both, "still_in"],
+      ].sort(),
+    );
+    // After the call (noon on the day, or 8:30 pm the day before), still in? is closed.
+    const [plan] = await sql<{ startsAt: Date }[]>`
+      select starts_at as "startsAt" from plans where id = ${p1 ?? ""}`;
+    const late = new Date((plan?.startsAt.getTime() ?? 0) - 60_000);
+    expect(await kinds(late)).toEqual([[greeter, "greeter"]]);
+
+    // Someone else said yes to greeting this session.
+    const [other] = await sql<{ id: string }[]>`
+      insert into people (phone, first_name, city, timezone)
+      values (${otherPhone}, 'Bo', ${CITY}, 'America/Vancouver') returning id`;
+    const theirs = await pass(other?.id ?? "", p0, "accepted");
+    expect(await db.greeterTaken(p0 ?? "", greeter)).toBe(false);
+    await sql`update passes set greeter = 'yes', greeter_asked_at = now() where id = ${theirs}`;
+    expect(await db.greeterTaken(p0 ?? "", greeter)).toBe(true);
+    expect(await db.greeterTaken(p0 ?? "", theirs)).toBe(false); // not their own yes
+  });
+
   test("stopping cancels open work; only a stopped member restarts", async () => {
     const { personId, planIds } = await seed();
     const suggested = await pass(personId, planIds[0], "suggested");

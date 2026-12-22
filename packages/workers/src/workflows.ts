@@ -456,7 +456,7 @@ async function session(planId: string): Promise<string> {
     }
   };
   /** The first yes is the greeter: recorded, and given the names. ponytail: a later yes from
-   * someone else is kept in `answers` only; H2.5's reply tells them someone's on it. */
+   * someone else is kept in `answers` only; the agent tells them someone's on it. */
   const takeGreeter = async (greeter: string) => {
     await act.answerGreeter(greeter, true);
     return greeter;

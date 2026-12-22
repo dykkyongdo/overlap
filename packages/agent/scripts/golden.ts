@@ -219,6 +219,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     if (!plan) throw new Error(`${c.name}: no plan ${q.plan}`);
     return {
       passId: q.passId,
+      planId: q.plan,
       kind: q.kind,
       title: plan.title,
       startsAt: plan.startsAt,
@@ -340,6 +341,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     // ponytail: no case has a coming yes yet; H2.6 adds "can't make it" cases.
     comingYeses: async () => [],
     cantMakeIt: async () => false,
+    greeterTaken: async () => false,
   };
   // Every function the turn and the tools may call is in the fake, or this fails the type check
   // (the casts below would otherwise hide a missing one until a run crashed on it).

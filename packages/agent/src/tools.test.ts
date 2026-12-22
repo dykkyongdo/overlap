@@ -9,8 +9,10 @@ import type {
   PlanResult,
 } from "./db.ts";
 import {
+  answerGreeterTool,
   answerIntroTool,
   answerPass,
+  answerStillInTool,
   cantMakeItTool,
   dropStandingAsk,
   findCompany,
@@ -53,6 +55,7 @@ function turn(
     facts?: Partial<PassFacts>;
     passSaved?: boolean;
     open?: OpenQuestion[];
+    greeterTaken?: boolean;
     signalled?: boolean;
     company?: CompanyPlan[];
     introSaved?: boolean;
@@ -133,6 +136,7 @@ function turn(
         calls.about = about;
       },
       openQuestions: async () => opts.open ?? [],
+      greeterTaken: async () => opts.greeterTaken ?? false,
       setStopped: async () => void calls.db.push("setStopped"),
       openWork: async () => ({ passIds: ["p9"], requestIds: ["r9"] }),
       closeOpenWork: async () => void calls.db.push("closeOpenWork"),
@@ -587,7 +591,12 @@ describe("update_preferences and reply", () => {
 });
 
 describe("record_feedback, answer_pass and stop_texts", () => {
-  const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
+  const plan = {
+    planId: "pl1",
+    title: "5k run",
+    startsAt: new Date(0),
+    timezone: "America/Vancouver",
+  };
   const followUp: OpenQuestion = { passId: "p1", kind: "follow_up", ...plan };
   const offer: OpenQuestion = { passId: "p2", kind: "offer", ...plan };
 
@@ -618,6 +627,32 @@ describe("record_feedback, answer_pass and stop_texts", () => {
       "no open follow-up",
     );
     expect(calls.signals).toEqual([]);
+  });
+
+  test("answer_greeter and answer_still_in: only their own open question, to the session", async () => {
+    const greeter: OpenQuestion = { passId: "g", kind: "greeter", ...plan };
+    const stillIn: OpenQuestion = { passId: "s", kind: "still_in", ...plan };
+    const { ctx, calls } = turn({ open: [greeter, stillIn, offer] });
+    expect(await answerGreeterTool({ pass_id: "g", yes: true }, ctx)).toMatchObject({
+      answered: true,
+    });
+    expect(await answerStillInTool({ pass_id: "s", yes: false }, ctx)).toMatchObject({
+      answered: true,
+    });
+    expect(calls.signals).toEqual([
+      ["session-pl1", "greeterAnswer", ["g", true]],
+      ["session-pl1", "stillInAnswer", ["s", false]],
+    ]);
+    expect(calls.replies.map((r) => r.body)).toEqual([copy.stillInNo()]);
+    expect(ctx.turn.replies).toBe(1);
+    await expect(answerGreeterTool({ pass_id: "s", yes: true }, ctx)).rejects.toThrow("g");
+    await expect(answerStillInTool({ pass_id: "p2", yes: true }, ctx)).rejects.toThrow(ToolRefusal);
+
+    const late = turn({ open: [stillIn], signalled: false });
+    expect(await answerStillInTool({ pass_id: "s", yes: false }, late.ctx)).toMatchObject({
+      answered: false,
+    });
+    expect(late.calls.replies).toEqual([]);
   });
 
   test("an answer goes only to an open offer; a finished workflow is too late", async () => {

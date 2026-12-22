@@ -24,7 +24,7 @@ import {
 import type { Db, MemberContext, OpenQuestion, PlanResult } from "./db.ts";
 import { alertUnsafe, reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
-import { answerIntro } from "./turn.ts";
+import { answerIntro, answerSession } from "./turn.ts";
 
 const DAY = 86_400_000;
 /** How far ahead the agent may look or keep looking (design 0001, keep_looking). */
@@ -77,6 +77,7 @@ export interface ToolContext {
     | "openQuestions"
     | "openIntros"
     | "saveIntroAnswer"
+    | "greeterTaken"
     | "setStopped"
     | "openWork"
     | "closeOpenWork"
@@ -488,19 +489,23 @@ export async function reply(input: { text: string; needs_review: boolean }, ctx:
 const QUESTION_WORDS: Record<OpenQuestion["kind"], [one: string, many: string]> = {
   offer: ["offer", "offers"],
   follow_up: ["follow-up", "follow-ups"],
+  greeter: ["greeter ask", "greeter asks"],
+  still_in: ["still-in question", "still-in questions"],
 };
 
 /** The member's open question of this kind with this pass id, or a refusal naming the open ones. */
 async function openOne(passId: string, kind: OpenQuestion["kind"], ctx: ToolContext) {
-  const open = (await ctx.db.openQuestions(ctx.personId)).filter((q) => q.kind === kind);
+  const open = (await ctx.db.openQuestions(ctx.personId, ctx.now)).filter((q) => q.kind === kind);
   const [one, many] = QUESTION_WORDS[kind];
-  if (!open.some((q) => q.passId === passId)) {
+  const question = open.find((q) => q.passId === passId);
+  if (!question) {
     throw new ToolRefusal(
       open.length
         ? `pass_id must be one of their open ${many}: ${open.map((q) => q.passId).join(", ")}.`
         : `They have no open ${one}.`,
     );
   }
+  return question;
 }
 
 /** The day-after answer: how it went, their words, and whether they'd see anyone again (0025). */
@@ -566,6 +571,32 @@ export async function cantMakeItTool(input: { plan_id: string | null }, ctx: Too
     plan: pick.title,
     note: "Their place is let go, and no reminder or follow-up will come for it. Reply briefly and kindly; don't ask why.",
   };
+}
+
+/** A yes or no to greeting a hosted session, in words the fast path didn't read (design 0006). */
+export async function answerGreeterTool(
+  input: { pass_id: string; yes: boolean },
+  ctx: ToolContext,
+) {
+  const question = await openOne(input.pass_id, "greeter", ctx);
+  if (!(await answerSession(ctx.personId, question, input.yes, ctx))) {
+    return { answered: false, note: "Too late: the session no longer needs a greeter." };
+  }
+  ctx.turn.replies = Math.max(ctx.turn.replies, 1); // the names, or the fixed line, count as one
+  return { answered: true, note: "overlap texts them itself; don't repeat it or name anyone." };
+}
+
+/** A yes or no to "still in?", in words the fast path didn't read (design 0006). */
+export async function answerStillInTool(
+  input: { pass_id: string; yes: boolean },
+  ctx: ToolContext,
+) {
+  const question = await openOne(input.pass_id, "still_in", ctx);
+  if (!(await answerSession(ctx.personId, question, input.yes, ctx))) {
+    return { answered: false, note: "Too late: if they can't make it, use cant_make_it." };
+  }
+  ctx.turn.replies = Math.max(ctx.turn.replies, 1); // the fixed line counts as one
+  return { answered: true, note: "overlap texts them itself; don't repeat it." };
 }
 
 /** A yes or no to an introduction they were asked about, in words the fast path didn't read. */
@@ -744,6 +775,20 @@ export const TOOLS = [
     input_schema: schema({ intro_id: { type: "string" }, yes: { type: "boolean" } }),
   },
   {
+    name: "answer_greeter",
+    description:
+      "A clear yes or no to being asked to greet a hosted session (getting there 10 minutes early to say hi). Use only a pass_id from their open greeter asks. If it isn't plain what they mean, ask them with reply instead.",
+    strict: true,
+    input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
+  },
+  {
+    name: "answer_still_in",
+    description:
+      'A clear yes or no to "still in?" for a hosted session. A no lets their place go. Use only a pass_id from their open still-in questions. If it isn\'t plain what they mean, ask them with reply instead.',
+    strict: true,
+    input_schema: schema({ pass_id: { type: "string" }, yes: { type: "boolean" } }),
+  },
+  {
     name: "cant_make_it",
     description:
       "They said yes to a plan and now can't make it, in any words. Lets their place go and stops its reminder. plan_id may be null when they have only one coming yes; otherwise the refusal lists them.",
@@ -805,6 +850,8 @@ export const HANDLERS: Record<string, Handler> = {
   record_feedback: unlessStopped(recordFeedback),
   answer_pass: unlessStopped(answerPass),
   answer_intro: unlessStopped(answerIntroTool),
+  answer_greeter: unlessStopped(answerGreeterTool),
+  answer_still_in: unlessStopped(answerStillInTool),
   cant_make_it: unlessStopped(cantMakeItTool),
   find_company: unlessStopped(findCompany),
   propose_intro: unlessStopped(proposeIntro),

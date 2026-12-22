@@ -40,6 +40,7 @@ test("the user message: time and coming days, member, summary, open questions, h
     open: [
       {
         passId: "p1",
+        planId: "pl1",
         kind: "offer",
         title: "5k run + coffee",
         startsAt: fromLocal({ year: 2026, month: 11, day: 19, hour: 18, minute: 0 }, TZ),

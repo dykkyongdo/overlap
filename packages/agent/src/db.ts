@@ -19,6 +19,7 @@ import {
   type SignUp,
   type SourceKind,
   type SourceStatus,
+  sessionTimes,
 } from "@overlap/shared";
 import { DRY_RUN, type SmsConfig, sendAlert, sendText } from "@overlap/shared/sms";
 import type { Sql } from "postgres";
@@ -26,8 +27,13 @@ import type { Sql } from "postgres";
 /** Something a bare yes or no could be answering (design 0001, section 6, "Fast path first"). */
 export interface OpenQuestion {
   passId: string;
-  /** `offer`: sent, not answered. `follow_up`: "How was it?" sent, no feedback yet. */
-  kind: "offer" | "follow_up";
+  planId: string;
+  /**
+   * `offer`: sent, not answered. `follow_up`: "How was it?" sent, no feedback yet. `greeter`:
+   * asked to greet a hosted session, until "still in?" goes out. `still_in`: asked "still in?",
+   * until the call (design 0006, section 6).
+   */
+  kind: "offer" | "follow_up" | "greeter" | "still_in";
   /** The plan it's about, so the model can tell which one a reply means. */
   title: string;
   startsAt: Date;
@@ -424,9 +430,10 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
       return row?.status;
     },
 
-    async openQuestions(personId: string): Promise<OpenQuestion[]> {
-      return sql<OpenQuestion[]>`
-        select q."passId", q.kind, pl.title, pl.starts_at as "startsAt", pl.timezone
+    async openQuestions(personId: string, now = new Date()): Promise<OpenQuestion[]> {
+      const open = await sql<OpenQuestion[]>`
+        select q."passId", pl.id as "planId", q.kind, pl.title, pl.starts_at as "startsAt",
+               pl.timezone
         from (
           select id as "passId", plan_id, 'offer' as kind from passes
           where person_id = ${personId} and status = 'sent'
@@ -435,8 +442,29 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
           where p.person_id = ${personId} and p.status = 'accepted' and p.feedback is null
             and exists (select 1 from messages m where m.pass_id = p.id and m.kind = 'follow_up'
                         and m.created_at > now() - ${FEEDBACK_WINDOW}::interval)
+          union all
+          select id, plan_id, 'greeter' from passes
+          where person_id = ${personId} and status = 'accepted' and greeter = 'asked'
+            and still_in_asked_at is null
+          union all
+          select id, plan_id, 'still_in' from passes
+          where person_id = ${personId} and status = 'accepted' and still_in is null
+            and still_in_asked_at is not null
         ) q join plans pl on pl.id = q.plan_id
+        where q.kind in ('offer', 'follow_up') or (pl.status = 'live' and pl.starts_at > ${now})
         order by pl.starts_at`;
+      // The session stops hearing "still in?" answers at the call; after it, a no is the model's.
+      return open.filter(
+        (q) => q.kind !== "still_in" || now < sessionTimes(q.startsAt, q.timezone).callAt,
+      );
+    },
+
+    /** Whether someone other than this pass already said yes to greeting this session. */
+    async greeterTaken(planId: string, passId: string): Promise<boolean> {
+      const [row] = await sql<{ taken: boolean }[]>`
+        select exists (select 1 from passes where plan_id = ${planId} and id <> ${passId}
+                       and greeter = 'yes' and status = 'accepted') as taken`;
+      return row?.taken ?? false;
     },
 
     /** The introductions this member was asked about and hasn't answered, soonest plan first. */

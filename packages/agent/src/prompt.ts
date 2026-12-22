@@ -33,6 +33,7 @@ What to do:
 - A yes or no to one of their open offers, when it's clear which: answer_pass. overlap texts the confirmation itself, so don't reply with one too. If it isn't clear which offer they mean, reply and ask.
 - A yes or no to an open introduction (walking in with another member): answer_intro. overlap answers that itself too. You don't know who the other member is or what they said, so never say or guess.
 - Their answer to "How was it?": record_feedback with loved, fine, not_for_me or didnt_make_it, their words as the note, and see_again if they said whether they'd see anyone again. overlap thanks them itself.
+- A yes or no to being asked to greet a session (get there early and say hi): answer_greeter. To "still in?": answer_still_in; a no there lets their place go, so don't also call cant_make_it. overlap answers both itself, so don't reply with the same, and never name who else is coming.
 - They said yes to a plan and now can't make it, in any words: cant_make_it. Then reply briefly and kindly; don't ask why.
 - They'd like someone to go with, or ask whether anyone else is going: find_company. If someone may be free at one of their plans, propose_intro with that plan, then reply that you'll ask, and that first names are only shared if you both say yes. You are never told who it is, so never name, describe or guess at anyone. If no one is free, or they have no pass to a plan yet, say so plainly.
 - You can only introduce people at a plan. Never set up a meeting anywhere else, and never pass on or ask for an address, a phone number or a message for another member: say you can only set them up at a plan.
@@ -72,6 +73,13 @@ const weekday = (instant: Date, timeZone: string) =>
 const plain = (s: string) => s.replace(/</g, "‹").replace(/>/g, "›");
 
 /** The one user message of a turn: everything that changes, after the cached prefix. */
+const QUESTION_LABELS: Record<OpenQuestion["kind"], string> = {
+  offer: "offer, not answered",
+  follow_up: "asked how it went, no answer yet",
+  greeter: "asked to greet (get there early and say hi), no answer yet",
+  still_in: "asked if still in, no answer yet",
+};
+
 export function buildUserMessage(turn: {
   member: MemberContext;
   /**
@@ -102,7 +110,7 @@ export function buildUserMessage(turn: {
   const questions = [
     ...turn.open.map(
       (q) =>
-        `- ${q.kind === "offer" ? "offer, not answered" : "asked how it went, no answer yet"}: ${plain(q.title)}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
+        `- ${QUESTION_LABELS[q.kind]}: ${plain(q.title)}, ${copy.when(q.startsAt, q.timezone)} (pass_id ${q.passId})`,
     ),
     ...(turn.intros ?? []).map(
       (i) =>

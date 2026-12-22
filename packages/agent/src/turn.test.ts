@@ -41,6 +41,7 @@ function deps(
     confirmNumber: vi.fn(async () => true),
     optionList: vi.fn(async (): Promise<OptionPass[]> => []),
     expireOptions: vi.fn(async () => {}),
+    greeterTaken: vi.fn(async () => false),
   };
   return {
     db,
@@ -49,7 +50,12 @@ function deps(
   };
 }
 
-const plan = { title: "5k run", startsAt: new Date(0), timezone: "America/Vancouver" };
+const plan = {
+  planId: "pl1",
+  title: "5k run",
+  startsAt: new Date(0),
+  timezone: "America/Vancouver",
+};
 const offer: OpenQuestion = { passId: "a", kind: "offer", ...plan };
 
 test("a digit picks that option: yes to it, the rest cancelled and expired, no model", async () => {
@@ -149,6 +155,59 @@ test("an introduction beside an open offer, or one that has ended, isn't answere
   expect(await runTurn("p1", ["yes"], late)).toBe("too late");
   expect(late.db.saveReply).not.toHaveBeenCalled();
   expect(late.db.saveIntroAnswer).not.toHaveBeenCalled();
+});
+
+const greeter: OpenQuestion = { passId: "g", kind: "greeter", ...plan };
+const stillIn: OpenQuestion = { passId: "s", kind: "still_in", ...plan };
+/** The fixed line an answer saved, as the turn saves it. */
+const line = (key: string, body: string) => ({ personId: "p1", body, kind: "reply", key });
+
+test("yes to greeting: the session hears it and texts the names itself", async () => {
+  const d = deps("active", [greeter]);
+  expect(await runTurn("p1", ["yes"], d)).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("session-pl1", "greeterAnswer", ["g", true]);
+  expect(d.db.saveReply).not.toHaveBeenCalled();
+});
+
+test("no to greeting: the session hears it, and one fixed line", async () => {
+  const d = deps("active", [greeter]);
+  expect(await runTurn("p1", ["no"], d)).toBe("answered");
+  expect(d.signal).toHaveBeenCalledWith("session-pl1", "greeterAnswer", ["g", false]);
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g:no", copy.greeterNo()));
+});
+
+test("yes to greeting when someone already said yes: told so, and the session isn't asked", async () => {
+  const d = deps("active", [greeter]);
+  d.db.greeterTaken.mockResolvedValue(true);
+  expect(await runTurn("p1", ["yes"], d)).toBe("answered");
+  expect(d.signal).not.toHaveBeenCalled();
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g:yes", copy.greeterTaken()));
+});
+
+test("still in? yes and no: the session hears each, with a fixed line", async () => {
+  const d = deps("active", [stillIn]);
+  expect(await runTurn("p1", ["yes"], d)).toBe("answered");
+  expect(await runTurn("p1", ["no"], d)).toBe("answered");
+  expect(d.signal.mock.calls).toEqual([
+    ["session-pl1", "stillInAnswer", ["s", true]],
+    ["session-pl1", "stillInAnswer", ["s", false]],
+  ]);
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s:yes", copy.stillInYes()));
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s:no", copy.stillInNo()));
+});
+
+test("a lone yes with two open questions goes to the model; a finished session is too late", async () => {
+  for (const open of [
+    [greeter, stillIn],
+    [greeter, offer],
+  ]) {
+    const d = deps("active", open);
+    expect(await runTurn("p1", ["yes"], d)).toBe("for the model");
+    expect(d.signal).not.toHaveBeenCalled();
+  }
+  const late = deps("active", [stillIn], undefined, false);
+  expect(await runTurn("p1", ["no"], late)).toBe("too late");
+  expect(late.db.saveReply).not.toHaveBeenCalled();
 });
 
 test("a signal to a finished workflow is too late, not an error", async () => {
