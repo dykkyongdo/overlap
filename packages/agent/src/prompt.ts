@@ -72,7 +72,6 @@ const weekday = (instant: Date, timeZone: string) =>
  */
 const plain = (s: string) => s.replace(/</g, "‹").replace(/>/g, "›");
 
-/** The one user message of a turn: everything that changes, after the cached prefix. */
 const QUESTION_LABELS: Record<OpenQuestion["kind"], string> = {
   offer: "offer, not answered",
   follow_up: "asked how it went, no answer yet",
@@ -80,6 +79,7 @@ const QUESTION_LABELS: Record<OpenQuestion["kind"], string> = {
   still_in: "asked if still in, no answer yet",
 };
 
+/** The one user message of a turn: everything that changes, after the cached prefix. */
 export function buildUserMessage(turn: {
   member: MemberContext;
   /**

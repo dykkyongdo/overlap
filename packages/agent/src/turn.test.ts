@@ -173,18 +173,18 @@ test("no to greeting: the session hears it, and one fixed line", async () => {
   const d = deps("active", [greeter]);
   expect(await runTurn("p1", ["no"], d)).toBe("answered");
   expect(d.signal).toHaveBeenCalledWith("session-pl1", "greeterAnswer", ["g", false]);
-  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g:no", copy.greeterNo()));
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g", copy.greeterNo()));
 });
 
-test("yes to greeting when someone already said yes: told so, and the session isn't asked", async () => {
+test("yes to greeting when someone already said yes: told so, and the session keeps it as the backup", async () => {
   const d = deps("active", [greeter]);
   d.db.greeterTaken.mockResolvedValue(true);
   expect(await runTurn("p1", ["yes"], d)).toBe("answered");
-  expect(d.signal).not.toHaveBeenCalled();
-  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g:yes", copy.greeterTaken()));
+  expect(d.signal).toHaveBeenCalledWith("session-pl1", "greeterAnswer", ["g", true]);
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:greeter:g", copy.greeterTaken()));
 });
 
-test("still in? yes and no: the session hears each, with a fixed line", async () => {
+test("still in? yes, then no: the session hears each and keeps the first; so does the text", async () => {
   const d = deps("active", [stillIn]);
   expect(await runTurn("p1", ["yes"], d)).toBe("answered");
   expect(await runTurn("p1", ["no"], d)).toBe("answered");
@@ -192,8 +192,8 @@ test("still in? yes and no: the session hears each, with a fixed line", async ()
     ["session-pl1", "stillInAnswer", ["s", true]],
     ["session-pl1", "stillInAnswer", ["s", false]],
   ]);
-  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s:yes", copy.stillInYes()));
-  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s:no", copy.stillInNo()));
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s", copy.stillInYes()));
+  expect(d.db.saveReply).toHaveBeenCalledWith(line("answer:still_in:s", copy.stillInNo())); // same key: not sent
 });
 
 test("a lone yes with two open questions goes to the model; a finished session is too late", async () => {
