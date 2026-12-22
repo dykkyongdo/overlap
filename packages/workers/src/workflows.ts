@@ -177,9 +177,12 @@ async function pass(passId: string, start: PassStart): Promise<string> {
     await act.setPassStatus(passId, "expired");
     return "no answer";
   }
-  await act.setPassStatus(passId, yes ? "accepted" : "declined");
+  const status = await act.setPassStatus(passId, yes ? "accepted" : "declined");
   await act.sendPassText(passId, yes ? "youre_in" : "no_worries");
   if (!yes) return "declined";
+  // A yes after the plan filled got "it's full" (design 0006, section 6): nothing more to do.
+  // A pass that said yes before this deployed recorded no status, so it replays as before.
+  if (status === "full" && patched("capacity-full")) return "full";
 
   // Until the day after, "can't make it" ends the pass: no reminder, no follow-up (design 0006,
   // section 6). patched: a pass already waiting here when this deploys replays without it, and

@@ -234,8 +234,8 @@ export function createActivities(
      * first, so two yeses for the last place can't both see a place free; the count comes after,
      * in its own statement, so it sees the other's committed yes.
      */
-    async setPassStatus(passId: string, status: PassStatus): Promise<void> {
-      await sql.begin(async (tx) => {
+    async setPassStatus(passId: string, status: PassStatus): Promise<PassStatus> {
+      return sql.begin(async (tx) => {
         let to = status;
         if (status === "accepted") {
           const [plan] = await tx<{ id: string; capacity: number | null }[]>`
@@ -253,6 +253,7 @@ export function createActivities(
             sent_at = case when ${to} = 'sent' then now() else sent_at end,
             answered_at = case when ${to} in ('accepted', 'declined', 'full') then now() else answered_at end
           where id = ${passId}`;
+        return to;
       });
     },
 
@@ -268,16 +269,15 @@ export function createActivities(
       // whose workflow started before "can't make it" and so never hears its signal. Checked
       // here, not in the workflow, so running passes replay unchanged.
       if ((kind === "reminder" || kind === "follow_up") && row.passStatus !== "accepted") return;
-      // A yes after the plan filled gets "it's full", under the same key. ponytail: its workflow
-      // sleeps on to the day after and ends with "no feedback", texting nothing more; returning
-      // early would change the workflow, behind patched().
+      // A yes after the plan filled gets "it's full", under its own key: should a retry find a
+      // place free, "You're in" still goes.
       const full = kind === "youre_in" && row.passStatus === "full";
       const share = webUrl && `${webUrl.replace(/\/+$/, "")}/p/${row.shareToken}`;
       await text(
         row.personId,
         full ? "full" : kind,
         full ? copy.itsFull() : PASS_TEXTS[kind](row, row.reason, share || undefined),
-        `pass:${passId}:${kind}`,
+        `pass:${passId}:${full ? "full" : kind}`,
         passId,
       );
     },

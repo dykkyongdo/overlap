@@ -282,13 +282,15 @@ describe.skipIf(!url)("activities against Postgres", () => {
         await sql`select 1 from plans_for(${personId}, '', now(), now() + interval '7 days')
                   where id = ${planId}`
       ).length;
-    const extra = `+1604554${String(Date.now()).slice(-3)}`; // + one digit each
+    // + one digit each; random, so a rerun or a crashed run's rows don't collide.
+    const extra = `+1604554${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
     try {
       await sql`update plans set capacity = 8 where id = ${planId}`;
       const people = await sql<{ id: string }[]>`
         insert into people (phone, first_name, city, timezone)
         select ${extra} || i, 'Member', ${CITY}, 'America/Vancouver' from generate_series(0, 8) i
         returning id`;
+      expect(people).toHaveLength(9);
       const passes = await sql<{ id: string }[]>`
         insert into passes (person_id, plan_id, reason, fit, status)
         select id, ${planId}, 'You said runs.', 'good', 'sent' from people where phone like ${`${extra}_`}
@@ -309,12 +311,18 @@ describe.skipIf(!url)("activities against Postgres", () => {
       const [text] = await sql<{ body: string; kind: string }[]>`
         select body, kind from messages where pass_id = ${full?.id ?? ""}`;
       expect(text).toEqual({ body: copy.itsFull(), kind: "full" });
+      // Its own key: should a retry find a place free, "You're in" isn't lost to the full text's.
+      await sql`update plans set capacity = 9 where id = ${planId}`;
+      await act.setPassStatus(full?.id ?? "", "accepted");
+      await act.sendPassText(full?.id ?? "", "youre_in");
+      expect(
+        await sql`select 1 from messages where pass_id = ${full?.id ?? ""} and kind = 'youre_in'`,
+      ).toHaveLength(1);
       // A retried accept of one already in keeps its place.
       await act.setPassStatus(ids[0] ?? "", "accepted");
       expect(
         await sql`select 1 from passes where id = ${ids[0] ?? ""} and status = 'accepted'`,
       ).toHaveLength(1);
-      expect(people).toHaveLength(9);
     } finally {
       await sql`delete from people where phone like ${`${extra}_`}`;
     }
