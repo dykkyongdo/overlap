@@ -275,6 +275,51 @@ describe.skipIf(!url)("activities against Postgres", () => {
     });
   });
 
+  test("capacity: the 9th yes for 8 places is full and told so; two at once for the last place", async () => {
+    const { personId, planId } = await seed();
+    const found = async () =>
+      (
+        await sql`select 1 from plans_for(${personId}, '', now(), now() + interval '7 days')
+                  where id = ${planId}`
+      ).length;
+    const extra = `+1604554${String(Date.now()).slice(-3)}`; // + one digit each
+    try {
+      await sql`update plans set capacity = 8 where id = ${planId}`;
+      const people = await sql<{ id: string }[]>`
+        insert into people (phone, first_name, city, timezone)
+        select ${extra} || i, 'Member', ${CITY}, 'America/Vancouver' from generate_series(0, 8) i
+        returning id`;
+      const passes = await sql<{ id: string }[]>`
+        insert into passes (person_id, plan_id, reason, fit, status)
+        select id, ${planId}, 'You said runs.', 'good', 'sent' from people where phone like ${`${extra}_`}
+        returning id`;
+      const ids = passes.map((p) => p.id);
+      for (const id of ids.slice(0, 7)) await act.setPassStatus(id, "accepted");
+      expect(await found()).toBe(1); // a place left: still found
+      // Two yeses for the last place at once: one gets it.
+      await Promise.all(ids.slice(7, 9).map((id) => act.setPassStatus(id, "accepted")));
+      const statuses = await sql<{ status: string }[]>`
+        select status from passes where plan_id = ${planId} order by status`;
+      expect(statuses.map((s) => s.status)).toEqual([...Array(8).fill("accepted"), "full"]);
+      expect(await found()).toBe(0); // full: hidden from everyone else
+
+      const [full] = await sql<{ id: string }[]>`
+        select id from passes where plan_id = ${planId} and status = 'full'`;
+      await act.sendPassText(full?.id ?? "", "youre_in");
+      const [text] = await sql<{ body: string; kind: string }[]>`
+        select body, kind from messages where pass_id = ${full?.id ?? ""}`;
+      expect(text).toEqual({ body: copy.itsFull(), kind: "full" });
+      // A retried accept of one already in keeps its place.
+      await act.setPassStatus(ids[0] ?? "", "accepted");
+      expect(
+        await sql`select 1 from passes where id = ${ids[0] ?? ""} and status = 'accepted'`,
+      ).toHaveLength(1);
+      expect(people).toHaveLength(9);
+    } finally {
+      await sql`delete from people where phone like ${`${extra}_`}`;
+    }
+  });
+
   test("a request queues one pass for a plan whose words match, safely retried", async () => {
     const { personId, planId } = await seed();
     const [request] = await sql<{ id: string }[]>`
