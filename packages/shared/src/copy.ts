@@ -108,6 +108,15 @@ export const reasonFromRequest = (request: string) => {
 export const reasonFromAsk = (words: string) =>
   smsSafe(`You asked me to tell you about ${cut(words, 40)}.`);
 
+/** A hosted session's pass from Tuesday's matching: their own words from sign-up (design 0006). */
+export const reasonFromAbout = (about: string) => smsSafe(`You said: "${cut(about, 60)}"`);
+
+/** The next session for someone who came to the last one and said it went well (0037, item 4). */
+export const reasonCameLastTime = () => smsSafe("You came last time and said it went well.");
+
+/** The text's reason when their words from sign-up name something sensitive (decision 0030). */
+export const reasonMightSuit = () => smsSafe("I thought this might suit you.");
+
 /** The text's reason when their request names something sensitive (decision 0030). */
 export const reasonKeptLooking = () => smsSafe("You asked me to keep an eye out for this.");
 

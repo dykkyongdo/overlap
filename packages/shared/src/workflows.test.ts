@@ -31,5 +31,6 @@ test("signal names and workflow ids stay fixed", () => {
     intro: "IntroWorkflow",
     import: "ImportWorkflow",
     session: "SessionWorkflow",
+    match: "MatchWorkflow",
   });
 });

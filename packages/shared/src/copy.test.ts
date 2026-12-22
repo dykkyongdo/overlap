@@ -29,6 +29,14 @@ const allTexts = [
     copy.reasonFromRequest("anyone up for a run thursday evening? something easy, not too fast"),
   ),
   copy.passOffer(plan, copy.reasonKeptLooking()),
+  copy.passOffer(
+    plan,
+    copy.reasonFromAbout(
+      "I'm new to Vancouver and into easy runs, board games and trying new coffee places on weekends",
+    ),
+  ),
+  copy.passOffer(plan, copy.reasonCameLastTime()),
+  copy.passOffer(plan, copy.reasonMightSuit()),
   copy.youreIn(plan),
   copy.youreIn(plan, "https://overlap-web.example.workers.dev/p/Ab-_0123456789xyzXYZab"),
   copy.noWorries(),
