@@ -7,6 +7,7 @@ import {
   followUpTime,
   localDayAt,
   nextTextingTime,
+  passWorkflowId,
   SESSION,
   toLocal,
   WORKFLOW_TYPES,
@@ -32,6 +33,7 @@ import {
   ImportWorkflow,
   IntroWorkflow,
   introAnswer,
+  MatchWorkflow,
   newPlan,
   PassWorkflow,
   RequestWorkflow,
@@ -137,6 +139,8 @@ function fakes(plan: PassPlan) {
     makeSessions: async () => ({ made: 2, failed: 0 }),
     matchStandingAsks: async () => [],
     queueStandingAskPass: async () => null,
+    sessionMatches: async () => [],
+    queueSessionPass: async () => false,
     comingSessions: async () => log.sessions,
     getSessionPlan: async () => ({ ...plan }),
     greeterCandidates: async () =>
@@ -687,6 +691,49 @@ test("standing asks after the import: a pass for each match, none for a plan tak
       "4 sources (2 failed), 4 plans, 3 done, 2 sessions (0 failed, 0 started), 2 standing asks",
     );
     expect(queued).toEqual(["sa1", "sa2", "sa3"]);
+  } finally {
+    await env.teardown();
+    env = shared;
+  }
+}, 30_000);
+
+test("Tuesday's matching: a pass waiting for approval for each match, none for one taken meanwhile", async () => {
+  // Its own test server: the passes are abandoned children waiting for approval.
+  const shared = env;
+  env = await TestWorkflowEnvironment.createTimeSkipping();
+  try {
+    const { activities } = fakes(await planIn(3));
+    const queued: string[] = [];
+    const match = (passId: string, returner: boolean) => ({
+      passId,
+      personId: `person-${passId}`,
+      planId: "session",
+      returner,
+    });
+    activities.sessionMatches = async () => [
+      match("m1", true),
+      match("m2", false),
+      match("m3", false),
+    ];
+    activities.queueSessionPass = async (m) => {
+      queued.push(m.passId);
+      if (m.passId === "m2") throw ApplicationFailure.nonRetryable("no person", "Gone"); // skipped
+      return m.passId !== "m3"; // taken meanwhile
+    };
+    const taskQueue = `q${n++}`;
+    const result = await (await worker(activities, taskQueue)).runUntil(async () => {
+      const done = await env.client.workflow.execute(MatchWorkflow, {
+        taskQueue,
+        workflowId: `match-${n}`,
+      });
+      // The one pass started waits for a person's approval.
+      const pass = await env.client.workflow.getHandle(passWorkflowId("m1")).describe();
+      expect(pass.status.name).toBe("RUNNING");
+      return done;
+    });
+    expect(result).toBe("1 suggested (1 failed)");
+    expect(queued).toEqual(["m1", "m2", "m3"]);
+    expect(MatchWorkflow.name).toBe(WORKFLOW_TYPES.match);
   } finally {
     await env.teardown();
     env = shared;

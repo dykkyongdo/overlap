@@ -27,6 +27,7 @@ export const WORKFLOW_TYPES = {
   intro: "IntroWorkflow",
   import: "ImportWorkflow",
   session: "SessionWorkflow",
+  match: "MatchWorkflow",
 } as const;
 
 /** The two members of an introduction: who asked for company, and who was found. */

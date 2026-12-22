@@ -414,6 +414,33 @@ export async function ImportWorkflow(): Promise<string> {
   return `${sources.length} sources (${failed} failed), ${plans} plans, ${done} done, ${sessions.made} sessions (${sessions.failed} failed, ${started} started), ${asks} standing asks`;
 }
 
+/**
+ * Tuesdays at 9 am (design 0006, section 7), started by the Schedule worker.ts creates: a
+ * suggested pass for each member a coming hosted session fits, last time's people first, each
+ * waiting in its own PassWorkflow for a person's approval (0029). One that fails is counted,
+ * and the ones after it still go.
+ */
+export async function MatchWorkflow(): Promise<string> {
+  let suggested = 0;
+  let failed = 0;
+  for (const m of await act.sessionMatches()) {
+    try {
+      if (!(await act.queueSessionPass(m))) continue;
+      await startChild(PassWorkflow, {
+        args: [m.passId, false],
+        workflowId: passWorkflowId(m.passId),
+        parentClosePolicy: ParentClosePolicy.ABANDON,
+      });
+      suggested++;
+    } catch {
+      // Only an error that isn't retried lands here: the database is retried until it answers,
+      // and Temporal starts the pass unless its workflow already exists.
+      failed++;
+    }
+  }
+  return `${suggested} suggested (${failed} failed)`;
+}
+
 const GREETER_WAIT = SESSION.greeterWaitHours * HOUR;
 
 /**
