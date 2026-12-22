@@ -68,6 +68,8 @@ interface Case {
   intros?: { plan: string; introId: string; side: "asker" | "other" }[];
   /** Plans they hold a pass to, and whether someone may be introduced there. */
   company?: { plan: string; someone: boolean }[];
+  /** Plans they said yes to that are still to come (cant_make_it picks from these). */
+  coming?: { plan: string; passId: string }[];
   /** Their standing asks before the turn; ids are uuids, as drop_standing_ask requires. */
   asks?: StandingAsk[];
   /** Their answer about the last plan they went to; `local` as in the plans. */
@@ -338,8 +340,18 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
     setAbout: async (_p: string, about: string) => {
       did.about = about;
     },
-    // ponytail: no case has a coming yes yet; H2.6 adds "can't make it" cases.
-    comingYeses: async () => [],
+    comingYeses: async () =>
+      (c.coming ?? []).map((k) => {
+        const plan = planById.get(k.plan);
+        if (!plan) throw new Error(`${c.name}: no plan ${k.plan}`);
+        return {
+          passId: k.passId,
+          planId: plan.id,
+          title: plan.title,
+          startsAt: plan.startsAt,
+          timezone: TZ,
+        };
+      }),
     cantMakeIt: async () => false,
     greeterTaken: async () => false,
   };
