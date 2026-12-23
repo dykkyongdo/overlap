@@ -526,6 +526,27 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(text?.body).not.toContain("sober");
   });
 
+  test("passes let go at the same moment don't all count themselves under the weekly limit", async () => {
+    const { personId } = await seed();
+    const ids: string[] = [];
+    for (const title of ["Games night", "Book swap", "Pottery"]) {
+      const [row] = await sql<{ id: string }[]>`
+        with pl as (
+          insert into plans (title, city, timezone, venue, meet_point, starts_at)
+          values (${title}, ${CITY}, 'America/Vancouver', 'Test Beach', 'the door', ${startsAt})
+          returning id
+        )
+        insert into passes (person_id, plan_id, reason, fit, status)
+        select ${personId}, pl.id, 'x', 'good', 'approved' from pl returning id`;
+      ids.push(row?.id ?? "");
+    }
+    // "Approve all" on three sessions in the evening: all three wake at 9 am.
+    const first = await Promise.all(ids.map((id) => act.canSend(id)));
+    expect(first.filter((can) => can.ok)).toHaveLength(2);
+    // A retry gets the same answer: a pass doesn't count itself.
+    expect(await Promise.all(ids.map((id) => act.canSend(id)))).toEqual(first);
+  });
+
   test("a request with a sensitive word keeps it off the text, and on the pass page", async () => {
     const { personId } = await seed();
     const words = "I'm 8 months sober, anyone up for a run thursday?";
