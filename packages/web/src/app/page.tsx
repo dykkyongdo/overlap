@@ -1,7 +1,15 @@
 import Link from "next/link";
 import { adminCall, isAdmin } from "../admin.ts";
 import { Act } from "./act.tsx";
-import { decideIntro, decidePass, heldReply, logout, planOff, sourceAction } from "./actions.ts";
+import {
+  approvePasses,
+  decideIntro,
+  decidePass,
+  heldReply,
+  logout,
+  planOff,
+  sourceAction,
+} from "./actions.ts";
 import { KINDS, when } from "./format.ts";
 import { Login } from "./login.tsx";
 
@@ -31,6 +39,9 @@ interface Inbox {
   held: { id: string; firstName: string; body: string; createdAt: string; texts?: string[] }[];
   passes: {
     id: string;
+    // These two are missing for the same minutes: each pass is then a group of its own.
+    planId?: string;
+    cameLastTime?: boolean;
     firstName: string;
     title: string;
     startsAt: string;
@@ -92,6 +103,12 @@ export default async function Home() {
   const blocks = inbox.reports.filter((r) => r.kind === "block");
   const intros = inbox.intros ?? [];
   const offered = inbox.offered ?? [];
+  // By session, in the agent's order: the soonest first, last time's people first in each.
+  const sessions = new Map<string, Inbox["passes"]>();
+  for (const p of inbox.passes) {
+    const key = p.planId ?? p.id;
+    sessions.set(key, [...(sessions.get(key) ?? []), p]);
+  }
 
   return (
     <main>
@@ -150,16 +167,33 @@ export default async function Home() {
       </ul>
 
       <h2>Suggested passes ({inbox.passes.length})</h2>
-      <ul>
-        {inbox.passes.map((p) => (
-          <li key={p.id}>
-            {p.firstName}: <strong>{p.title}</strong>, {when(p.startsAt, p.timezone)}
-            {p.asked && " (they asked)"}: <q>{p.reason}</q>{" "}
-            <Act action={decidePass.bind(null, p.id, "approve")} label="Approve" />{" "}
-            <Act action={decidePass.bind(null, p.id, "reject")} label="Reject" />
-          </li>
-        ))}
-      </ul>
+      {[...sessions].map(([key, passes]) => (
+        <section key={key}>
+          <h3>
+            {passes[0]?.title}, {when(passes[0]?.startsAt ?? "", passes[0]?.timezone)}
+          </h3>
+          {/* The passes on this page, not whatever waits when it's pressed: a person approves
+              each one (rule 2), so one suggested since then waits to be read. */}
+          <Act
+            action={approvePasses.bind(
+              null,
+              passes.map((p) => p.id),
+            )}
+            label={`Approve all ${passes.length}`}
+          />
+          <ul>
+            {passes.map((p) => (
+              <li key={p.id}>
+                {p.firstName}
+                {p.cameLastTime && " (came last time)"}
+                {p.asked && " (they asked)"}: <q>{p.reason}</q>{" "}
+                <Act action={decidePass.bind(null, p.id, "approve")} label="Approve" />{" "}
+                <Act action={decidePass.bind(null, p.id, "reject")} label="Reject" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
 
       {/* Decision 0036: what went out at once on a source's approval, read once a day. Switching
           off ends its unanswered options quietly; anyone who said yes is yours to text. */}

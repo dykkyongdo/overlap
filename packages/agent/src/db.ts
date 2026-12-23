@@ -208,9 +208,13 @@ export interface Inbox {
     /** What it answers: the member's own texts from the hour before it, oldest first. */
     texts: string[];
   }[];
+  /** Suggested passes, the soonest plan first and each plan's together, for "approve all". */
   passes: {
     id: string;
+    planId: string;
     firstName: string;
+    /** They came to the series' last session (MatchWorkflow, design 0006, section 7). */
+    cameLastTime: boolean;
     title: string;
     startsAt: Date;
     timezone: string;
@@ -1088,12 +1092,14 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         where m.kind = ${HELD.held}
         order by m.created_at desc`;
       const passes = await sql<Inbox["passes"]>`
-        select p.id, pe.first_name as "firstName", pl.title, pl.starts_at as "startsAt",
+        select p.id, p.plan_id as "planId", pe.first_name as "firstName",
+               -- Only the workers' queueSessionPass writes 'strong', for a returner.
+               p.fit = 'strong' as "cameLastTime", pl.title, pl.starts_at as "startsAt",
                pl.timezone, p.reason, p.text_reason as "textReason", p.asked,
                p.created_at as "createdAt"
         from passes p join people pe on pe.id = p.person_id join plans pl on pl.id = p.plan_id
         where p.status = 'suggested'
-        order by p.created_at desc`;
+        order by pl.starts_at, pl.id, p.fit = 'strong' desc, p.created_at, p.id`;
       // A plan a person approved was read before it went; this is the rest (0036): options, and
       // asked passes (a standing ask's match goes at once with no option number). ponytail: also
       // lists an asked pass a person approved on its own; a pass doesn't record who approved it.

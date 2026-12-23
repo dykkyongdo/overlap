@@ -215,26 +215,45 @@ export function createActivities(
       return { startsAt: row.startsAt.getTime(), timezone: row.timezone, status: row.status };
     },
 
+    /**
+     * Whether the rules let this pass go now. An unasked one that may go takes its place in the
+     * week here, not when it's sent: passes approved together in the evening all wake at 9 am,
+     * and would each count the others as not sent yet. The member's row is locked first, as
+     * setPassStatus locks the plan's.
+     */
     async canSend(passId: string): Promise<CanSendPass> {
-      // Only unasked passes count toward the weekly limit (0022, 0029).
-      const [row] = await sql<
-        { personStatus: PersonStatus; sent: number; asked: boolean; blocked: boolean }[]
-      >`
-        select pe.status as person_status, p.asked,
-          -- A block made after the pass was queued still stops it going out (decision 0018).
-          blocked_at_plan(pe.id, p.plan_id) as blocked,
-          (select count(*)::int from passes s
-           where s.person_id = pe.id and not s.asked
-             and s.sent_at > now() - interval '7 days') as sent
-        from passes p join people pe on pe.id = p.person_id where p.id = ${passId}`;
-      if (!row) throw gone(`pass ${passId}`);
-      // This pass is the open one for its plan, and the unique index allows no other.
-      return canSendPass({
-        personStatus: row.personStatus,
-        passesSentInLast7Days: row.sent,
-        hasOpenPassForPlan: false,
-        blockedAtPlan: row.blocked,
-        asked: row.asked,
+      return sql.begin(async (tx) => {
+        await tx`
+          select 1 from people where id = (select person_id from passes where id = ${passId})
+          for no key update`;
+        // Only unasked passes count toward the weekly limit (0022, 0029).
+        const [row] = await tx<
+          { personStatus: PersonStatus; sent: number; asked: boolean; blocked: boolean }[]
+        >`
+          select pe.status as person_status, p.asked,
+            -- A block made after the pass was queued still stops it going out (decision 0018).
+            blocked_at_plan(pe.id, p.plan_id) as blocked,
+            (select count(*)::int from passes s
+             where s.person_id = pe.id and not s.asked and s.id <> p.id
+               and s.sent_at > now() - interval '7 days') as sent
+          from passes p join people pe on pe.id = p.person_id where p.id = ${passId}`;
+        if (!row) throw gone(`pass ${passId}`);
+        // This pass is the open one for its plan, and the unique index allows no other.
+        const can = canSendPass({
+          personStatus: row.personStatus,
+          passesSentInLast7Days: row.sent,
+          hasOpenPassForPlan: false,
+          blockedAtPlan: row.blocked,
+          asked: row.asked,
+        });
+        // Not for a plan that's off or has started: the workflow won't send that one.
+        if (can.ok && !row.asked) {
+          await tx`
+            update passes p set sent_at = now() from plans pl
+            where p.id = ${passId} and pl.id = p.plan_id and pl.status = 'live'
+              and pl.starts_at > now()`;
+        }
+        return can;
       });
     },
 
