@@ -58,10 +58,15 @@ export const requestExpired = (forWhen: string) =>
 /** Ends every pass: who it's from and how to stop (decision 0023). */
 export const SIGN_OFF = "overlap. STOP to stop texts";
 
-/** The pass itself. `reason` is written to them, in their own words, and ends with a period. */
-export const passOffer = (plan: Plan, reason: string) =>
+/**
+ * The pass itself. `reason` is written to them, in their own words, and ends with a period.
+ * `lastTimeInvited`: people who came to the series' last session have been sent theirs. It says
+ * invited, never who, how many, or that anyone said yes (rule 1; 0037), and takes the text to
+ * two segments, which a pass may have (0023).
+ */
+export const passOffer = (plan: Plan, reason: string, lastTimeInvited = false) =>
   smsSafe(
-    `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason} Want in?\n${SIGN_OFF}`,
+    `${when(plan.startsAt, plan.timezone)}, ${plan.title} at ${plan.venue}. ${reason}${lastTimeInvited ? " People from last time are invited." : ""} Want in?\n${SIGN_OFF}`,
   );
 
 /** One line of text, cut to `max` characters. */

@@ -161,6 +161,12 @@ async function pass(passId: string, start: PassStart): Promise<string> {
 
     // 2. Offer it within texting hours, if the plan and the rules still allow it by then.
     await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+    // Last time's people get theirs first (design 0006, section 7), a minute ahead: passes
+    // approved together all reach this line at once. patched: a pass past it replays without.
+    if (patched("last-time-first") && (await act.lastTimeGoesFirst(passId))) {
+      await sleep("1 minute");
+      await sleepUntil(nextTextingTime(new Date(), plan.timezone).getTime());
+    }
     plan = await act.getPassPlan(passId);
     const can = await act.canSend(passId);
     if (!can.ok || plan.status !== "live" || Date.now() >= plan.startsAt) {

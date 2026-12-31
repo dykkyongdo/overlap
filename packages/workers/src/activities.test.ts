@@ -414,6 +414,58 @@ describe.skipIf(!url)("activities against Postgres", () => {
     }
   });
 
+  test("'people from last time are invited' only once two others have been sent theirs", async () => {
+    const { personId, planId } = await seed();
+    const pass = async (person: string, fit: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        insert into passes (person_id, plan_id, reason, fit, status)
+        values (${person}, ${planId}, 'You said easy evening runs.', ${fit}, 'approved')
+        returning id`;
+      return row?.id ?? "";
+    };
+    const returners: string[] = [];
+    try {
+      for (const digit of [0, 1]) {
+        const [row] = await sql<{ id: string }[]>`
+          insert into people (phone, first_name, city, timezone)
+          values (${`+1604555777${digit}`}, 'Ana', ${CITY}, 'America/Vancouver') returning id`;
+        returners.push(await pass(row?.id ?? "", "strong"));
+      }
+      const [ana = "", bo = ""] = returners;
+      const id = await pass(personId, "maybe");
+      const body = async (of: string) => {
+        await act.sendPassText(of, "offer");
+        const [text] = await sql<{ body: string }[]>`
+          select body from messages where pass_id = ${of} and kind = 'offer'`;
+        // Read once: the next call words it afresh.
+        await sql`delete from messages where pass_id = ${of} and ${of === id}`;
+        return text?.body ?? "";
+      };
+      const LINE = "People from last time are invited.";
+
+      // Both approved, neither sent: this one waits for them, and can't say they're invited.
+      expect(await act.lastTimeGoesFirst(id)).toBe(true);
+      expect(await act.lastTimeGoesFirst(ana)).toBe(false);
+      expect(await body(id)).not.toContain(LINE);
+
+      expect(await body(ana)).not.toContain(LINE);
+      expect(await body(id)).not.toContain(LINE); // one person isn't "people"
+      expect(await body(bo)).not.toContain(LINE); // only Ana besides them
+      await act.setPassStatus(ana, "sent");
+      await act.setPassStatus(bo, "sent");
+      expect(await act.lastTimeGoesFirst(id)).toBe(false);
+
+      const text = await body(id);
+      expect(text).toContain(LINE);
+      expect(text).not.toContain("Ana");
+      // One Twilio refused was never invited.
+      await sql`update messages set status = 'failed' where pass_id = ${bo}`;
+      expect(await body(id)).not.toContain(LINE);
+    } finally {
+      await sql`delete from people where phone like '+1604555777_'`;
+    }
+  });
+
   test("a request queues one pass for a plan whose words match, safely retried", async () => {
     const { personId, planId } = await seed();
     const [request] = await sql<{ id: string }[]>`
