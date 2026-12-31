@@ -369,6 +369,17 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     // Tabs and newlines are empty too, not words that match nothing.
     expect(mine(await db.searchPlans(personId, "\n\t ", ...window))).toHaveLength(3);
 
+    // A member's plan waiting for a person (design 0006, H4) is never found or offered, even
+    // marked approved: only its status makes it live.
+    await sql`update plans set status = 'proposed', hosted = true, host_id = ${personId},
+                approved_at = now() where id = ${planIds[4] ?? ""}`;
+    expect(
+      mine(await db.searchPlans(personId, "", ...window))
+        .map((p) => p.id)
+        .sort(),
+    ).toEqual([planIds[0], planIds[1]].sort());
+    expect(await db.offerableNow(personId, [planIds[4] ?? ""])).toEqual([]);
+
     // A pass for a plan, even a closed one, hides it.
     await pass(personId, planIds[0], "declined");
     expect(mine(await db.searchPlans(personId, "run", ...window))).toEqual([]);

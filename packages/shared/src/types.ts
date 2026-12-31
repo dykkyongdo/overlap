@@ -5,7 +5,8 @@
 export const PERSON_STATUSES = ["pending", "active", "paused", "stopped"] as const;
 export type PersonStatus = (typeof PERSON_STATUSES)[number];
 
-export const PLAN_STATUSES = ["live", "done", "cancelled"] as const;
+/** `proposed`: a member started it and it waits for a person (design 0006, section 8); never found or offered. */
+export const PLAN_STATUSES = ["proposed", "live", "done", "cancelled"] as const;
 export type PlanStatus = (typeof PLAN_STATUSES)[number];
 
 /** The feed formats the import reads (ical.ts, bibliocommons.ts). */
