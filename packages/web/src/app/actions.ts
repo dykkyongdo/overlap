@@ -61,6 +61,35 @@ export async function decidePass(id: string, verb: string, _previous: string, _f
   return post("passes", id, verb, ["approve", "reject"]);
 }
 
+/**
+ * "Approve all" beside a session: each pass on the page, as its own button would. One the agent
+ * refuses (already decided, its workflow gone) doesn't stop the rest; the agent or Temporal not
+ * answering does, as the next would wait on it too.
+ * ponytail: one call at a time, a second or so for a session's worth; an agent route that takes
+ * the list when there are hundreds.
+ */
+export async function approvePasses(ids: string[], _previous: string, _form: FormData) {
+  if (!(await isAdmin())) throw new Error("Not logged in");
+  if (!Array.isArray(ids) || !ids.every((id) => UUID.test(id))) {
+    return "That isn't something the inbox can do.";
+  }
+  let approved = 0;
+  let refusal = "";
+  for (const id of ids) {
+    const res = await adminCall(`/admin/passes/${id}/approve`, { method: "POST" }).catch(
+      () => null,
+    );
+    if (res?.ok) {
+      approved++;
+      continue;
+    }
+    refusal = (await res?.text()) || `The agent answered ${res?.status ?? "nothing"}.`;
+    if (!res || res.status >= 500) break;
+  }
+  refresh();
+  return refusal && `Approved ${approved} of ${ids.length}. ${refusal}`;
+}
+
 /** Approving asks both members, each at their next texting hour; neither is told who. */
 export async function decideIntro(id: string, verb: string, _previous: string, _form: FormData) {
   return post("intros", id, verb, ["approve", "reject"]);

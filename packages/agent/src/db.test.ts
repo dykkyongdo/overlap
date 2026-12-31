@@ -1313,6 +1313,28 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
       insert into messages (person_id, phone, direction, body, kind, provider_sid, status, idempotency_key)
       values (${personId}, ${phone}, 'in', ${body}, 'inbound', ${sid}, 'received', ${`in:${sid}`})`;
 
+    test("suggested passes come by session, the soonest first, last time's people first in each", async () => {
+      const { personId, otherId, planIds } = await two();
+      const [soon = "", later = ""] = planIds;
+      const suggest = async (person: string, plan: string, fit: string) => {
+        const [row] = await sql<{ id: string }[]>`
+          insert into passes (person_id, plan_id, reason, fit)
+          values (${person}, ${plan}, 'x', ${fit}) returning id`;
+        return row?.id ?? "";
+      };
+      await sql`update plans set starts_at = now() + interval '2 days' where id = ${soon}`;
+      await sql`update plans set starts_at = now() + interval '3 days' where id = ${later}`;
+      const a = await suggest(personId, later, "maybe");
+      const b = await suggest(personId, soon, "maybe");
+      const c = await suggest(otherId, soon, "strong");
+      const listed = (await db.inbox()).passes.filter((p) => [a, b, c].includes(p.id));
+      expect(listed.map((p) => [p.id, p.planId, p.cameLastTime])).toEqual([
+        [c, soon, true],
+        [b, soon, false],
+        [a, later, false],
+      ]);
+    });
+
     test("lists what waits for a person, felt unsafe first, and nothing that's done", async () => {
       const { personId, otherId, planIds } = await two();
       await db.startReport({ personId, kind: "block", step: null, sid: "SMi1" });
