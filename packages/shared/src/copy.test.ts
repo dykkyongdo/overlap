@@ -73,6 +73,20 @@ describe("the words", () => {
     );
   });
 
+  test("a next session's pass: last time's people are invited, no name or count, two segments", () => {
+    const text = copy.passOffer(plan, copy.reasonFromAbout("easy evening runs"), true);
+    expect(text).toBe(
+      'Thu 6pm, 5k + coffee at Kits Beach. You said: "easy evening runs" People from last time are invited. Want in?\noverlap. STOP to stop texts',
+    );
+    const long = copy.passOffer(
+      { ...plan, title: "Thursday run + coffee", venue: "Kitsilano Beach Park, 1499 Arbutus St" },
+      copy.reasonFromAbout("into easy runs, board games and trying new coffee places on weekends"),
+      true,
+    );
+    expect(long).toBe(copy.smsSafe(long));
+    expect(long.length).toBeLessThanOrEqual(306);
+  });
+
   test("the greeter: asked by the plan's title, then given first names only", () => {
     expect(copy.greeterAsk(plan)).toBe(
       "Would you get to 5k + coffee 10 minutes early tomorrow and say hi as people arrive? I'll tell you who's coming.",

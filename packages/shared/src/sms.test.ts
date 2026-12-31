@@ -114,6 +114,15 @@ describe.skipIf(!url)("sendText against Postgres", () => {
     expect(await row(text.key)).toEqual({ status: "sent", provider_sid: "SM1" });
   });
 
+  test("live: a retry that words the text differently still finds the first one", async () => {
+    const text = { personId, kind: "offer", body: "Want in?", key: key("reworded") };
+    twilio.loseAnswer = true;
+    await expect(sendText(sql, live(), text)).rejects.toThrow("network lost");
+    await sendText(sql, live(), { ...text, body: "People from last time are invited. Want in?" });
+    expect(twilio.sent.map((m) => m.body)).toEqual(["Want in?"]);
+    expect((await row(text.key))?.status).toBe("sent");
+  });
+
   test("the owner's alert: once per key, to a number that needn't be on SEND_ONLY_TO", async () => {
     const alert = { body: "overlap: a report is waiting.", key: key("alert") };
     // No number set: nothing is saved or sent, and the caller is told.

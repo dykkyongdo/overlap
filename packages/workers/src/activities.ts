@@ -180,8 +180,11 @@ async function readPages(url: string, feed: (url: string) => Promise<string>): P
  */
 const gone = (what: string) => ApplicationFailure.nonRetryable(`no ${what}`, "Gone");
 
-const PASS_TEXTS: Record<PassText, (plan: Plan, reason: string, share?: string) => string> = {
-  offer: (plan, reason) => copy.passOffer(plan, reason),
+const PASS_TEXTS: Record<
+  PassText,
+  (plan: Plan, reason: string, share: string | undefined, lastTimeInvited: boolean) => string
+> = {
+  offer: (plan, reason, _, lastTimeInvited) => copy.passOffer(plan, reason, lastTimeInvited),
   youre_in: (plan, _, share) => copy.youreIn(plan, share),
   no_worries: () => copy.noWorries(),
   reminder: (plan) => copy.reminder(plan),
@@ -285,12 +288,39 @@ export function createActivities(
       });
     },
 
+    /**
+     * Whether this pass waits a moment for last time's people (fit 'strong', queueSessionPass):
+     * some are approved for the same session and not sent yet, and with those already sent they
+     * are enough for the line. Theirs go first, so this one can truthfully say they're invited.
+     */
+    async lastTimeGoesFirst(passId: string): Promise<boolean> {
+      const [row] = await sql<{ waiting: number; sent: number }[]>`
+        select (count(*) filter (where o.status = 'approved'))::int as waiting,
+               (count(*) filter (where o.status <> 'approved' and o.sent_at is not null))::int as sent
+        from passes p join passes o on o.plan_id = p.plan_id and o.id <> p.id
+        where p.id = ${passId} and p.fit <> 'strong' and o.fit = 'strong'`;
+      const { waiting = 0, sent = 0 } = row ?? {};
+      return waiting > 0 && waiting + sent >= SESSION.minLastTime;
+    },
+
     async sendPassText(passId: string, kind: PassText): Promise<void> {
       const [row] = await sql<
-        (Plan & { personId: string; reason: string; shareToken: string; passStatus: PassStatus })[]
+        (Plan & {
+          personId: string;
+          reason: string;
+          shareToken: string;
+          passStatus: PassStatus;
+          lastTime: number;
+        })[]
       >`
         select pl.*, p.person_id, coalesce(p.text_reason, p.reason) as reason, p.share_token,
-               p.status as pass_status
+               p.status as pass_status,
+               -- Others from last time whose invitation really went: a live run counts only texts
+               -- Twilio took, a dry run its own.
+               (select count(*)::int from passes o
+                join messages m on m.idempotency_key = 'pass:' || o.id || ':offer'
+                where o.plan_id = p.plan_id and o.id <> p.id and o.fit = 'strong'
+                  and m.status = ${sms.mode === "live" ? "sent" : "dry_run"}) as last_time
         from passes p join plans pl on pl.id = p.plan_id where p.id = ${passId}`;
       if (!row) throw gone(`pass ${passId}`);
       // A yes taken back (design 0006, section 6) gets no reminder or follow-up, even from a pass
@@ -304,7 +334,14 @@ export function createActivities(
       await text(
         row.personId,
         full ? "full" : kind,
-        full ? copy.itsFull() : PASS_TEXTS[kind](row, row.reason, share || undefined),
+        full
+          ? copy.itsFull()
+          : PASS_TEXTS[kind](
+              row,
+              row.reason,
+              share || undefined,
+              row.lastTime >= SESSION.minLastTime,
+            ),
         `pass:${passId}:${full ? "full" : kind}`,
         passId,
       );

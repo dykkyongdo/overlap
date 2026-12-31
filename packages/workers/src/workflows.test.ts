@@ -93,6 +93,7 @@ function fakes(plan: PassPlan) {
   const at = () => env.currentTimeMs();
   const activities: Activities = {
     getPassPlan: async () => ({ ...plan }),
+    lastTimeGoesFirst: async () => false,
     canSend: async () => ({ ok: true }),
     // As setPassStatus does when the plan is full: the yes becomes "full".
     setPassStatus: async (_id, status) => {
@@ -189,6 +190,33 @@ async function planIn(days: number): Promise<PassPlan> {
 const kinds = (log: ReturnType<typeof fakes>["log"]) => log.texts.map((t) => t.kind);
 const sentAt = (log: ReturnType<typeof fakes>["log"], kind: string) =>
   log.texts.find((t) => t.kind === kind)?.at ?? Number.NaN;
+
+test("last time's people first: another pass goes a minute later, still in texting hours", async () => {
+  const send = async (lastTimeFirst: boolean) => {
+    const { log, activities } = fakes(await planIn(3));
+    const taskQueue = `q${n++}`;
+    let ready = Number.NaN;
+    activities.lastTimeGoesFirst = async () => {
+      ready = await env.currentTimeMs();
+      return lastTimeFirst;
+    };
+    await (await worker(activities, taskQueue)).runUntil(async () => {
+      const h = await env.client.workflow.start(PassWorkflow, {
+        args: ["p1"],
+        workflowId: `pass-${taskQueue}`,
+        taskQueue,
+      });
+      await h.signal(approve);
+      await h.signal(answer, false);
+      return h.result();
+    });
+    const at = sentAt(log, "offer");
+    expect(nextTextingTime(new Date(at), TZ).getTime()).toBe(at);
+    return at - ready;
+  };
+  expect(await send(true)).toBeGreaterThanOrEqual(60_000);
+  expect(await send(false)).toBeLessThan(60_000);
+});
 
 test("approve, yes, reminder, follow-up and feedback", async () => {
   const plan = await planIn(3);
