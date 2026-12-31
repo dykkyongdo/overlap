@@ -166,6 +166,8 @@ export const SESSION = {
   greeterWaitHours: 2,
   /** Fewer still in at the call (a yes, or no answer yet) and the session is called off. */
   minStillIn: 3,
+  /** "People from last time are invited" needs this many others sent theirs: one isn't "people". */
+  minLastTime: 2,
   /** "It's off" names one other plan that starts within this many days. */
   otherPlanDays: 7,
   earlyBefore: 15,

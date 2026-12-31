@@ -290,15 +290,17 @@ export function createActivities(
 
     /**
      * Whether this pass waits a moment for last time's people (fit 'strong', queueSessionPass):
-     * some are approved for the same session and not sent yet. Theirs go first, so this one can
-     * truthfully say they're invited.
+     * some are approved for the same session and not sent yet, and with those already sent they
+     * are enough for the line. Theirs go first, so this one can truthfully say they're invited.
      */
     async lastTimeGoesFirst(passId: string): Promise<boolean> {
-      const rows = await sql`
-        select 1 from passes p join passes o on o.plan_id = p.plan_id and o.id <> p.id
-        where p.id = ${passId} and p.fit <> 'strong' and o.fit = 'strong'
-          and o.status = 'approved' limit 1`;
-      return rows.length > 0;
+      const [row] = await sql<{ waiting: number; sent: number }[]>`
+        select (count(*) filter (where o.status = 'approved'))::int as waiting,
+               (count(*) filter (where o.status <> 'approved' and o.sent_at is not null))::int as sent
+        from passes p join passes o on o.plan_id = p.plan_id and o.id <> p.id
+        where p.id = ${passId} and p.fit <> 'strong' and o.fit = 'strong'`;
+      const { waiting = 0, sent = 0 } = row ?? {};
+      return waiting > 0 && waiting + sent >= SESSION.minLastTime;
     },
 
     async sendPassText(passId: string, kind: PassText): Promise<void> {
@@ -334,7 +336,12 @@ export function createActivities(
         full ? "full" : kind,
         full
           ? copy.itsFull()
-          : PASS_TEXTS[kind](row, row.reason, share || undefined, row.lastTime >= 2), // "people": two or more
+          : PASS_TEXTS[kind](
+              row,
+              row.reason,
+              share || undefined,
+              row.lastTime >= SESSION.minLastTime,
+            ),
         `pass:${passId}:${full ? "full" : kind}`,
         passId,
       );

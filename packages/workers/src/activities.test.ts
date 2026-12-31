@@ -438,7 +438,7 @@ describe.skipIf(!url)("activities against Postgres", () => {
         const [text] = await sql<{ body: string }[]>`
           select body from messages where pass_id = ${of} and kind = 'offer'`;
         // Read once: the next call words it afresh.
-        await sql`delete from messages where pass_id = ${of} and ${of === id}`;
+        if (of === id) await sql`delete from messages where pass_id = ${of}`;
         return text?.body ?? "";
       };
       const LINE = "People from last time are invited.";
@@ -446,12 +446,19 @@ describe.skipIf(!url)("activities against Postgres", () => {
       // Both approved, neither sent: this one waits for them, and can't say they're invited.
       expect(await act.lastTimeGoesFirst(id)).toBe(true);
       expect(await act.lastTimeGoesFirst(ana)).toBe(false);
+      // Only one approved: the line couldn't appear, so there's nothing to wait for.
+      await sql`update passes set status = 'suggested' where id = ${bo}`;
+      expect(await act.lastTimeGoesFirst(id)).toBe(false);
+      await sql`update passes set status = 'approved' where id = ${bo}`;
       expect(await body(id)).not.toContain(LINE);
 
       expect(await body(ana)).not.toContain(LINE);
       expect(await body(id)).not.toContain(LINE); // one person isn't "people"
       expect(await body(bo)).not.toContain(LINE); // only Ana besides them
       await act.setPassStatus(ana, "sent");
+      expect(await act.lastTimeGoesFirst(id)).toBe(true); // one sent, one to go
+      await sql`update passes set status = 'cant_make_it' where id = ${ana}`;
+      expect(await act.lastTimeGoesFirst(id)).toBe(true); // still invited, whatever they said
       await act.setPassStatus(bo, "sent");
       expect(await act.lastTimeGoesFirst(id)).toBe(false);
 
