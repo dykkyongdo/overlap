@@ -547,6 +547,30 @@ describe.skipIf(!url)("activities against Postgres", () => {
     expect(await Promise.all(ids.map((id) => act.canSend(id)))).toEqual(first);
   });
 
+  test("a pass takes its place in the week only if its plan is still on", async () => {
+    const { personId } = await seed();
+    const counted = async (status: string, startsAt: Date) => {
+      const [row] = await sql<{ id: string }[]>`
+        with pl as (
+          insert into plans (title, city, timezone, venue, meet_point, starts_at, status)
+          values ('Games night', ${CITY}, 'America/Vancouver', 'Test Beach', 'the door',
+                  ${startsAt}, ${status})
+          returning id
+        )
+        insert into passes (person_id, plan_id, reason, fit, status)
+        select ${personId}, pl.id, 'x', 'good', 'approved' from pl returning id`;
+      const id = row?.id ?? "";
+      expect(await act.canSend(id)).toEqual({ ok: true });
+      const [pass] = await sql<{ sentAt: Date | null }[]>`
+        select sent_at from passes where id = ${id}`;
+      return pass?.sentAt != null;
+    };
+    const soon = new Date(Date.now() + 86_400_000);
+    expect(await counted("cancelled", soon)).toBe(false);
+    expect(await counted("live", new Date(Date.now() - 60_000))).toBe(false); // started
+    expect(await counted("live", soon)).toBe(true);
+  });
+
   test("a request with a sensitive word keeps it off the text, and on the pass page", async () => {
     const { personId } = await seed();
     const words = "I'm 8 months sober, anyone up for a run thursday?";
