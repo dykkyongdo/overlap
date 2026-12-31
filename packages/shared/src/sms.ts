@@ -124,18 +124,22 @@ export async function sendAlert(
   return true;
 }
 
-/** The row for this key, sent if it is still `queued`. `fresh`: this run made the row. */
+/**
+ * The row for this key, sent if it is still `queued`. `fresh`: this run made the row. The words
+ * are the row's, not the caller's: a retry may word it differently by then, and the look on
+ * Twilio for the first attempt goes by its words.
+ */
 async function deliver(
   sql: Sql,
   sms: SmsConfig,
-  text: { body: string; key: string; activeOnly?: boolean },
+  text: { key: string; activeOnly?: boolean },
   fresh: boolean,
   live: boolean,
 ): Promise<void> {
   const [row] = await sql<
-    { id: string; phone: string; status: string; createdAt: Date; active: boolean }[]
+    { id: string; phone: string; body: string; status: string; createdAt: Date; active: boolean }[]
   >`
-    select m.id, m.phone, m.status, m.created_at as "createdAt",
+    select m.id, m.phone, m.body, m.status, m.created_at as "createdAt",
       coalesce(pe.status = 'active', false) as active
     from messages m left join people pe on pe.id = m.person_id
     where m.idempotency_key = ${text.key}`;
@@ -154,8 +158,8 @@ async function deliver(
   }
 
   const twilio = new Twilio(sms);
-  const already = fresh ? undefined : await twilio.find(row.phone, text.body, row.createdAt);
-  const sent = already ?? (await twilio.send(row.phone, text.body));
+  const already = fresh ? undefined : await twilio.find(row.phone, row.body, row.createdAt);
+  const sent = already ?? (await twilio.send(row.phone, row.body));
   if ("sid" in sent) {
     await sql`update messages set status = 'sent', provider_sid = ${sent.sid} where id = ${row.id}`;
     return;
