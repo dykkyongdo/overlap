@@ -354,6 +354,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
       }),
     cantMakeIt: async () => false,
     greeterTaken: async () => false,
+    proposePlan: async () => {},
   };
   // Every function the turn and the tools may call is in the fake, or this fails the type check
   // (the casts below would otherwise hide a missing one until a run crashed on it).
@@ -382,6 +383,7 @@ async function run(c: Case, index: number, did: Did): Promise<Outcome> {
           signal,
           cancel: async () => {},
           setSummary: () => {},
+          setDraft: () => {},
           turn: { seen: new Map(), replies: 0, stopped: false },
         } as unknown as ToolContext;
         const out = await runModel(

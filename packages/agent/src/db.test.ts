@@ -385,6 +385,33 @@ describe.skipIf(!url)("the agent's queries against Postgres", () => {
     expect(mine(await db.searchPlans(personId, "run", ...window))).toEqual([]);
   });
 
+  test("a member's plan is saved once, proposed and hosted by them, and isn't offered", async () => {
+    const { personId } = await seed();
+    const plan = {
+      id: crypto.randomUUID(),
+      hostId: personId,
+      title: "Sunday hike",
+      city: CITY,
+      timezone: "America/Vancouver",
+      venue: "Agent Test Park",
+      meetPoint: "the cafe",
+      startsAt: new Date(Date.now() + 3 * 86_400_000),
+      capacity: 8,
+    };
+    await db.proposePlan(plan);
+    await db.proposePlan(plan); // a retried confirm
+    const rows = await sql`
+      select status, hosted, host_id, capacity, approved_at from plans where title = 'Sunday hike'
+        and city = ${CITY}`;
+    expect(rows).toEqual([
+      { status: "proposed", hosted: true, host_id: personId, capacity: 8, approved_at: null },
+    ]);
+    const week = [new Date(), new Date(Date.now() + 7 * 86_400_000)] as const;
+    expect((await db.searchPlans(personId, "hike", ...week)).map((p) => p.id)).not.toContain(
+      plan.id,
+    );
+  });
+
   test("offerable at once: approved by a person or through its source; off and over-limit hidden", async () => {
     const { personId, planIds } = await seed();
     const [typed = "", proposed = "", approved = "", offPlan = "", priced = ""] = planIds;

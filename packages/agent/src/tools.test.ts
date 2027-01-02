@@ -7,6 +7,7 @@ import type {
   OpenQuestion,
   PassFacts,
   PlanResult,
+  ProposedPlan,
 } from "./db.ts";
 import {
   answerGreeterTool,
@@ -14,6 +15,7 @@ import {
   answerPass,
   answerStillInTool,
   cantMakeItTool,
+  confirmPlan,
   dropStandingAsk,
   findCompany,
   HANDLERS,
@@ -21,7 +23,10 @@ import {
   keepLooking,
   keepStandingAsk,
   offerOptions,
+  openDraft,
+  type PlanDraft,
   proposeIntro,
+  proposePlan,
   queuePass,
   recordFeedback,
   reply,
@@ -76,6 +81,8 @@ function turn(
     replies: [] as { body: string; kind: string; key: string }[],
     started: [] as { workflowId: string; workflowType: string; args: unknown[] }[],
     summary: "",
+    drafts: [] as PlanDraft[],
+    proposed: [] as ProposedPlan[],
     about: "",
     signals: [] as unknown[][],
     cancelled: [] as string[],
@@ -150,6 +157,7 @@ function turn(
         if (i >= 0) asks.splice(i, 1);
         return i >= 0;
       },
+      proposePlan: async (p) => void calls.proposed.push(p),
       saveReport: async (r) => void calls.db.push(`report:${r.kind}:${r.sid}`),
       alertOwner: async (a) => {
         calls.db.push(a.key);
@@ -171,6 +179,7 @@ function turn(
     setSummary: (s) => {
       calls.summary = s;
     },
+    setDraft: (d) => void calls.drafts.push(d),
   };
   return { ctx, calls };
 }
@@ -763,6 +772,107 @@ test("every tool has a strict schema and a handler", () => {
     expect(HANDLERS[tool.name]).toBeTypeOf("function");
   }
   expect(Object.keys(HANDLERS).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+});
+
+describe("propose_plan and confirm_plan", () => {
+  const hike = {
+    title: "Sunday hike",
+    starts_at: "2026-11-22T09:00",
+    venue: "Lynn Canyon",
+    meet_point: "the cafe by the gate",
+    public_place: true,
+    size: null,
+  };
+  /** The next text's turn, with what the member's object kept. */
+  const next = (draft: PlanDraft | undefined, turnKey = "SMturn2", now = NOW) => {
+    const t = turn();
+    t.ctx.turnKey = turnKey;
+    t.ctx.now = now;
+    t.ctx.turn.draft = openDraft(draft, turnKey, now);
+    return t;
+  };
+
+  test("reads the plan back in the server's words and saves nothing until their yes", async () => {
+    const { ctx, calls } = turn();
+    await proposePlan(hike, ctx);
+    expect(calls.replies.map((r) => r.body)).toEqual([
+      "So that's Sunday hike, Sun Nov 22 9am at Lynn Canyon. Meet at the cafe by the gate. Did I get that right?",
+    ]);
+    expect(calls.proposed).toEqual([]);
+    // The model can't say yes for them in the same turn, nor in a retry of it.
+    await expect(confirmPlan({}, ctx)).rejects.toThrow(ToolRefusal);
+    await expect(confirmPlan({}, next(calls.drafts[0], "SMturn1").ctx)).rejects.toThrow(
+      ToolRefusal,
+    );
+  });
+
+  test("their yes writes it once, however often the turn runs, and a later yes writes nothing", async () => {
+    const first = turn();
+    await proposePlan({ ...hike, size: 8 }, first.ctx);
+    const second = next(first.calls.drafts[0]);
+    await confirmPlan({}, second.ctx);
+    expect(second.calls.proposed[0]).toMatchObject({
+      hostId: "person-1",
+      title: "Sunday hike",
+      city: "Vancouver",
+      venue: "Lynn Canyon",
+      meetPoint: "the cafe by the gate",
+      startsAt: fromLocal({ year: 2026, month: 11, day: 22, hour: 9, minute: 0 }, TZ),
+      capacity: 8,
+    });
+    // The same turn again: the same id, which the insert ignores (db.test.ts).
+    const retry = next(second.calls.drafts[0]);
+    await confirmPlan({}, retry.ctx);
+    expect(retry.calls.proposed[0]?.id).toBe(second.calls.proposed[0]?.id);
+    await expect(confirmPlan({}, next(second.calls.drafts[0], "SMturn3").ctx)).rejects.toThrow(
+      ToolRefusal,
+    );
+  });
+
+  test("a change replaces the draft: the old one can't be confirmed in that turn", async () => {
+    const first = turn();
+    await proposePlan(hike, first.ctx);
+    const second = next(first.calls.drafts[0]);
+    await proposePlan({ ...hike, starts_at: "2026-11-22T10:00" }, second.ctx);
+    await expect(confirmPlan({}, second.ctx)).rejects.toThrow(ToolRefusal);
+    // Another plan is another text: a retried turn that words it differently is read back again.
+    expect(second.calls.drafts[0]?.id).not.toBe(first.calls.drafts[0]?.id);
+    const again = turn();
+    await proposePlan(hike, again.ctx);
+    expect(again.calls.replies[0]?.key).toBe(first.calls.replies[0]?.key);
+    await proposePlan({ ...hike, venue: "Lighthouse Park" }, again.ctx);
+    expect(again.calls.replies[1]?.key).not.toBe(again.calls.replies[0]?.key);
+  });
+
+  test("a draft is dropped after a day, and once it would have started", async () => {
+    const { ctx, calls } = turn();
+    await proposePlan({ ...hike, starts_at: "2026-11-17T09:00" }, ctx);
+    const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000);
+    const [draft] = calls.drafts;
+    expect(openDraft(draft, "SMturn2", at(18))).toBeDefined();
+    expect(openDraft(draft, "SMturn2", at(19))).toBeUndefined(); // 9 am: started
+    const later = draft && { ...draft, startsAt: at(100) };
+    expect(openDraft(later, "SMturn2", at(24))).toBeDefined();
+    expect(openDraft(later, "SMturn2", at(25))).toBeUndefined();
+  });
+
+  test.each([
+    ["no place", { venue: null }, "Missing: venue"],
+    ["no time or meeting point", { starts_at: null, meet_point: " " }, "starts_at, meet_point"],
+    ["a home", { public_place: false }, "public places only"],
+    ["a day only", { starts_at: "2026-11-22" }, "isn't a date and time"],
+    ["a day that doesn't exist", { starts_at: "2026-11-31T09:00" }, "isn't a date and time"],
+    ["the past", { starts_at: "2026-11-16T13:59" }, "in the past"],
+    ["over 30 days out", { starts_at: "2026-12-17T09:00" }, "30 days"],
+    ["for two", { size: 2 }, "groups of 3"],
+    ["a crowd", { size: 500 }, "3 to 20"],
+    ["a title too long", { title: "x".repeat(61) }, "title is 61"],
+  ])("refused, with nothing sent or kept: %s", async (_name, change, why) => {
+    const { ctx, calls } = turn();
+    await expect(proposePlan({ ...hike, ...change }, ctx)).rejects.toThrow(why);
+    expect(calls.replies).toEqual([]);
+    expect(calls.drafts).toEqual([]);
+  });
 });
 
 describe("find_company and propose_intro", () => {

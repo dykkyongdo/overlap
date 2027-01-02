@@ -10,6 +10,7 @@ import { capGate, costUsd, createClaude, monthStart, runModel } from "./model.ts
 import { buildUserMessage } from "./prompt.ts";
 import { verifyTurnstile } from "./signup.ts";
 import { cancelWorkflow, signalWorkflow, startWorkflow } from "./temporal.ts";
+import { openDraft, type PlanDraft } from "./tools.ts";
 import { runTurn } from "./turn.ts";
 
 /**
@@ -80,10 +81,16 @@ export class MemberAgent extends DurableObject<Env> {
       const signal = (id: string, name: Parameters<typeof signalWorkflow>[2], args: unknown[]) =>
         signalWorkflow(this.env, id, name, args);
       const cancel = (id: string) => cancelWorkflow(this.env, id);
+      const draft = openDraft(
+        storage.kv.get<PlanDraft>("draft"),
+        sids[0] ?? personId, // the turn's key, as in modelTurn
+        new Date(),
+      );
+      const model = () => this.modelTurn(personId, texts, sids, db, draft);
       const result = await runTurn(
         personId,
         texts,
-        { db, signal, cancel, model: () => this.modelTurn(personId, texts, sids, db) },
+        { db, signal, cancel, model, planOpen: draft !== undefined },
         sids,
       );
       // The turn's one log line: what it did, never what they wrote.
@@ -110,7 +117,13 @@ export class MemberAgent extends DurableObject<Env> {
    * and its tokens saved here. Returns the log line: how it ended, the tools called and the
    * tokens, never what anyone wrote.
    */
-  private async modelTurn(personId: string, texts: string[], sids: string[], db: Db) {
+  private async modelTurn(
+    personId: string,
+    texts: string[],
+    sids: string[],
+    db: Db,
+    draft: PlanDraft | undefined,
+  ) {
     const { storage } = this.ctx;
     const apiKey = this.env.ANTHROPIC_API_KEY;
     if (!apiKey) return "skipped, no ANTHROPIC_API_KEY";
@@ -131,7 +144,7 @@ export class MemberAgent extends DurableObject<Env> {
     ]);
     const summary = storage.kv.get<string>("summary") ?? "";
     const result = await runModel(
-      buildUserMessage({ member, summary, open, intros, asks, last, recent, texts, now }),
+      buildUserMessage({ member, summary, open, intros, draft, asks, last, recent, texts, now }),
       {
         personId,
         member,
@@ -144,7 +157,8 @@ export class MemberAgent extends DurableObject<Env> {
         signal: (id, name, args) => signalWorkflow(this.env, id, name, args),
         cancel: (id) => cancelWorkflow(this.env, id),
         setSummary: (s) => storage.kv.put("summary", s),
-        turn: { seen: new Map(), replies: 0, stopped: false },
+        setDraft: (d) => storage.kv.put("draft", d),
+        turn: { seen: new Map(), replies: 0, stopped: false, draft },
       },
       createClaude(apiKey),
       // Saved as each round comes back, so tokens spent on a turn that later throws still count.

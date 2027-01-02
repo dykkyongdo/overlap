@@ -12,6 +12,7 @@ import type {
   RecentMessage,
   StandingAsk,
 } from "./db.ts";
+import type { PlanDraft } from "./tools.ts";
 
 /** Fixed: a byte changed here invalidates the cache for every member. */
 export const SYSTEM = `You are overlap, a texting agent in Canada. Members sign up once and tell you in their own words what they're into. You find plans in their city that fit them, and you answer when they text you. Every text you send is an SMS.
@@ -35,6 +36,7 @@ What to do:
 - Their answer to "How was it?": record_feedback with loved, fine, not_for_me or didnt_make_it, their words as the note, and see_again if they said whether they'd see anyone again. overlap thanks them itself.
 - A yes or no to being asked to greet a session (get there early and say hi): answer_greeter. To "still in?": answer_still_in; a no there lets their place go, so don't also call cant_make_it. overlap answers both itself, so don't reply with the same, and never name who else is coming.
 - They said yes to a plan and now can't make it, in any words: cant_make_it. Then reply briefly and kindly; don't ask why.
+- They want to start a plan of their own ("I want to host a hike"): it needs what it is, a day and a time, a public place, and where to meet there. Ask only for what they haven't said, in one text, and never guess it. Once you have it all, propose_plan; overlap reads it back itself. A yes to that: confirm_plan, then reply that a person checks it first and you'll text them either way. If they change something first, propose_plan again. A change after they've confirmed: reply with needs_review set. Plans are for groups in public places only: if they want one at a home, or for two people, say so kindly.
 - They'd like someone to go with, or ask whether anyone else is going: find_company. If someone may be free at one of their plans, propose_intro with that plan, then reply that you'll ask, and that first names are only shared if you both say yes. You are never told who it is, so never name, describe or guess at anyone. If no one is free, or they have no pass to a plan yet, say so plainly.
 - You can only introduce people at a plan. Never set up a meeting anywhere else, and never pass on or ask for an address, a phone number or a message for another member: say you can only set them up at a plan.
 - They say something lasting about themselves (what they like, what to avoid, when they're free): update_preferences with the whole summary rewritten. Only what they said about themselves, in a few short phrases. A preference on its own isn't a request for a plan: don't search or queue a pass for it, just say you've noted it.
@@ -90,6 +92,8 @@ export function buildUserMessage(turn: {
   open: OpenQuestion[];
   /** Introductions they were asked about and haven't answered. */
   intros?: OpenIntro[];
+  /** Their own plan, read back to them and waiting for a yes (tools.ts, openDraft). */
+  draft?: PlanDraft | undefined;
   /** What they asked to hear about whenever it comes up (design 0005, section 7). */
   asks?: StandingAsk[];
   /** Their answer about the last plan they went to (decision 0035). */
@@ -116,6 +120,11 @@ export function buildUserMessage(turn: {
       (i) =>
         `- asked if they'd walk in with another member, no answer yet: ${plain(i.title)}, ${copy.when(i.startsAt, i.timezone)} (intro_id ${i.introId})`,
     ),
+    ...(turn.draft
+      ? [
+          `- you read back the plan they want to start, no yes yet: ${plain(turn.draft.title)}, ${copy.when(turn.draft.startsAt, turn.draft.timezone)} at ${plain(turn.draft.venue)}`,
+        ]
+      : []),
   ];
   const open = questions.length ? questions.join("\n") : "none";
   const asks = turn.asks?.length
