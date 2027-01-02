@@ -15,13 +15,14 @@ import {
   MAX_STANDING_ASKS,
   passWorkflowId,
   requestWorkflowId,
+  SESSION,
   type SignalName,
   sessionWorkflowId,
   TASK_QUEUE,
   toLocal,
   WORKFLOW_TYPES,
 } from "@overlap/shared";
-import type { Db, MemberContext, OpenQuestion, PlanResult } from "./db.ts";
+import type { Db, MemberContext, OpenQuestion, PlanResult, ProposedPlan } from "./db.ts";
 import { alertUnsafe, reportUnsafe } from "./safety.ts";
 import { stopMember } from "./stop.ts";
 import { answerIntro, answerSession } from "./turn.ts";
@@ -47,10 +48,44 @@ export const REPLY_CHARS = 306;
 /** No turn sends more than this many texts back. */
 const REPLIES_PER_TURN = 2;
 const SUMMARY_CHARS = 500;
+/** A member's own plan (design 0006, section 8): how far ahead it may be. */
+const PLAN_AHEAD_DAYS = 30;
+/** Its title, venue and meeting point, each, so the read-back stays in two segments (copy.ts). */
+const PLAN_FIELD_CHARS = 60;
+/** A small group (0037, item 1). ponytail: 20 is a guess; the owner can change one in SQL. */
+const MAX_PLAN_SIZE = 20;
+/** A plan read back and not confirmed is dropped after this long. */
+const DRAFT_HOURS = 24;
 const NOTE_CHARS = 500;
 
 /** A check said no. The message goes back to the model, so it says what to do instead. */
 export class ToolRefusal extends Error {}
+
+/**
+ * A plan read back to the member and waiting for their yes, kept in their Durable Object. One at
+ * a time: a new one replaces it.
+ */
+export interface PlanDraft extends ProposedPlan {
+  /** The turn that read it back. */
+  turnKey: string;
+  readAt: Date;
+  /** The turn that confirmed it: a retry of that turn still finds it, any other doesn't. */
+  confirmedIn?: string;
+}
+
+/**
+ * The draft their next words may confirm, or none: read back in an earlier turn, so the model
+ * can't say yes for them, in the last day, not confirmed already, and not started.
+ */
+export function openDraft(
+  draft: PlanDraft | undefined,
+  turnKey: string,
+  now: Date,
+): PlanDraft | undefined {
+  if (!draft || draft.turnKey === turnKey || draft.startsAt <= now) return undefined;
+  if (now.getTime() - draft.readAt.getTime() > DRAFT_HOURS * 3_600_000) return undefined;
+  return draft.confirmedIn && draft.confirmedIn !== turnKey ? undefined : draft;
+}
 
 /** Everything one turn's tools share. */
 export interface ToolContext {
@@ -86,6 +121,7 @@ export interface ToolContext {
     | "standingAsks"
     | "keepStandingAsk"
     | "dropStandingAsk"
+    | "proposePlan"
   >;
   startWorkflow: (start: {
     workflowId: string;
@@ -98,8 +134,15 @@ export interface ToolContext {
   cancel: (workflowId: string) => Promise<void>;
   /** Saves the profile summary in the member's Durable Object (decision 0010). */
   setSummary: (summary: string) => void;
-  /** This turn's state: the plans search_plans returned, and the replies it has saved. */
-  turn: { seen: Map<string, PlanResult>; replies: number; stopped: boolean };
+  /** Saves the plan they are asked to confirm in the same place. */
+  setDraft: (draft: PlanDraft) => void;
+  /** This turn's state: the plans search_plans returned, the replies it has saved, and openDraft. */
+  turn: {
+    seen: Map<string, PlanResult>;
+    replies: number;
+    stopped: boolean;
+    draft?: PlanDraft | undefined;
+  };
 }
 
 /** A uuid made from the turn and what it's for, so a retried turn writes the same row. */
@@ -449,6 +492,105 @@ export async function dropStandingAsk(input: { ask_id: string }, ctx: ToolContex
   return { dropped: true };
 }
 
+/** "2027-01-10T09:00" in the member's time zone, as an instant. */
+function localMinute(text: string, timeZone: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(text);
+  const [year = 0, month = 0, day = 0, hour = 0, minute = 0] = (m ?? []).slice(1).map(Number);
+  // February 31 or 25:00 would roll over into a day they didn't say.
+  const shown = new Date(Date.UTC(year, month - 1, day, hour, minute)).toISOString().slice(0, 16);
+  if (!m || shown !== text) {
+    throw new ToolRefusal(`"${text}" isn't a date and time. Use YYYY-MM-DDTHH:MM.`);
+  }
+  return fromLocal({ year, month, day, hour, minute }, timeZone);
+}
+
+/**
+ * A member wants to start a plan (design 0006, section 8; 0037, item 5). Nothing is saved as a
+ * plan: the server reads back what it was given, in its own words, and keeps it for their yes.
+ * ponytail: whether the place is public is the model's call, as needs_review is: a word list
+ * would miss "come by mine" and refuse "Joe's Place". A person reads every plan before it's live.
+ */
+export async function proposePlan(
+  input: {
+    title: string | null;
+    starts_at: string | null;
+    venue: string | null;
+    meet_point: string | null;
+    public_place: boolean;
+    size: number | null;
+  },
+  ctx: ToolContext,
+) {
+  const missing = (["title", "starts_at", "venue", "meet_point"] as const).filter(
+    (k) => !input[k]?.trim(),
+  );
+  if (missing.length) {
+    throw new ToolRefusal(`Missing: ${missing.join(", ")}. Ask them with reply; don't guess.`);
+  }
+  if (!input.public_place) {
+    throw new ToolRefusal(
+      "Plans are in public places only for now. Tell them so, and ask if somewhere public works.",
+    );
+  }
+  // One line each: these go in other members' texts once a person approves the plan.
+  const field = (name: "title" | "venue" | "meet_point") =>
+    required((input[name] ?? "").replace(/\s+/g, " "), name, PLAN_FIELD_CHARS);
+  const [title, venue, meetPoint] = [field("title"), field("venue"), field("meet_point")];
+  const { city, timezone } = ctx.member;
+  const startsAt = localMinute(input.starts_at ?? "", timezone);
+  if (startsAt <= ctx.now) throw new ToolRefusal("That's in the past. Ask them when they mean.");
+  if (startsAt.getTime() > ctx.now.getTime() + PLAN_AHEAD_DAYS * DAY) {
+    throw new ToolRefusal(`A plan can be at most ${PLAN_AHEAD_DAYS} days ahead. Tell them so.`);
+  }
+  const capacity = input.size;
+  if (
+    capacity !== null &&
+    !(Number.isInteger(capacity) && capacity >= SESSION.minStillIn && capacity <= MAX_PLAN_SIZE)
+  ) {
+    throw new ToolRefusal(
+      `Plans are for groups of ${SESSION.minStillIn} to ${MAX_PLAN_SIZE}, them included. Tell them so.`,
+    );
+  }
+  if (ctx.turn.replies >= REPLIES_PER_TURN) {
+    throw new ToolRefusal(`Already ${REPLIES_PER_TURN} texts this turn.`);
+  }
+
+  // Made from its facts too, and the text keyed on it: a retried turn that words the plan
+  // differently reads the new one back, so their yes is never to a plan they weren't shown.
+  const facts = [title, startsAt.toISOString(), venue, meetPoint, String(capacity)];
+  const id = await idFrom(ctx.turnKey, "plan", ...facts);
+  const plan = { id, title, city, timezone, venue, meetPoint, startsAt, capacity };
+  await ctx.db.saveReply({
+    personId: ctx.personId,
+    body: copy.planReadBack(plan),
+    kind: "reply",
+    key: `turn:${ctx.turnKey}:plan:${id}`,
+  });
+  ctx.turn.replies++;
+  ctx.setDraft({ ...plan, hostId: ctx.personId, turnKey: ctx.turnKey, readAt: ctx.now });
+  ctx.turn.draft = undefined; // an older one is replaced, and this one waits for their answer
+  return {
+    read_back: true,
+    note: "overlap texted it to them and asked if it's right. Don't repeat it. Nothing is saved until they say yes.",
+  };
+}
+
+/** Their yes to the plan read back: saved for a person to approve, and nobody is invited yet. */
+export async function confirmPlan(_input: Record<string, never>, ctx: ToolContext) {
+  const draft = ctx.turn.draft;
+  if (!draft) {
+    throw new ToolRefusal(
+      "No plan is waiting for their yes. propose_plan reads one back, and their next text answers it.",
+    );
+  }
+  await ctx.db.proposePlan(draft);
+  ctx.setDraft({ ...draft, confirmedIn: ctx.turnKey });
+  return {
+    saved: true,
+    note: "A person checks it before anyone is invited. Tell them that, and that you'll text them either way. Never say when.",
+  };
+}
+
 export async function updatePreferences(input: { summary: string }, ctx: ToolContext) {
   const summary = input.summary.trim();
   if (!summary) throw new ToolRefusal("summary is empty.");
@@ -796,6 +938,42 @@ export const TOOLS = [
     input_schema: schema({ plan_id: { type: ["string", "null"] } }),
   },
   {
+    name: "propose_plan",
+    description: `They want to start a plan of their own. overlap reads it back to them and asks if it's right; nothing is saved until they say yes. Pass null for anything they haven't said, never a guess. A new call replaces the last one.`,
+    strict: true,
+    input_schema: schema({
+      title: {
+        type: ["string", "null"],
+        description: 'A few words for what it is, e.g. "Sunday hike". Never their name.',
+      },
+      starts_at: {
+        type: ["string", "null"],
+        description: `YYYY-MM-DDTHH:MM in their time zone, at most ${PLAN_AHEAD_DAYS} days ahead. Null unless they gave both a day and a time.`,
+      },
+      venue: { type: ["string", "null"], description: "The place, as they named it." },
+      meet_point: {
+        type: ["string", "null"],
+        description: 'Where exactly people find each other there, e.g. "the cafe by the gate".',
+      },
+      public_place: {
+        type: "boolean",
+        description:
+          "True only if anyone can walk in: a park, a cafe, a community centre. False if the place or the meeting point is a home, a building's private room or a hotel room.",
+      },
+      size: {
+        type: ["integer", "null"],
+        description: "The most people, them included; null if they didn't say. Don't ask for it.",
+      },
+    }),
+  },
+  {
+    name: "confirm_plan",
+    description:
+      "Their yes to the plan overlap read back to them, listed in their open questions. Saves it for a person to approve. Only when they clearly agree; if they change anything, propose_plan again.",
+    strict: true,
+    input_schema: schema({}),
+  },
+  {
     name: "find_company",
     description:
       "They'd like someone to go with, or ask if anyone else is going. Lists the coming plans they hold a pass to and whether someone may be free to walk in with for each. It never says who.",
@@ -853,6 +1031,8 @@ export const HANDLERS: Record<string, Handler> = {
   answer_greeter: unlessStopped(answerGreeterTool),
   answer_still_in: unlessStopped(answerStillInTool),
   cant_make_it: unlessStopped(cantMakeItTool),
+  propose_plan: unlessStopped(proposePlan),
+  confirm_plan: unlessStopped(confirmPlan),
   find_company: unlessStopped(findCompany),
   propose_intro: unlessStopped(proposeIntro),
   report_unsafe: reportUnsafeTool,

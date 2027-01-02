@@ -101,6 +101,18 @@ export const options = (plans: Pick<Plan, "title" | "venue" | "startsAt" | "time
   );
 };
 
+/**
+ * A plan a member wants to start, read back before it is saved (design 0006, section 8), so they
+ * agree to what the server stored, not to what the model says it stored. Two segments at most:
+ * the agent's propose_plan caps each field.
+ */
+export const planReadBack = (
+  plan: Pick<Plan, "title" | "venue" | "meetPoint" | "startsAt" | "timezone" | "capacity">,
+) =>
+  smsSafe(
+    `So that's ${plan.title}, ${dated(plan.startsAt, plan.timezone)} at ${plan.venue}. Meet at ${plan.meetPoint}.${plan.capacity ? ` Up to ${plan.capacity} people, you included.` : ""} Did I get that right?`,
+  );
+
 /** The reason on a pass found for an open request: their own words, cut to fit one text. */
 export const reasonFromRequest = (request: string) => {
   const words = smsSafe(request);

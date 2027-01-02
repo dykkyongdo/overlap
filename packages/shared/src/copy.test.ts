@@ -58,6 +58,7 @@ const allTexts = [
   copy.greeterTaken(),
   copy.stillInYes(),
   copy.stillInNo(),
+  copy.planReadBack({ ...plan, title: "Sunday hike", capacity: null }),
 ];
 
 describe("the words", () => {
@@ -84,6 +85,17 @@ describe("the words", () => {
       true,
     );
     expect(long).toBe(copy.smsSafe(long));
+    expect(long.length).toBeLessThanOrEqual(306);
+  });
+
+  test("a member's plan read back: every fact, with the date, in two segments at most", () => {
+    expect(copy.planReadBack({ ...plan, title: "Sunday hike", capacity: 8 })).toBe(
+      "So that's Sunday hike, Thu Nov 12 6pm at Kits Beach. Meet at the Kits pool steps. Up to 8 people, you included. Did I get that right?",
+    );
+    expect(copy.planReadBack({ ...plan, capacity: null })).not.toContain("Up to");
+    // 60 characters is propose_plan's cap on each field (the agent's tools.ts).
+    const x = "x".repeat(60);
+    const long = copy.planReadBack({ ...plan, title: x, venue: x, meetPoint: x, capacity: 20 });
     expect(long.length).toBeLessThanOrEqual(306);
   });
 

@@ -52,6 +52,8 @@ export interface TurnDeps {
    * line. Left out, the texts are only marked read.
    */
   model?: () => Promise<string>;
+  /** A plan of theirs is read back and waiting for a yes (tools.ts, openDraft). */
+  planOpen?: boolean;
 }
 
 /** What the turn did. The object logs it as the turn's one line. */
@@ -140,8 +142,9 @@ export async function runTurn(
 
   // A bare yes or no counts only when exactly one question is open: a pass offer, an
   // introduction, greeting or "still in?" (design 0006, section 6). The pass workflow sends
-  // "You're in" or "No worries" itself.
-  if (only === "yes" || only === "no") {
+  // "You're in" or "No worries" itself. A plan of theirs waiting for a yes is a question too, so
+  // the model reads the yes: it may be the plan's, not the offer's.
+  if ((only === "yes" || only === "no") && !deps.planOpen) {
     const yes = only === "yes";
     const [open, intros] = await Promise.all([db.openQuestions(personId), db.openIntros(personId)]);
     const [question] = open;

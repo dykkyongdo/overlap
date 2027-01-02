@@ -210,6 +210,14 @@ test("a lone yes with two open questions goes to the model; a finished session i
   expect(late.db.saveReply).not.toHaveBeenCalled();
 });
 
+test("a lone yes while their own plan waits for one goes to the model, not to the open offer", async () => {
+  for (const text of ["yes", "no"]) {
+    const d = deps("active", [offer]);
+    expect(await runTurn("p1", [text], { ...d, planOpen: true })).toBe("for the model");
+    expect(d.signal).not.toHaveBeenCalled();
+  }
+});
+
 test("a signal to a finished workflow is too late, not an error", async () => {
   const d = deps("active", [offer], undefined, false);
   expect(await runTurn("p1", ["yes"], d)).toBe("too late");

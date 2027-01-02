@@ -68,6 +68,19 @@ export interface MemberContext {
   status: PersonStatus;
 }
 
+/** A plan a member starts by text (design 0006, section 8). */
+export interface ProposedPlan {
+  id: string;
+  hostId: string;
+  title: string;
+  city: string;
+  timezone: string;
+  venue: string;
+  meetPoint: string;
+  startsAt: Date;
+  capacity: number | null;
+}
+
 /** A standing ask as the model sees it: "tell me when there's a climbing night". */
 export interface StandingAsk {
   id: string;
@@ -1366,6 +1379,20 @@ export function createDb(sql: Sql, sms: SmsConfig = DRY_RUN) {
         returning id`;
       if (!row) throw new Error("the plan wasn't saved");
       return row.id;
+    },
+
+    /**
+     * A member's own plan, waiting for a person (design 0006, section 8): hosted, with them as
+     * host. Keyed by the draft they said yes to, so a retried confirm writes it once.
+     */
+    async proposePlan(plan: ProposedPlan): Promise<void> {
+      await sql`
+        insert into plans (id, title, city, timezone, venue, meet_point, starts_at, capacity,
+                           hosted, host_id, status)
+        values (${plan.id}, ${plan.title}, ${plan.city}, ${plan.timezone}, ${plan.venue},
+                ${plan.meetPoint}, ${plan.startsAt}, ${plan.capacity}, true, ${plan.hostId},
+                'proposed')
+        on conflict (id) do nothing`;
     },
 
     /** Switches one plan off; the first time is the one recorded. False if there's none. */
