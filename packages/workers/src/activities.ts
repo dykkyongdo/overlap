@@ -815,23 +815,30 @@ export function createActivities(
     /**
      * Active members with a yes, for nextGreeter: a stopped or paused one can't be texted, so
      * asking them would only use up 2 hours. `acceptedAt` is in ms: it crosses into the workflow
-     * as JSON. ponytail: `host` is false until member plans have a host (design 0006, H4).
+     * as JSON.
      */
     async greeterCandidates(
       planId: string,
     ): Promise<(Omit<GreeterCandidate, "acceptedAt"> & { acceptedAt: number })[]> {
       const rows = await sql<
-        { passId: string; greetedBefore: boolean; acceptedAt: Date; asked: boolean }[]
+        {
+          passId: string;
+          host: boolean;
+          greetedBefore: boolean;
+          acceptedAt: Date;
+          asked: boolean;
+        }[]
       >`
         select p.id as pass_id, p.greeter is not null as asked,
                coalesce(p.answered_at, p.updated_at) as accepted_at,
+               p.person_id is not distinct from pl.host_id as host,
                exists (select 1 from passes before join plans earlier on earlier.id = before.plan_id
                        where before.person_id = p.person_id and before.greeter = 'yes'
                          and earlier.series_id = pl.series_id and earlier.id <> pl.id)
                  as greeted_before
         from passes p join plans pl on pl.id = p.plan_id join people pe on pe.id = p.person_id
         where p.plan_id = ${planId} and p.status = 'accepted' and pe.status = 'active'`;
-      return rows.map((r) => ({ ...r, host: false, acceptedAt: r.acceptedAt.getTime() }));
+      return rows.map((r) => ({ ...r, acceptedAt: r.acceptedAt.getTime() }));
     },
 
     /** Marks the pass asked, then asks them, once. Only while their yes stands. */

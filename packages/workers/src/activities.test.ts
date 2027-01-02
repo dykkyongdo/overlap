@@ -90,6 +90,14 @@ describe.skipIf(!url)("activities against Postgres", () => {
           [ana, false, false],
         ].sort(),
       );
+      expect(candidates.map((c) => c.host)).toEqual([false, false]); // overlap's own plan
+
+      // A plan Ana started, so Ana is its host. Proposed, it has no session until it's approved.
+      await sql`update plans set host_id = ${other?.id ?? ""}, status = 'proposed' where id = ${planId}`;
+      expect(await act.comingSessions()).not.toContain(planId);
+      const hosts = (await act.greeterCandidates(planId)).filter((c) => c.host);
+      expect(hosts.map((c) => c.passId)).toEqual([ana]);
+      await sql`update plans set host_id = null, status = 'live' where id = ${planId}`;
 
       await act.askGreeter(sam);
       await act.askGreeter(sam); // a retry: one text
